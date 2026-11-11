@@ -11,6 +11,10 @@ Backlog clean-up.
   are gone. They were the game's own Direct3D command buffers, requested
   without an access bit; the request now succeeds as it does on the console.
 
+- Mission briefing and chapter videos now play in 16:9 with black bars, like
+  the opening movie, instead of being stretched across an ultrawide display.
+- Confirmed: a selected regulation stays selected after a restart.
+
 ## 0.2.1 – 2026-11-11
 
 Launch clean-up.

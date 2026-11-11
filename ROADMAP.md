@@ -148,9 +148,9 @@ Besides the milestones above, 1.0 needs:
 Small items that become 0.x.y releases as they are done.
 
 - [x] Timeout on the regulation download so a bad connection can't stall the launch (5 s, runs in parallel with the launch)
-- [ ] Confirm a selected regulation stays selected after a restart
+- [x] Confirm a selected regulation stays selected after a restart (confirmed with 1.60)
 - [x] Stop the settings overlay writing backslash paths that break `ac4.toml` (repaired at launch)
-- [ ] Check briefing and chapter videos pillarbox correctly
+- [x] Check briefing and chapter videos pillarbox correctly (they didn't; fixed)
 - [ ] Controller mapping for pads SDL doesn't recognise
 - [x] Investigate `MmAllocatePhysicalMemoryEx: bad protection bits` at startup (fixed; needs a mission played to confirm)
 - [ ] Re-test the entries removed from `ac4_functions.toml` if a "missing function" crash appears

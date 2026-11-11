@@ -177,8 +177,12 @@ REX_HOOK_RAW(sub_82369E18) {
   // other full-screen movies) gets pillarboxed. The title screen opens its
   // looping background (title_nosound.wmv) from its own call site and draws
   // menus over it, so that one stays at the full display width.
+  // Mission briefings (brf_*.wmv) and chapter movies (chap_*.wmv) are opened
+  // from a second wrapper and are full-screen too.
   constexpr uint32_t kFullScreenMovieCaller = 0x8233D0D4;
-  bool full_screen = lr == kFullScreenMovieCaller && ctx.r3.u32 != 0;
+  constexpr uint32_t kBriefingMovieCaller = 0x8248FEC8;
+  bool full_screen =
+      (lr == kFullScreenMovieCaller || lr == kBriefingMovieCaller) && ctx.r3.u32 != 0;
   REXLOG_INFO("[ac4] movie open: caller={:08X} '{}' {}x{} -> {}{}", lr, s4, r5, r6, ctx.r3.u32,
               full_screen ? " (16:9 pillarbox on)" : "");
   SetMovieMode(full_screen);
