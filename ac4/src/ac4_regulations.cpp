@@ -118,12 +118,12 @@ struct InternetHandle {
   }
 };
 
-// Downloads `url` to `dest`. Returns an empty string on success, otherwise a
-// short reason. Never takes longer than about `timeout_seconds`: each network
-// step has its own timeout and the whole transfer has a deadline, so a server
-// that stalls or trickles data cannot hold up the launch.
-std::string Download(const std::string& url, const std::filesystem::path& dest,
-                     int timeout_seconds) {
+}  // namespace
+
+// Each network step has its own timeout and the whole transfer has a deadline,
+// so a server that stalls or trickles data cannot run past the limit.
+std::string Ac4Download(const std::string& url, const std::filesystem::path& dest,
+                        int timeout_seconds, uintmax_t max_bytes) {
   using clock = std::chrono::steady_clock;
   const auto deadline = clock::now() + std::chrono::seconds(timeout_seconds);
   const std::wstring wide_url(url.begin(), url.end());
@@ -208,7 +208,7 @@ std::string Download(const std::string& url, const std::filesystem::path& dest,
 
   std::ofstream out(dest, std::ios::binary | std::ios::trunc);
   if (!out) {
-    return "cannot write to the regulations folder";
+    return "cannot write the file";
   }
   std::array<char, 16384> buffer;
   uintmax_t total = 0;
@@ -229,18 +229,21 @@ std::string Download(const std::string& url, const std::filesystem::path& dest,
       break;
     }
     total += read;
-    // The real file is under 200 KB; refuse anything wildly larger.
-    if (total > kExpectedSize * 4) {
+    if (total > max_bytes) {
       return "unexpected file size";
     }
     out.write(buffer.data(), read);
   }
   out.close();
-  return out ? std::string{} : std::string("cannot write to the regulations folder");
+  return out ? std::string{} : std::string("cannot write the file");
+}
+#else
+}  // namespace
+
+std::string Ac4Download(const std::string&, const std::filesystem::path&, int, uintmax_t) {
+  return "not supported on this platform";
 }
 #endif
-
-}  // namespace
 
 bool Ac4RegulationsInstalled(const std::filesystem::path& regulation_dir) {
   return !regulation_dir.empty() &&
@@ -294,7 +297,9 @@ Ac4RegulationResult Ac4EnsureRegulations(const std::filesystem::path& game_root,
   std::filesystem::remove(temp, ec);
 
   const int timeout = std::clamp(REXCVAR_GET(ac4_regulations_timeout), 3, 120);
-  if (std::string why = Download(REXCVAR_GET(ac4_regulations_url), temp, timeout); !why.empty()) {
+  if (std::string why = Ac4Download(REXCVAR_GET(ac4_regulations_url), temp, timeout,
+                                    kExpectedSize * 4);
+      !why.empty()) {
     std::filesystem::remove(temp, ec);
     return Result(Ac4RegulationStatus::kFailed,
                   fmt::format("{}\nCould not download regulations 1.10 - 1.60 ({}). "

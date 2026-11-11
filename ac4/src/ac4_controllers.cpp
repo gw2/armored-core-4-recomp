@@ -1,0 +1,98 @@
+// Armored Core 4 - controller mapping list.
+//
+// SDL recognises common pads by itself. For the rest it needs a mapping line
+// per device, and the community keeps a list of several thousand of them
+// (SDL_GameControllerDB). The SDK reads that list from the file named by
+// hid_mappings_file when input starts, and warns when it is missing. Fetch it
+// once into the player's data folder so less common pads work.
+//
+// Input starts before a first-launch download can finish, so a freshly
+// downloaded list takes effect from the next launch.
+
+#include "ac4_controllers.h"
+
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <system_error>
+
+#include <rex/cvar.h>
+#include <rex/logging.h>
+
+#include "ac4_regulations.h"
+
+REXCVAR_DECLARE(int32_t, ac4_regulations_timeout);
+
+REXCVAR_DEFINE_BOOL(ac4_auto_controller_db, true, "AC4",
+                    "Download the community controller mapping list (gamecontrollerdb.txt) at "
+                    "startup when it is missing");
+
+REXCVAR_DEFINE_STRING(
+    ac4_controller_db_url,
+    "https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt",
+    "AC4", "Where to download the controller mapping list from");
+
+namespace {
+
+// The list is a few hundred kilobytes of text.
+constexpr uintmax_t kMinSize = 50 * 1024;
+constexpr uintmax_t kMaxSize = 8 * 1024 * 1024;
+
+// A real list is plain text with one mapping per line, each tagged with its
+// platform. Anything else (an error page, a truncated body) is rejected.
+bool LooksLikeMappingList(const std::filesystem::path& file) {
+  std::error_code ec;
+  const uintmax_t size = std::filesystem::file_size(file, ec);
+  if (ec || size < kMinSize || size > kMaxSize) {
+    return false;
+  }
+  std::ifstream in(file, std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  if (text.find('\0') != std::string::npos || text.find("<html") != std::string::npos) {
+    return false;
+  }
+  return text.find("platform:Windows") != std::string::npos;
+}
+
+}  // namespace
+
+bool Ac4ControllerDbWanted(const std::filesystem::path& db_file) {
+  std::error_code ec;
+  return REXCVAR_GET(ac4_auto_controller_db) && !db_file.empty() &&
+         !std::filesystem::exists(db_file, ec);
+}
+
+bool Ac4EnsureControllerDb(const std::filesystem::path& db_file) {
+  if (!Ac4ControllerDbWanted(db_file)) {
+    return false;
+  }
+  std::error_code ec;
+  auto temp = db_file;
+  temp += ".download";
+  std::filesystem::remove(temp, ec);
+
+  REXLOG_INFO("[ac4] controllers: no mapping list installed. Downloading it.");
+  const int timeout = std::clamp(REXCVAR_GET(ac4_regulations_timeout), 3, 120);
+  if (std::string why = Ac4Download(REXCVAR_GET(ac4_controller_db_url), temp, timeout, kMaxSize);
+      !why.empty()) {
+    std::filesystem::remove(temp, ec);
+    REXLOG_WARN("[ac4] controllers: could not download the mapping list ({}).", why);
+    return false;
+  }
+  if (!LooksLikeMappingList(temp)) {
+    std::filesystem::remove(temp, ec);
+    REXLOG_WARN("[ac4] controllers: the downloaded mapping list failed verification and was "
+                "discarded.");
+    return false;
+  }
+  std::filesystem::rename(temp, db_file, ec);
+  if (ec) {
+    std::filesystem::remove(temp, ec);
+    REXLOG_WARN("[ac4] controllers: could not install the mapping list.");
+    return false;
+  }
+  REXLOG_INFO("[ac4] controllers: downloaded and installed the mapping list (used from the next "
+              "launch).");
+  return true;
+}

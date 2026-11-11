@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (towards 0.2.3)
+
+- The community controller mapping list (`gamecontrollerdb.txt`, 575 Windows
+  mappings) is downloaded to the Saved Games folder on first launch, alongside
+  the regulation check, so less common pads are recognised. It is read when
+  input starts, so a fresh copy is used from the next launch. Turn it off with
+  `ac4_auto_controller_db`; point at your own file with `hid_mappings_file`.
+
 ## 0.2.2 – 2026-11-11
 
 Backlog clean-up.

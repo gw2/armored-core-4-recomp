@@ -20,6 +20,9 @@
 #include <rex/rex_app.h>
 #include <rex/ui/keybinds.h>
 
+#include <rex/input/flags.h>
+
+#include "ac4_controllers.h"
 #include "ac4_regulations.h"
 #include "ac4_toast.h"
 #include "ac4_userdata.h"
@@ -186,10 +189,22 @@ class Ac4App : public rex::ReXApp {
   std::optional<rex::PathConfig> OnFinalizePaths(const rex::PathConfig& defaults,
                                                  std::function<void(rex::PathConfig)> resume) override {
     const auto regulation_dir = Ac4RegulationDir(defaults.user_data_root);
-    // Normal launch: the files are in place. One local file read, no network,
+
+    // Controller mapping list: kept with the player's data. Point the SDK at
+    // it unless the player has named a file of their own.
+    const auto controller_db = Ac4ControllerDbPath(defaults.user_data_root);
+    if (REXCVAR_GET(hid_mappings_file) == "gamecontrollerdb.txt") {
+      REXCVAR_SET(hid_mappings_file, controller_db.generic_string());
+    }
+    const bool want_controller_db = Ac4ControllerDbWanted(controller_db);
+
+    // Normal launch: the files are in place. Local checks only, no network,
     // nothing on screen.
-    if (Ac4RegulationsInstalled(regulation_dir)) {
+    const bool want_regulations = !Ac4RegulationsInstalled(regulation_dir);
+    if (!want_regulations) {
       REXLOG_INFO("[ac4] regulations: Regulations 1.00 - 1.60 are already installed.");
+    }
+    if (!want_regulations && !want_controller_db) {
       return defaults;
     }
 
@@ -199,12 +214,23 @@ class Ac4App : public rex::ReXApp {
     // closed by Windows). The game starts on its disc regulation file; when
     // the download lands, the file is swapped in underneath it and the game
     // picks it up the next time it reloads regulations.
-    Ac4Toast::Show(imgui_drawer(), Ac4Toast::Kind::kInfo, "Regulation files",
-                   "Downloading regulation files 1.10 - 1.60...", 120.0);
+    //
+    // The controller mapping list is fetched the same way, quietly: it only
+    // matters for pads SDL doesn't know, and it is read when input starts, so
+    // a fresh copy is used from the next launch.
+    if (want_regulations) {
+      Ac4Toast::Show(imgui_drawer(), Ac4Toast::Kind::kInfo, "Regulation files",
+                     "Downloading regulation files 1.10 - 1.60...", 120.0);
+    }
     if (regulation_worker_.joinable()) {
       regulation_worker_.join();
     }
-    regulation_worker_ = std::thread([this, game_root = defaults.game_data_root, regulation_dir] {
+    regulation_worker_ = std::thread([this, game_root = defaults.game_data_root, regulation_dir,
+                                      controller_db, want_regulations] {
+      if (!want_regulations) {
+        Ac4EnsureControllerDb(controller_db);
+        return;
+      }
       Ac4RegulationResult result = Ac4EnsureRegulations(game_root, regulation_dir);
       app_context().CallInUIThread([this, regulation_dir, result = std::move(result)] {
         ShowRegulationResult(result);
@@ -220,6 +246,7 @@ class Ac4App : public rex::ReXApp {
           }
         }
       });
+      Ac4EnsureControllerDb(controller_db);
     });
     return defaults;
   }

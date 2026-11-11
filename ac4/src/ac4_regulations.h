@@ -19,6 +19,13 @@ struct Ac4RegulationResult {
   std::string message;
 };
 
+// Downloads `url` to `dest`. Returns an empty string on success, otherwise a
+// short reason ("timed out", "server answered 404", ...). Never takes longer
+// than about `timeout_seconds` and refuses bodies larger than `max_bytes`.
+// Blocks; call it off the UI thread.
+std::string Ac4Download(const std::string& url, const std::filesystem::path& dest,
+                        int timeout_seconds, uintmax_t max_bytes);
+
 // Quick local check, no network: true if <regulation_dir>/regulation.bin is
 // already the complete archive.
 bool Ac4RegulationsInstalled(const std::filesystem::path& regulation_dir);
