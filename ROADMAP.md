@@ -1,0 +1,161 @@
+# Roadmap
+
+Where the Armored Core 4 Windows port is going and how far along it is.
+Updated whenever a piece of work lands. Detailed history is in
+[CHANGELOG.md](CHANGELOG.md).
+
+**Current version: 0.1.0** · Last updated: 2026-11-11
+
+## Version numbers
+
+`RELEASE.MAJOR.MINOR`
+
+| Part | Meaning | Changes when |
+|---|---|---|
+| RELEASE | `0` while in development. `1` is the first complete release. | Everything under "Road to 1.0" is done |
+| MAJOR | One of the major features below is finished | A numbered milestone is complete |
+| MINOR | Small features, fixes and adjustments | Any other change worth a version |
+
+During this development phase most work bumps MINOR (0.1.1, 0.1.2, …).
+Finishing a milestone bumps MAJOR and resets MINOR (0.2.0). The milestone
+numbers below are the planned order, not a promise: if milestones finish in a
+different order, the next one done simply takes the next MAJOR number.
+
+## Status at a glance
+
+| Milestone | Feature | Status |
+|---|---|---|
+| 0.1 | Playable base port | Done |
+| 0.2 | Saves and regulations in the user's Saved Games folder | Not started |
+| 0.3 | In-game graphics and video settings (no F-key overlays) | Not started |
+| 0.4 | Graphical enhancements | Not started |
+| 0.5 | Multiplayer over IP | Not started |
+| 0.6 | Modding framework | Not started (stretch) |
+| 1.0 | First complete release | — |
+
+Status values: Not started · Researching · In progress · Done · Dropped.
+
+---
+
+## 0.1 – Playable base port (done)
+
+- [x] Recompile `default.xex`, boot, intro, title, save and load
+- [x] Tutorial and first mission playable
+- [x] Borderless fullscreen with ultrawide support
+- [x] 16:9 pillarboxing for full-screen movies
+- [x] `cache:\` device, quit and fullscreen keys
+- [x] Regulation files 1.00 – 1.60 fetched at launch, with on-screen notice
+- [x] Xbox Live regulation prompt skipped
+- [x] Local git repository and version number
+
+## 0.2 – Saves and regulations in the Saved Games folder
+
+Goal: everything the player owns lives under one folder named
+`Armored Core 4`, and the game folder is never modified.
+
+- [ ] Decide the exact location (see open questions)
+- [ ] Point the user data root (saves, profile, achievements, shader cache) at the new folder
+- [ ] Move existing data from `Documents\ac4` on first launch, without losing a save
+- [ ] Keep the downloaded regulation file in the new folder and have the game read it from there, leaving `game\param\regulation.bin` as shipped on the disc
+- [ ] Move `ac4.toml` and the log there too, so the build folder holds no user data
+
+Open questions:
+- "Documents saved games folder" could mean `Documents\Saved Games\Armored Core 4`
+  or Windows' own `C:\Users\<name>\Saved Games\Armored Core 4`. Which one?
+
+Feasibility: straightforward. The SDK already lets the app choose these paths;
+the regulation redirect needs a small file-path hook.
+
+## 0.3 – In-game graphics and video settings
+
+Goal: resolution, display mode and graphics options are changed from the
+game's own menus. The F3/F4/F7/backtick overlays are no longer needed by a
+player (they can stay available behind a developer switch).
+
+- [ ] Research: how the game builds its System/Options menus (menu layout files, text tables, scripts) and whether new entries can be added
+- [ ] Add a video settings page: resolution, fullscreen/windowed, render scale, anti-aliasing, vsync
+- [ ] Apply and save changes from the menu; handle the ones that need a restart
+- [ ] Controller-navigable, in the game's own visual style
+- [ ] Hide the developer overlays by default
+
+Feasibility: unknown until researched, and the hardest part of the roadmap
+after multiplayer. It depends on how much of the menu system is data-driven.
+If adding entries to the game's menus proves impractical, the fallback is a
+purpose-built settings screen in the game's style, opened from one button.
+
+## 0.4 – Graphical enhancements
+
+Goal: the game looks better than the original where that can be done safely.
+The list is a menu of candidates, to be narrowed once 0.3 shows what can be
+exposed as settings.
+
+- [ ] Decide which of these are in scope:
+  - Higher internal resolution (already works through `resolution_scale`)
+  - Anti-aliasing options beyond FXAA
+  - Anisotropic texture filtering
+  - Ultrawide HUD and menu placement (currently positioned for 16:9 maths)
+  - Field-of-view control
+  - Frame rate: unlocking or stabilising it, if the game logic allows
+  - Better upscaling of the 720p movies
+- [ ] Fix or explain the "Resolve region is empty" draw errors
+- [ ] Each chosen enhancement gets a setting and a default
+
+Feasibility: mixed. Resolution, filtering and AA are mostly host-side and
+cheap. HUD placement, FOV and frame rate mean changing game code and need
+research per item.
+
+## 0.5 – Multiplayer over IP
+
+Goal: two or more players on the port can play versus matches by entering an
+IP address or joining over LAN, with no Xbox Live.
+
+- [ ] Research: what the game's online mode needs from Xbox Live (sign-in, sessions, matchmaking, NAT, voice) and what the SDK already provides for networking
+- [ ] Research: whether the game has any LAN/system-link path, or is Live-only
+- [ ] Stand in for the Live services the lobby depends on (profile sign-in, session create/join, the "latest regulations" gate)
+- [ ] Direct connection by IP address, then LAN discovery if practical
+- [ ] Both players forced onto the same regulation version
+- [ ] Test a full match between two PCs
+
+Feasibility: the riskiest milestone. The game's netcode was written for Xbox
+Live peer-to-peer sessions, and none of that is tested in this port. Treat it
+as a research project first; it may turn out to be impractical.
+
+## 0.6 – Modding framework (stretch)
+
+Goal: players can change the game without touching the original files.
+
+- [ ] A `mods` folder whose files override the game's files at load time
+- [ ] Load order and an enable/disable list
+- [ ] Document the formats worth modding (regulation archives, part parameters, text)
+- [ ] Custom regulation files selectable from the Regulations menu
+- [ ] Possibly: script or code hooks for mods
+
+Feasibility: the file-override part is realistic and shares its mechanism with
+the regulation redirect in 0.2. Anything beyond that is open-ended.
+
+## Road to 1.0
+
+Besides the milestones above, 1.0 needs:
+
+- [ ] The whole campaign played through on the port without a blocking bug
+- [ ] All videos checked (briefings, chapters, ending, videos inside menus)
+- [ ] A build that runs from a clean folder with only the player's own game files
+- [ ] Build scripts with no machine-specific paths
+- [ ] Release build configuration verified
+- [ ] Player-facing instructions
+
+## Minor backlog
+
+Small items that become 0.x.y releases as they are done.
+
+- [ ] Timeout on the regulation download so a bad connection can't stall the launch
+- [ ] Confirm a selected regulation stays selected after a restart
+- [ ] Stop the settings overlay writing backslash paths that break `ac4.toml`
+- [ ] Check briefing and chapter videos pillarbox correctly
+- [ ] Controller mapping for pads SDL doesn't recognise
+- [ ] Investigate `MmAllocatePhysicalMemoryEx: bad protection bits` at startup
+- [ ] Re-test the entries removed from `ac4_functions.toml` if a "missing function" crash appears
+
+## After 1.0
+
+- Chromehounds

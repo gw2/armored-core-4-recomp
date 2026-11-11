@@ -8,6 +8,7 @@ This repository holds only the project's own files. It contains no game code
 or assets: you need your own copy of the game disc to build and run it.
 
 Current version: see [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md).
+Plans, version numbering and progress: [ROADMAP.md](ROADMAP.md).
 
 ## What's in here
 
