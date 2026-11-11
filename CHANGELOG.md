@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (towards 0.2.3)
+## 0.2.3 – 2026-11-11
 
 - The community controller mapping list (`gamecontrollerdb.txt`, 575 Windows
   mappings) is downloaded to the Saved Games folder on first launch, alongside
