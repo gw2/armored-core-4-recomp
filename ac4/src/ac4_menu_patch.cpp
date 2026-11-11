@@ -55,8 +55,7 @@ using Bytes = std::vector<uint8_t>;
 constexpr char kBundleName[] = "systemsetting";
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 1";
-constexpr char16_t kNewLabel[] = u"QUIT TO DESKTOP";
+constexpr char kStamp[] = "ac4-system-menu-patch 3";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -637,75 +636,156 @@ class Layout {
   std::vector<Object> dialogs_;
 };
 
-// Adds the QUIT TO DESKTOP row to the SystemSelect dialog.
-bool AddQuitToDesktopRow(Layout& layout) {
+// ---------------------------------------------------------------------------
+// System menu changes
+// ---------------------------------------------------------------------------
+
+// A System menu row is four objects: a background, an invisible button that
+// carries the control id, a text label and a small decoration under it.
+struct Row {
+  const char16_t* background;
+  const char16_t* button;
+  const char16_t* label;
+  const char16_t* decoration;
+};
+
+class SystemMenu {
+ public:
+  SystemMenu(Layout& layout, Object& dialog) : layout_(layout), dialog_(dialog) {}
+
+  // Checks the dialog is the one we know: the three frames around the list
+  // and evenly spaced rows.
+  bool Init() {
+    for (const char16_t* name : {u"ベース黒", u"ベース黒1", u"formspr1"}) {
+      const int i = Find(name);
+      if (i < 0 || dialog_.objects[i].shape.size() < 8) return false;
+    }
+    const int upper = Find(u"Sound"), lower = Find(u"Regulation");
+    if (upper < 0 || lower < 0) return false;
+    row_height_ = uint16_t(Top(lower) - Top(upper));
+    return row_height_ > 0 && row_height_ < 200;
+  }
+
+  // Adds a row directly below `source`, as a copy of it with its own names,
+  // control id and label. Rows further down move one row lower and the
+  // frames around the list grow by one row.
+  bool InsertRowBelow(const Row& source, const Row& names, uint32_t expected_id, uint32_t new_id,
+                      std::u16string_view text) {
+    const int background = Find(source.background), button = Find(source.button),
+              label = Find(source.label), decoration = Find(source.decoration);
+    for (int i : {background, button, label, decoration}) {
+      if (i < 0 || dialog_.objects[i].shape.size() < 8) return false;
+    }
+    if (!IsMessageLabel(label) || dialog_.objects[button].ctrl.size() < 4 ||
+        Be32(dialog_.objects[button].ctrl, 0) != expected_id) {
+      return false;
+    }
+
+    // Everything in the list's column that starts at or below the next row.
+    const int frame = Find(u"ベース黒");
+    const uint16_t left = Be16(dialog_.objects[frame].shape, 0),
+                   right = Be16(dialog_.objects[frame].shape, 4);
+    // A row's label starts a few pixels above its button and its decoration
+    // sits just below it, so draw the line a little above the next button.
+    const uint16_t next_row = uint16_t(Top(button) + row_height_ - 8);
+    for (Object& o : dialog_.objects) {
+      if (o.shape.size() < 8) continue;
+      const uint16_t x1 = Be16(o.shape, 0), y1 = Be16(o.shape, 2), x2 = Be16(o.shape, 4);
+      if (x1 >= left && x2 <= right && y1 >= next_row) MoveDown(o);
+    }
+    for (const char16_t* name : {u"ベース黒", u"ベース黒1", u"formspr1"}) {
+      Bytes& shape = dialog_.objects[Find(name)].shape;
+      Put16(shape, 6, uint16_t(Be16(shape, 6) + row_height_));
+    }
+
+    const uint32_t text_offset = layout_.AddString(text);
+    struct Copy {
+      int source;
+      const char16_t* name;
+    };
+    // Insert each copy right after its original, last one first so the
+    // earlier indices stay valid.
+    Copy copies[] = {{background, names.background},
+                     {button, names.button},
+                     {label, names.label},
+                     {decoration, names.decoration}};
+    std::sort(std::begin(copies), std::end(copies),
+              [](const Copy& a, const Copy& b) { return a.source > b.source; });
+    for (const Copy& copy : copies) {
+      Object o = dialog_.objects[copy.source];
+      o.name = layout_.AddString(copy.name);
+      MoveDown(o);
+      if (copy.source == label) {
+        MakeLiteral(o, text_offset);
+      } else if (copy.source == button) {
+        Put32(o.ctrl, 0, new_id);
+      }
+      dialog_.objects.insert(dialog_.objects.begin() + copy.source + 1, std::move(o));
+    }
+    return true;
+  }
+
+  // Replaces a label's text.
+  bool Relabel(const char16_t* label_name, std::u16string_view text) {
+    const int label = Find(label_name);
+    if (label < 0 || !IsMessageLabel(label)) return false;
+    MakeLiteral(dialog_.objects[label], layout_.AddString(text));
+    return true;
+  }
+
+ private:
+  int Find(std::u16string_view name) const {
+    for (size_t i = 0; i < dialog_.objects.size(); ++i) {
+      if (layout_.String(dialog_.objects[i].name) == name) return int(i);
+    }
+    return -1;
+  }
+  // Shapes start with their rectangle: x1, y1, x2, y2.
+  uint16_t Top(int index) const { return Be16(dialog_.objects[index].shape, 2); }
+  void MoveDown(Object& o) const {
+    Put16(o.shape, 2, uint16_t(Be16(o.shape, 2) + row_height_));
+    Put16(o.shape, 6, uint16_t(Be16(o.shape, 6) + row_height_));
+  }
+  // A text shape is 28 common bytes, then either "1, message id" (36 bytes,
+  // kind byte 1: the text comes from the game's message table) or a string
+  // offset (32 bytes, kind byte 0: the text is in this file).
+  bool IsMessageLabel(int index) const {
+    const Bytes& shape = dialog_.objects[index].shape;
+    return shape.size() == 36 && shape[0x17] == 1;
+  }
+  static void MakeLiteral(Object& o, uint32_t text_offset) {
+    o.shape[0x17] = 0;
+    o.shape.resize(32);
+    Put32(o.shape, 28, text_offset);
+  }
+
+  Layout& layout_;
+  Object& dialog_;
+  uint16_t row_height_ = 0;
+};
+
+// The System menu becomes:
+//   SAVE GAME, LOAD GAME, DELETE GAME, CONTROL OPTIONS, GAME OPTIONS,
+//   VIDEO OPTIONS (new), REGULATIONS, QUIT TO TITLE (was QUIT GAME),
+//   QUIT TO DESKTOP (new)
+bool PatchSystemMenu(Layout& layout) {
   Object* dialog = layout.Dialog(u"SystemSelect");
   if (!dialog) {
     return false;
   }
-  auto find = [&](std::u16string_view name) -> int {
-    for (size_t i = 0; i < dialog->objects.size(); ++i) {
-      if (layout.String(dialog->objects[i].name) == name) return int(i);
-    }
-    return -1;
-  };
-  // The QUIT GAME row: background, button, label, decoration. Then the row
-  // above it (for the row spacing) and the three frames around the list.
-  const int background = find(u"formspr10"), button = find(u"Exit"), label = find(u"obj12"),
-            decoration = find(u"piece17"), above = find(u"Regulation");
-  const int frames[3] = {find(u"ベース黒"), find(u"ベース黒1"),
-                         find(u"formspr1")};
-  for (int i : {background, button, label, decoration, above, frames[0], frames[1], frames[2]}) {
-    if (i < 0 || dialog->objects[i].shape.size() < 8) return false;
-  }
-  // Shapes start with their rectangle: x1, y1, x2, y2.
-  const uint16_t row_height = uint16_t(Be16(dialog->objects[button].shape, 2) -
-                                       Be16(dialog->objects[above].shape, 2));
-  if (row_height == 0 || row_height > 200) {
+  SystemMenu menu(layout, *dialog);
+  if (!menu.Init()) {
     return false;
   }
-  // The label must be the "message id" kind of text (36 bytes, kind byte 1)
-  // and the button must start with the QUIT GAME id.
-  if (dialog->objects[label].shape.size() != 36 || dialog->objects[label].shape[0x17] != 1 ||
-      dialog->objects[button].ctrl.size() < 4 || Be32(dialog->objects[button].ctrl, 0) != 0x232E) {
-    return false;
-  }
-
-  for (int f : frames) {
-    Bytes& shape = dialog->objects[f].shape;
-    Put16(shape, 6, uint16_t(Be16(shape, 6) + row_height));
-  }
-
-  const uint32_t label_text = layout.AddString(kNewLabel);
-  struct Copy {
-    int source;
-    const char16_t* name;
-  };
-  // Insert each copy right after its original; go from the last to the first
-  // so earlier indices stay valid.
-  Copy copies[] = {{background, u"formspr11"},
-                   {button, u"Desktop"},
-                   {label, u"obj40"},
-                   {decoration, u"piece18"}};
-  std::sort(std::begin(copies), std::end(copies),
-            [](const Copy& a, const Copy& b) { return a.source > b.source; });
-  for (const Copy& copy : copies) {
-    Object o = dialog->objects[copy.source];
-    o.name = layout.AddString(copy.name);
-    Put16(o.shape, 2, uint16_t(Be16(o.shape, 2) + row_height));
-    Put16(o.shape, 6, uint16_t(Be16(o.shape, 6) + row_height));
-    if (copy.source == label) {
-      // Switch to literal text: kind byte 0, then the string's offset in
-      // place of "1, message id".
-      o.shape[0x17] = 0;
-      o.shape.resize(32);
-      Put32(o.shape, 28, label_text);
-    } else if (copy.source == button) {
-      Put32(o.ctrl, 0, kAc4QuitToDesktopButtonId);
-    }
-    dialog->objects.insert(dialog->objects.begin() + copy.source + 1, std::move(o));
-  }
-  return true;
+  // In the layout the GAME OPTIONS row's button is named "Sound" (id 0x232C)
+  // and the QUIT GAME row's is "Exit" (id 0x232E).
+  const Row game_options = {u"formspr6", u"Sound", u"obj8", u"piece13"};
+  const Row quit_game = {u"formspr10", u"Exit", u"obj12", u"piece17"};
+  return menu.InsertRowBelow(game_options, {u"formspr12", u"Video", u"obj41", u"piece19"}, 0x232C,
+                             kAc4VideoOptionsButtonId, u"VIDEO OPTIONS") &&
+         menu.InsertRowBelow(quit_game, {u"formspr11", u"Desktop", u"obj40", u"piece18"}, 0x232E,
+                             kAc4QuitToDesktopButtonId, u"QUIT TO DESKTOP") &&
+         menu.Relabel(u"obj12", u"QUIT TO TITLE");
 }
 
 // ---------------------------------------------------------------------------
@@ -719,7 +799,7 @@ struct BundleFile {
 };
 
 bool Fail(const char* why) {
-  REXLOG_WARN("[ac4] menu: System menu not patched ({}); QUIT TO DESKTOP will be missing.", why);
+  REXLOG_WARN("[ac4] menu: System menu not patched ({}); the added rows will be missing.", why);
   return false;
 }
 
@@ -815,7 +895,7 @@ bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
     if (!check.Parse(drb->data) || check.Build() != drb->data) return Fail("unexpected layout format");
   }
   Layout layout;
-  if (!layout.Parse(drb->data) || !AddQuitToDesktopRow(layout)) {
+  if (!layout.Parse(drb->data) || !PatchSystemMenu(layout)) {
     return Fail("the System menu is not laid out as expected");
   }
   drb->data = layout.Build();
@@ -856,6 +936,6 @@ bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
     clean();
     return Fail("cannot write to the cache folder");
   }
-  REXLOG_INFO("[ac4] menu: installed the System menu with QUIT TO DESKTOP in the cache folder");
+  REXLOG_INFO("[ac4] menu: installed the patched System menu in the cache folder");
   return true;
 }

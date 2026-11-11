@@ -26,22 +26,22 @@ function PressUntil($key, $pattern, $tries) {
         if (Seen $pattern) { return $true }
         if (-not (Alive)) { return $false }
         & "$PSScriptRoot\drive.ps1" -Keys $key | Out-Null
-        Start-Sleep -Seconds 2
+        Start-Sleep -Milliseconds 700
     }
     return (Seen $pattern)
 }
 
 & "$PSScriptRoot\drive.ps1" -Launch | Out-Null
-Start-Sleep -Seconds 8
-$start = PressUntil 'enter' 'title: skipping the Xbox Live regulation check' 15
-Start-Sleep -Seconds 2
+Start-Sleep -Seconds 5
+$start = PressUntil 'enter' 'title: skipping the Xbox Live regulation check' 30
+Start-Sleep -Milliseconds 1500
 # Title menu: LOAD GAME is preselected -> save list (No. 1 preselected) ->
 # "Load game data?" OK -> loading -> "Game data loaded." OK -> mission menu.
 # There, D moves to the right-hand column and S twice reaches SYSTEM (the
 # emulated pad's left stick is on WASD; Space is the A button).
 if ($start) {
-    & "$PSScriptRoot\drive.ps1" -Keys 'space,wait:3,space,wait:2,space,wait:9,space,wait:9,d,wait:2,s,wait:2,s,wait:2' -Shot "${Tag}_pre" | Out-Null
-    & "$PSScriptRoot\drive.ps1" -Keys 'space,wait:6' | Out-Null
+    & "$PSScriptRoot\drive.ps1" -Keys 'space,wait:2,space,wait:1,space,wait:7,space,wait:7,d,wait:0.8,s,wait:0.8,s,wait:0.8' -Shot "${Tag}_pre" | Out-Null
+    & "$PSScriptRoot\drive.ps1" -Keys 'space,wait:4' | Out-Null
 }
 & "$PSScriptRoot\drive.ps1" -Shot "${Tag}_a" | Out-Null
 if ($Keys -and (Alive)) { & "$PSScriptRoot\drive.ps1" -Keys $Keys -Shot "${Tag}_b" | Out-Null }

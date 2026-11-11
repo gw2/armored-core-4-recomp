@@ -199,6 +199,11 @@ REX_HOOK_RAW(sub_824DBE60) {
     ctx.r3.u64 = 1;
     return;
   }
+  if (ctx.r4.u32 == kAc4VideoOptionsButtonId && (ctx.r5.u32 >> 16) == kButtonPressed) {
+    REXLOG_INFO("[ac4] menu: VIDEO OPTIONS selected (scene {:08X})", ctx.r3.u32);
+    ctx.r3.u64 = 1;
+    return;
+  }
   __imp__sub_824DBE60(ctx, base);
 }
 

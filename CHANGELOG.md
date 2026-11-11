@@ -6,6 +6,8 @@
   real menu row (the game draws and navigates it); selecting it closes the
   game the same way F10 does. The row is added by patching the System menu
   layout into the cache folder at launch; the game folder is not touched.
+- QUIT GAME in the System menu is now labelled QUIT TO TITLE.
+- A VIDEO OPTIONS row sits under GAME OPTIONS. It does not open anything yet.
 
 - Fixed (regression in 0.2.3): the controller mapping list has an entry for
   the vJoy virtual joystick, which then took player slot 1 and pushed the real

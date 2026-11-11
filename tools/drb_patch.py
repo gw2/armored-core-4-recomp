@@ -1,4 +1,7 @@
-"""Add a "QUIT TO DESKTOP" row to the System menu layout, below QUIT GAME.
+"""Research prototype: add a "QUIT TO DESKTOP" row to the System menu layout.
+
+The game does this itself at launch now (ac4/src/ac4_menu_patch.cpp), with
+more changes than this script makes. Kept for --check and for experiments.
 
 The layout's tables run in parallel: SHAP and CTRL each hold, per dialog, the
 dialog's own entry followed by one entry per object, in the same order as the
