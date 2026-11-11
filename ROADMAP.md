@@ -192,6 +192,7 @@ Small items that become 0.x.y releases as they are done.
 - [x] Investigate `MmAllocatePhysicalMemoryEx: bad protection bits` at startup (fixed; needs a mission played to confirm)
 - [ ] QUIT TO DESKTOP should ask for confirmation the same way QUIT TO TITLE does
 - [ ] Remove the storage device options (CHANGE STORAGE hints, CHANGE SCHEMATIC / PAINT DATA STORAGE in GAME OPTIONS); there is only ever one device on PC
+- [ ] Show menus in 16:9 with bars at the sides, like the movies; only gameplay should fill an ultrawide display
 - [ ] Investigate the graphics errors logged each session (`Resolve region is empty`, `PM4_DRAW_INDX_2 ... Failed in backend`); no visible effect seen so far
 - [ ] Re-test the entries removed from `ac4_functions.toml` if a "missing function" crash appears
 
