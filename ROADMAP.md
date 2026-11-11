@@ -53,15 +53,13 @@ Status values: Not started · Researching · In progress · Done · Dropped.
 Goal: everything the player owns lives under one folder named
 `Armored Core 4`, and the game folder is never modified.
 
-- [ ] Decide the exact location (see open questions)
+- [x] Decide the exact location: Windows' own Saved Games folder,
+      `C:\Users\<name>\Saved Games\Armored Core 4` (the `FOLDERID_SavedGames`
+      known folder, so it follows the user if they relocate it)
 - [ ] Point the user data root (saves, profile, achievements, shader cache) at the new folder
 - [ ] Move existing data from `Documents\ac4` on first launch, without losing a save
 - [ ] Keep the downloaded regulation file in the new folder and have the game read it from there, leaving `game\param\regulation.bin` as shipped on the disc
 - [ ] Move `ac4.toml` and the log there too, so the build folder holds no user data
-
-Open questions:
-- "Documents saved games folder" could mean `Documents\Saved Games\Armored Core 4`
-  or Windows' own `C:\Users\<name>\Saved Games\Armored Core 4`. Which one?
 
 Feasibility: straightforward. The SDK already lets the app choose these paths;
 the regulation redirect needs a small file-path hook.
