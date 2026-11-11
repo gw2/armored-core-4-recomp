@@ -153,6 +153,7 @@ Small items that become 0.x.y releases as they are done.
 - [x] Check briefing and chapter videos pillarbox correctly (they didn't; fixed)
 - [ ] Controller mapping for pads SDL doesn't recognise
 - [x] Investigate `MmAllocatePhysicalMemoryEx: bad protection bits` at startup (fixed; needs a mission played to confirm)
+- [ ] Investigate the graphics errors logged each session (`Resolve region is empty`, `PM4_DRAW_INDX_2 ... Failed in backend`); no visible effect seen so far
 - [ ] Re-test the entries removed from `ac4_functions.toml` if a "missing function" crash appears
 
 ## After 1.0
