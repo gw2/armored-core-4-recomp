@@ -71,7 +71,28 @@ Goal: resolution, display mode and graphics options are changed from the
 game's own menus. The F3/F4/F7/backtick overlays are no longer needed by a
 player (they can stay available behind a developer switch).
 
-- [ ] Research: how the game builds its System/Options menus (menu layout files, text tables, scripts) and whether new entries can be added
+- [x] Research: how the game builds its System/Options menus (findings below)
+
+Research findings (2026-11-11):
+
+- Menu text is in `lang/us/text/menu/menu.fmg` (`tools/fmg_dump.py` dumps it).
+  The System menu is ids 1110-1116: SAVE GAME, LOAD GAME, DELETE GAME, CONTROL
+  OPTIONS, GAME OPTIONS, REGULATIONS, QUIT GAME. GAME OPTIONS (1801-1836) has
+  SOUND, MUSIC, SOUND EFFECTS, VOICE, VOICE CHAT and BRIGHTNESS only.
+- Screen layouts are binary `.drb` files in `menu/` (`systemsetting.drb` for
+  the System screens) with `.tpf`/`.xpr` textures. No scripts are involved;
+  the `.lua` files are all mission/AI scripts.
+- Each screen is a compiled C++ scene class. A scene's id is the message id of
+  its menu entry (GAME OPTIONS = 0x45A, built by `sub_824C08B8`; REGULATIONS =
+  0x45B, built by `sub_824C06E0`); the System menu hands the chosen id to a
+  scene factory (`sub_822F3FD8`).
+- So the menus are not data-driven enough to add a screen by editing files: a
+  new native screen means new layout data plus a hand-written scene class
+  driving the game's widget classes.
+- The SDK has the settings we want as cvars: `fullscreen`, `vsync`,
+  `resolution_scale`, `swap_post_effect`, `present_effect` (sharpening /
+  upscaling), `present_letterbox`, `anisotropic_override`,
+  `video_mode_width/height`. Which apply without a restart is not yet tested.
 - [ ] Add a video settings page: resolution, fullscreen/windowed, render scale, anti-aliasing, vsync
 - [ ] Apply and save changes from the menu; handle the ones that need a restart
 - [ ] Controller-navigable, in the game's own visual style
