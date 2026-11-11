@@ -9,7 +9,10 @@
 #include <system_error>
 
 #include <rex/cvar.h>
+#include <rex/filesystem.h>
 #include <rex/filesystem/devices/host_path_device.h>
+#include <rex/filesystem/devices/host_path_entry.h>
+#include <rex/filesystem/entry.h>
 #include <rex/filesystem/vfs.h>
 #include <rex/logging.h>
 #include <rex/rex_app.h>
@@ -52,28 +55,55 @@ class Ac4App : public rex::ReXApp {
     }
 
     // Regulations live in the player's folder, not the game folder. The game
-    // always asks for game:\param\regulation.bin (its own file layer rejects
-    // device names it doesn't know, so the path itself can't be changed).
-    // Instead, mount the player's regulation folder read-only and add a link
-    // so that this one file, once game:\ has been resolved to the disc
-    // device, is served from there. If the player's folder has no file
-    // (nothing could be downloaded), the link is not added and the game reads
-    // its disc copy.
-    const auto regs_dir = Ac4RegulationDir(user_data_root());
-    if (std::filesystem::is_regular_file(regs_dir / "regulation.bin", ec)) {
-      constexpr const char* kRegsMount = "\\Device\\Ac4Regulations";
-      constexpr const char* kDiscRegulation =
-          "\\Device\\Harddisk0\\Partition1\\param\\regulation.bin";
-      constexpr const char* kUserRegulation = "\\Device\\Ac4Regulations\\regulation.bin";
-      auto device = std::make_unique<rex::filesystem::HostPathDevice>(kRegsMount, regs_dir, true);
-      if (device->Initialize() && fs->RegisterDevice(std::move(device)) &&
-          fs->RegisterSymbolicLink(kDiscRegulation, kUserRegulation)) {
-        REXLOG_INFO("[ac4] regulations: loading from {}", regs_dir.string());
+    // always asks for game:\param\regulation.bin: its own file layer rejects
+    // device names it doesn't know, so the path can't be changed, and the VFS
+    // resolves the folder before the file, so a per-file link is never
+    // consulted. Instead, swap that one file entry in the mounted game folder
+    // for one backed by the player's copy. If the player's folder has no file
+    // (nothing could be downloaded), nothing is swapped and the game reads its
+    // disc copy.
+    const auto user_regulation = Ac4RegulationDir(user_data_root()) / "regulation.bin";
+    if (std::filesystem::is_regular_file(user_regulation, ec)) {
+      if (RedirectGameFile(fs, "game:\\param\\regulation.bin", user_regulation)) {
+        REXLOG_INFO("[ac4] regulations: loading from {}", user_regulation.string());
       } else {
         REXLOG_WARN("[ac4] regulations: could not redirect to {}; using the disc file",
-                    regs_dir.string());
+                    user_regulation.string());
       }
     }
+  }
+
+  // Makes an existing file in a mounted host folder read from a different
+  // host file. The guest path, name and position in the folder stay the same;
+  // only the backing file (and so its size and contents) changes.
+  static bool RedirectGameFile(rex::filesystem::VirtualFileSystem* fs, std::string_view guest_path,
+                               const std::filesystem::path& host_file) {
+    rex::filesystem::Entry* original = fs->ResolvePath(guest_path);
+    if (!original || !original->parent()) {
+      return false;
+    }
+    rex::filesystem::FileInfo info;
+    if (!rex::filesystem::GetInfo(host_file, &info)) {
+      return false;
+    }
+    rex::filesystem::Entry* parent = original->parent();
+    std::unique_ptr<rex::filesystem::Entry> replacement(
+        rex::filesystem::HostPathEntry::Create(original->device(), parent, host_file, info));
+    if (!replacement) {
+      return false;
+    }
+    // Entry exposes its children read-only; this is the one place we need to
+    // replace one, and nothing else is using the tree yet (the game has not
+    // started).
+    auto& children =
+        const_cast<std::vector<std::unique_ptr<rex::filesystem::Entry>>&>(parent->children());
+    for (auto& child : children) {
+      if (child.get() == original) {
+        child = std::move(replacement);
+        return true;
+      }
+    }
+    return false;
   }
 
   // Player data (saves, profile, shader cache, regulations, settings, logs)
