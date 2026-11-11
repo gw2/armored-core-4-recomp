@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fixed (regression in 0.2.3): the controller mapping list has an entry for
+  the vJoy virtual joystick, which then took player slot 1 and pushed the real
+  pad to player 2, so the game asked for an Xbox Live sign-in and showed no
+  saves. vJoy is now ignored.
+
 ## 0.2.3 – 2026-11-11
 
 - The community controller mapping list (`gamecontrollerdb.txt`, 575 Windows

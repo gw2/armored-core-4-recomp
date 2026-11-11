@@ -9,6 +9,12 @@ inline std::filesystem::path Ac4ControllerDbPath(const std::filesystem::path& us
   return user_root / "gamecontrollerdb.txt";
 }
 
+// The mapping list has an entry for the vJoy virtual joystick driver. With it,
+// vJoy becomes a usable "controller", takes player slot 1 ahead of the real
+// pad, and the real pad becomes player 2: not signed in, no saves. Tell SDL to
+// leave vJoy alone. Must run before input starts.
+void Ac4IgnoreVirtualControllers();
+
 // True if the list should be fetched: automatic download is on and the file
 // is not there yet. Local check only.
 bool Ac4ControllerDbWanted(const std::filesystem::path& db_file);

@@ -126,6 +126,8 @@ class Ac4App : public rex::ReXApp {
     std::error_code ec;
     const auto exe_dir = paths.config_path.parent_path();
 
+    Ac4IgnoreVirtualControllers();
+
     if (REXCVAR_GET(user_data_root).empty()) {
       if (auto user_root = Ac4UserDataRoot(); !user_root.empty()) {
         std::filesystem::create_directories(user_root, ec);

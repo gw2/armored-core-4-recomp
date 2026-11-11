@@ -22,6 +22,12 @@
 
 #include "ac4_regulations.h"
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 REXCVAR_DECLARE(int32_t, ac4_regulations_timeout);
 
 REXCVAR_DEFINE_BOOL(ac4_auto_controller_db, true, "AC4",
@@ -56,6 +62,17 @@ bool LooksLikeMappingList(const std::filesystem::path& file) {
 }
 
 }  // namespace
+
+void Ac4IgnoreVirtualControllers() {
+#ifdef _WIN32
+  // SDL reads its hints from the environment when it starts. Leave a value
+  // the player has set themselves alone.
+  constexpr char kHint[] = "SDL_GAMECONTROLLER_IGNORE_DEVICES";
+  if (GetEnvironmentVariableA(kHint, nullptr, 0) == 0) {
+    SetEnvironmentVariableA(kHint, "0x1234/0xBEAD");  // vJoy virtual joystick
+  }
+#endif
+}
 
 bool Ac4ControllerDbWanted(const std::filesystem::path& db_file) {
   std::error_code ec;
