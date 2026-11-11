@@ -6,8 +6,9 @@
 // seven versions inside) is preserved on the Internet Archive, so on startup
 // we check which archive is installed and fetch the complete one if needed.
 //
-// The download is verified against a known size and MD5 before it replaces
-// anything, and the original disc file is kept next to it as a backup.
+// The archive is kept in the player's data folder (regulations\regulation.bin)
+// and the game is pointed at it there; the game folder is never written to.
+// The download is verified against a known size and MD5 before it is used.
 
 #include "ac4_regulations.h"
 
@@ -109,23 +110,36 @@ uint32_t Download(const std::string& url, const std::filesystem::path& dest) {
 
 }  // namespace
 
-Ac4RegulationResult Ac4EnsureRegulations(const std::filesystem::path& game_root) {
+Ac4RegulationResult Ac4EnsureRegulations(const std::filesystem::path& game_root,
+                                         const std::filesystem::path& regulation_dir) {
   std::error_code ec;
-  if (game_root.empty() || !std::filesystem::is_directory(game_root / "param", ec)) {
-    return Result(Ac4RegulationStatus::kSkipped, "No game folder found; regulations not checked.");
+  if (regulation_dir.empty()) {
+    return Result(Ac4RegulationStatus::kSkipped,
+                  "No player data folder; regulations not checked.");
   }
-  const auto target = game_root / "param" / "regulation.bin";
-  const bool present = std::filesystem::exists(target, ec);
+  std::filesystem::create_directories(regulation_dir, ec);
+  const auto target = regulation_dir / "regulation.bin";
   const std::string installed = ReadVersionTag(target);
   if (installed == kWantedTag) {
     return Result(Ac4RegulationStatus::kAlreadyInstalled,
                   "Regulations 1.00 - 1.60 are already installed.");
   }
+  // A leftover file here that is not a regulation archive would be loaded in
+  // place of the disc's; remove it so the game can fall back to the disc.
+  if (installed.empty()) {
+    std::filesystem::remove(target, ec);
+  }
 
-  const std::string have = !present            ? std::string("No regulation file is installed.")
-                           : installed.empty() ? std::string("The regulation file is unreadable.")
-                                               : fmt::format("Only regulation {} is installed.",
-                                                             PrettyVersion(installed));
+  // What the game will use if nothing can be downloaded: an older archive in
+  // the player's folder, else the copy on the disc.
+  std::string fallback = installed;
+  if (fallback.empty() && !game_root.empty()) {
+    fallback = ReadVersionTag(game_root / "param" / "regulation.bin");
+  }
+  const std::string have = fallback.empty()
+                               ? std::string("No regulation file is installed.")
+                               : fmt::format("Only regulation {} is installed.",
+                                             PrettyVersion(fallback));
 
   if (!REXCVAR_GET(ac4_auto_regulations)) {
     return Result(Ac4RegulationStatus::kDisabled,
@@ -155,20 +169,6 @@ Ac4RegulationResult Ac4EnsureRegulations(const std::filesystem::path& game_root)
                   have + "\nThe downloaded regulation file failed verification and was discarded.");
   }
 
-  // Keep the disc original once, then swap the verified file in.
-  std::string backup_note;
-  if (present) {
-    auto backup = target;
-    backup += ".disc";
-    if (!std::filesystem::exists(backup, ec)) {
-      std::filesystem::copy_file(target, backup, ec);
-      if (ec) {
-        std::filesystem::remove(temp, ec);
-        return Result(Ac4RegulationStatus::kFailed,
-                      have + "\nCould not back up the existing regulation file; nothing changed.");
-      }
-    }
-  }
   std::filesystem::rename(temp, target, ec);
   if (ec) {
     // rename cannot replace an existing file on some filesystems.

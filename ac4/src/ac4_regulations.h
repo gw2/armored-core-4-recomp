@@ -19,8 +19,9 @@ struct Ac4RegulationResult {
   std::string message;
 };
 
-// Checks <game_root>/param/regulation.bin and, if it is the disc's 1.00-only
-// archive (or is missing), downloads, verifies and installs the complete
-// 1.00 - 1.60 archive. Must run before the game folder is mounted. Never
-// throws; on any failure the existing file is left untouched.
-Ac4RegulationResult Ac4EnsureRegulations(const std::filesystem::path& game_root);
+// Makes sure <regulation_dir>/regulation.bin is the complete 1.00 - 1.60
+// archive, downloading and verifying it if it is not. <game_root> is only read,
+// to report which version the disc provides as a fallback. Must run before the
+// game starts. Never throws; on failure the game keeps using what it has.
+Ac4RegulationResult Ac4EnsureRegulations(const std::filesystem::path& game_root,
+                                         const std::filesystem::path& regulation_dir);

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (towards 0.2.0)
+
+- Player data now lives in Windows' Saved Games folder, under `Armored Core 4`:
+  saves, profile, achievements, shader and title caches, settings (`ac4.toml`)
+  and, by default, logs.
+- The regulation archive is stored in `regulations\` in that folder and the game
+  is redirected to it. The game folder is no longer written to;
+  `game\param\regulation.bin` stays as shipped on the disc.
+- An existing `ac4.toml` beside the executable is copied to the new folder the
+  first time. Old saves in `Documents\ac4` are not migrated.
+- The log now starts with the player data folder in use.
+
 ## 0.1.0 – 2026-11-11
 
 First working build.

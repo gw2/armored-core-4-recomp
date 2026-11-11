@@ -26,7 +26,7 @@ different order, the next one done simply takes the next MAJOR number.
 | Milestone | Feature | Status |
 |---|---|---|
 | 0.1 | Playable base port | Done |
-| 0.2 | Saves and regulations in the user's Saved Games folder | Not started |
+| 0.2 | Saves and regulations in the user's Saved Games folder | In progress (built; awaiting in-game check) |
 | 0.3 | In-game graphics and video settings (no F-key overlays) | Not started |
 | 0.4 | Graphical enhancements | Not started |
 | 0.5 | Multiplayer over IP | Not started |
@@ -56,10 +56,11 @@ Goal: everything the player owns lives under one folder named
 - [x] Decide the exact location: Windows' own Saved Games folder,
       `C:\Users\<name>\Saved Games\Armored Core 4` (the `FOLDERID_SavedGames`
       known folder, so it follows the user if they relocate it)
-- [ ] Point the user data root (saves, profile, achievements, shader cache) at the new folder
-- [ ] Move existing data from `Documents\ac4` on first launch, without losing a save
-- [ ] Keep the downloaded regulation file in the new folder and have the game read it from there, leaving `game\param\regulation.bin` as shipped on the disc
-- [ ] Move `ac4.toml` and the log there too, so the build folder holds no user data
+- [x] Point the user data root (saves, profile, achievements, shader cache) at the new folder
+- [x] Old data in `Documents\ac4`: not migrated, by decision. The old folder was deleted (sent to the Recycle Bin) and saves start fresh
+- [x] Keep the downloaded regulation file in the new folder (`regulations\regulation.bin`), leaving `game\param\regulation.bin` as shipped on the disc
+- [ ] Confirm in game that all regulations still appear with the disc file back to 1.00 (the redirect is a file-system link; it boots, but the Regulations menu needs a player to open it)
+- [x] Move `ac4.toml` there, and default logs to `logs\` in the same folder (a `log_file` setting still overrides the log location)
 
 Feasibility: straightforward. The SDK already lets the app choose these paths;
 the regulation redirect needs a small file-path hook.

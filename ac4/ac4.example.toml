@@ -1,5 +1,5 @@
 # Armored Core 4 recomp settings.
-# Copy this file next to ac4.exe and name it ac4.toml.
+# Copy this file to "Saved Games\Armored Core 4\ac4.toml" in your user folder.
 # Use forward slashes in paths: backslashes make the file unreadable.
 
 log_level = "info"

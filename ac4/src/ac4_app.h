@@ -8,6 +8,7 @@
 #include <memory>
 #include <system_error>
 
+#include <rex/cvar.h>
 #include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/vfs.h>
 #include <rex/logging.h>
@@ -16,6 +17,10 @@
 
 #include "ac4_regulations.h"
 #include "ac4_toast.h"
+#include "ac4_userdata.h"
+
+REXCVAR_DECLARE(std::string, user_data_root);
+REXCVAR_DECLARE(std::string, cache_root);
 
 class Ac4App : public rex::ReXApp {
  public:
@@ -32,55 +37,112 @@ class Ac4App : public rex::ReXApp {
   // (the game falls back to game:\) but logs three lines per probe. Back it
   // with a real, writable host folder so the probes get a clean answer.
   void OnPostLoadXexImage() override {
-    std::error_code ec;
-    auto host_dir = cache_root() / "title_cache";
-    std::filesystem::create_directories(host_dir, ec);
-    if (ec) {
-      return;
-    }
-    constexpr const char* kMount = "\\Device\\Ac4Cache";
-    auto device = std::make_unique<rex::filesystem::HostPathDevice>(kMount, host_dir, false);
     auto* fs = runtime()->file_system();
-    if (device->Initialize() && fs->RegisterDevice(std::move(device))) {
-      fs->RegisterSymbolicLink("cache:", kMount);
+    std::error_code ec;
+
+    auto cache_dir = cache_root() / "title_cache";
+    std::filesystem::create_directories(cache_dir, ec);
+    if (!ec) {
+      constexpr const char* kCacheMount = "\\Device\\Ac4Cache";
+      auto device =
+          std::make_unique<rex::filesystem::HostPathDevice>(kCacheMount, cache_dir, false);
+      if (device->Initialize() && fs->RegisterDevice(std::move(device))) {
+        fs->RegisterSymbolicLink("cache:", kCacheMount);
+      }
+    }
+
+    // Regulations live in the player's folder, not the game folder. The game
+    // always asks for game:\param\regulation.bin (its own file layer rejects
+    // device names it doesn't know, so the path itself can't be changed).
+    // Instead, mount the player's regulation folder read-only and add a link
+    // so that this one file, once game:\ has been resolved to the disc
+    // device, is served from there. If the player's folder has no file
+    // (nothing could be downloaded), the link is not added and the game reads
+    // its disc copy.
+    const auto regs_dir = Ac4RegulationDir(user_data_root());
+    if (std::filesystem::is_regular_file(regs_dir / "regulation.bin", ec)) {
+      constexpr const char* kRegsMount = "\\Device\\Ac4Regulations";
+      constexpr const char* kDiscRegulation =
+          "\\Device\\Harddisk0\\Partition1\\param\\regulation.bin";
+      constexpr const char* kUserRegulation = "\\Device\\Ac4Regulations\\regulation.bin";
+      auto device = std::make_unique<rex::filesystem::HostPathDevice>(kRegsMount, regs_dir, true);
+      if (device->Initialize() && fs->RegisterDevice(std::move(device)) &&
+          fs->RegisterSymbolicLink(kDiscRegulation, kUserRegulation)) {
+        REXLOG_INFO("[ac4] regulations: loading from {}", regs_dir.string());
+      } else {
+        REXLOG_WARN("[ac4] regulations: could not redirect to {}; using the disc file",
+                    regs_dir.string());
+      }
     }
   }
 
-  // If no game folder was configured (or the settings file failed to parse),
-  // look for a "game" folder holding default.xex next to the executable or in
-  // any parent directory, so the build runs without command-line arguments.
+  // Player data (saves, profile, shader cache, regulations, settings, logs)
+  // goes under "<Saved Games>\Armored Core 4". The game folder is only read.
+  //
+  // If no game folder was configured, look for a "game" folder holding
+  // default.xex next to the executable or in any parent directory, so the
+  // build runs without command-line arguments.
   void OnConfigurePaths(rex::PathConfig& paths) override {
-    if (!paths.game_data_root.empty()) {
-      return;
-    }
     std::error_code ec;
-    auto dir = paths.config_path.parent_path();
-    for (int i = 0; i < 8 && !dir.empty(); ++i) {
-      auto candidate = dir / "game";
-      if (std::filesystem::is_regular_file(candidate / "default.xex", ec)) {
-        paths.game_data_root = candidate;
-        return;
+    const auto exe_dir = paths.config_path.parent_path();
+
+    if (REXCVAR_GET(user_data_root).empty()) {
+      if (auto user_root = Ac4UserDataRoot(); !user_root.empty()) {
+        std::filesystem::create_directories(user_root, ec);
+        if (!ec) {
+          paths.user_data_root = user_root;
+          if (REXCVAR_GET(cache_root).empty()) {
+            paths.cache_root = user_root / "cache";
+          }
+          // Settings move with the player's data. Carry over an existing
+          // settings file from beside the executable the first time.
+          const auto new_config = user_root / paths.config_path.filename();
+          if (!std::filesystem::exists(new_config, ec) &&
+              std::filesystem::exists(paths.config_path, ec)) {
+            std::filesystem::copy_file(paths.config_path, new_config, ec);
+          }
+          paths.config_path = new_config;
+        }
       }
-      auto parent = dir.parent_path();
-      if (parent == dir) {
-        break;
+    }
+
+    if (paths.game_data_root.empty()) {
+      auto dir = exe_dir;
+      for (int i = 0; i < 8 && !dir.empty(); ++i) {
+        auto candidate = dir / "game";
+        if (std::filesystem::is_regular_file(candidate / "default.xex", ec)) {
+          paths.game_data_root = candidate;
+          break;
+        }
+        auto parent = dir.parent_path();
+        if (parent == dir) {
+          break;
+        }
+        dir = parent;
       }
-      dir = parent;
+    }
+  }
+
+  // Logs go with the rest of the player's data unless log_file says otherwise.
+  void OnConfigureLogging(rex::LogConfig& config) override {
+    if (auto user_root = Ac4UserDataRoot(); !user_root.empty()) {
+      config.log_dir = user_root / "logs";
     }
   }
 
   // First line of every log: which version of the port this is.
   void OnPostInitLogging() override {
     REXLOG_INFO("[ac4] Armored Core 4 recomp v{}", AC4_RECOMP_VERSION);
+    REXLOG_INFO("[ac4] player data folder: {}", user_data_root().string());
   }
 
-  // Runs once logging and the window are up but before the game folder is
-  // mounted, which is the point where the regulation file can still be
-  // swapped safely.
+  // Runs once logging and the window are up but before anything is mounted,
+  // which is the point where the regulation file can still be put in place.
   std::optional<rex::PathConfig> OnFinalizePaths(const rex::PathConfig& defaults,
                                                  std::function<void(rex::PathConfig)> resume) override {
     (void)resume;
-    const Ac4RegulationResult result = Ac4EnsureRegulations(defaults.game_data_root);
+    const Ac4RegulationResult result = Ac4EnsureRegulations(
+        defaults.game_data_root, Ac4RegulationDir(defaults.user_data_root));
     // Say so on screen whenever something happened or went wrong; stay quiet
     // on the normal launch where the files are already in place.
     switch (result.status) {

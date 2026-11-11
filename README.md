@@ -18,7 +18,7 @@ Plans, version numbering and progress: [ROADMAP.md](ROADMAP.md).
 | `ac4/ac4_manifest.toml` | ReXGlue project manifest |
 | `ac4/ac4_functions.toml` | Function entry points the analyser misses (found with `tools/find_missed_funcs.py`) |
 | `ac4/CMakeLists.txt`, `CMakePresets.json`, `generated/rexglue.cmake` | Build files |
-| `ac4/ac4.example.toml` | Settings template; copy next to `ac4.exe` as `ac4.toml` |
+| `ac4/ac4.example.toml` | Settings template; copy to `Saved Games\Armored Core 4\ac4.toml` |
 | `tools/` | Scripts for extracting the ISO, unpacking the XEX, disassembling and boot-testing |
 | `run_ac4.bat` | Launcher |
 
@@ -39,8 +39,14 @@ components, Python 3, and ReXGlue SDK v0.10.1 unpacked to
    (run from inside `ac4/`)
 3. Configure and build: `tools/configure.bat`, then `tools/build.bat`.
    Both contain absolute paths for this machine; adjust them if the folder moves.
-4. Copy `ac4/ac4.example.toml` to `ac4/out/build/win-amd64-relwithdebinfo/ac4.toml`
+4. Copy `ac4/ac4.example.toml` to `%USERPROFILE%\Saved Games\Armored Core 4\ac4.toml`
    and run `run_ac4.bat`.
+
+## Where the player's files live
+
+Everything the player owns is under Windows' Saved Games folder, in
+`Armored Core 4`: saves and profile, `regulations\regulation.bin`, `cache\`,
+`ac4.toml` and `logs\`. The game folder is only ever read.
 
 ## What the port adds
 
@@ -49,7 +55,7 @@ components, Python 3, and ReXGlue SDK v0.10.1 unpacked to
 - Full-screen movies play at their real 16:9 shape with side bars, then the
   picture returns to full width.
 - Regulation files 1.00 – 1.60: fetched and verified automatically at launch
-  if only the disc's 1.00 is present, with an on-screen notice.
+  into the player's folder if missing, with an on-screen notice.
 - The Xbox Live regulation prompt at the title screen is skipped.
 - A working `cache:\` device, quit (F10) and fullscreen toggle (F11) keys.
 

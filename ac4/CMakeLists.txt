@@ -21,6 +21,7 @@ set(AC4_SOURCES
     src/main.cpp
     src/ac4_hooks.cpp
     src/ac4_regulations.cpp
+    src/ac4_userdata.cpp
 )
 
 if(WIN32)
@@ -35,5 +36,6 @@ target_compile_definitions(ac4 PRIVATE AC4_RECOMP_VERSION="${AC4_RECOMP_VERSION}
 
 if(WIN32)
     # Regulation bootstrap: URLDownloadToFile and the CNG MD5 provider.
-    target_link_libraries(ac4 PRIVATE urlmon wininet bcrypt)
+    # Player data folder: the Saved Games known folder.
+    target_link_libraries(ac4 PRIVATE urlmon wininet bcrypt shell32 ole32)
 endif()
