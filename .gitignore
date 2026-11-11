@@ -1,0 +1,17 @@
+# --- Copyrighted game material: never commit ---
+/iso/
+/game/
+/work/
+/downloads/
+/backups/
+
+# Recompiled game code (derived from default.xex) and everything built from it
+/ac4/generated/default/
+/ac4/out/
+
+# --- Re-downloadable / machine-local ---
+/sdk/
+*.log
+/ac4/codegen_console.txt
+CMakeUserPresets.json
+__pycache__/

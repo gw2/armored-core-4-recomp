@@ -1,0 +1,20 @@
+# Armored Core 4 recomp settings.
+# Copy this file next to ac4.exe and name it ac4.toml.
+# Use forward slashes in paths: backslashes make the file unreadable.
+
+log_level = "info"
+gpu_plugin = "xenos"
+
+# The display the game thinks it has. 1720x720 at 2x scale = 3440x1440.
+# For a 16:9 display use 1280x720 (2x = 2560x1440, 3x = 3840x2160).
+video_mode_width = 1720
+video_mode_height = 720
+resolution_scale = 2
+fullscreen = true
+
+swap_post_effect = "fxaa_extreme"
+
+# Optional:
+# log_file = "C:/path/to/run.log"
+# game_data_root = "C:/path/to/game"      # found automatically if left out
+# ac4_auto_regulations = false            # don't download regulation files

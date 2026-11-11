@@ -1,0 +1,76 @@
+# Armored Core 4 – Windows recompilation
+
+A native Windows build of Armored Core 4 (Xbox 360, USA, title ID `465307D6`),
+made by statically recompiling the game's PowerPC code to C++ with the
+[ReXGlue SDK](https://github.com/rexglue/rexglue-sdk).
+
+This repository holds only the project's own files. It contains no game code
+or assets: you need your own copy of the game disc to build and run it.
+
+Current version: see [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md).
+
+## What's in here
+
+| Path | What it is |
+|---|---|
+| `ac4/src/` | Host application: app setup, game hooks, regulation bootstrap, on-screen notice |
+| `ac4/ac4_manifest.toml` | ReXGlue project manifest |
+| `ac4/ac4_functions.toml` | Function entry points the analyser misses (found with `tools/find_missed_funcs.py`) |
+| `ac4/CMakeLists.txt`, `CMakePresets.json`, `generated/rexglue.cmake` | Build files |
+| `ac4/ac4.example.toml` | Settings template; copy next to `ac4.exe` as `ac4.toml` |
+| `tools/` | Scripts for extracting the ISO, unpacking the XEX, disassembling and boot-testing |
+| `run_ac4.bat` | Launcher |
+
+Not in the repository (see `.gitignore`): `iso/`, `game/`, `work/`,
+`downloads/`, `backups/`, `sdk/`, `ac4/generated/default/`, `ac4/out/`.
+
+## Building from scratch
+
+Requirements: Windows 10/11 x64, Visual Studio 2022 with the "Desktop
+development with C++" workload plus the Clang compiler and LLVM toolset
+components, Python 3, and ReXGlue SDK v0.10.1 unpacked to
+`sdk/rexglue-0.10.1/win-amd64`.
+
+1. Put your disc image at `iso/Armored Core 4 (USA).iso` and extract it:
+   `python tools/xdvdfs_extract.py "iso/Armored Core 4 (USA).iso" extract game`
+2. Generate the recompiled code (about two minutes):
+   `sdk/rexglue-0.10.1/win-amd64/bin/rexglue.exe codegen ac4/ac4_manifest.toml`
+   (run from inside `ac4/`)
+3. Configure and build: `tools/configure.bat`, then `tools/build.bat`.
+   Both contain absolute paths for this machine; adjust them if the folder moves.
+4. Copy `ac4/ac4.example.toml` to `ac4/out/build/win-amd64-relwithdebinfo/ac4.toml`
+   and run `run_ac4.bat`.
+
+## What the port adds
+
+- Borderless fullscreen at any resolution, including ultrawide (the game's
+  camera adapts to the configured display aspect).
+- Full-screen movies play at their real 16:9 shape with side bars, then the
+  picture returns to full width.
+- Regulation files 1.00 – 1.60: fetched and verified automatically at launch
+  if only the disc's 1.00 is present, with an on-screen notice.
+- The Xbox Live regulation prompt at the title screen is skipped.
+- A working `cache:\` device, quit (F10) and fullscreen toggle (F11) keys.
+
+## Keys
+
+F10 quit · F11 fullscreen · F4 settings · F3 debug overlay · `` ` `` log console
+
+## Settings worth knowing (`ac4.toml`)
+
+- `video_mode_width` / `video_mode_height`: the display the game thinks it has.
+  `1720` x `720` with `resolution_scale = 2` gives 3440x1440.
+- `ac4_auto_regulations`: set `false` to stop the regulation download.
+- `ac4_regulations_url`: where the regulation archive is downloaded from.
+- Use forward slashes in any path. The settings overlay (F4) writes
+  backslashes unescaped, which makes the file unreadable on the next launch.
+
+## Known gaps
+
+- Online play does not work (Xbox Live services are gone).
+- Not tested: missions past the first, briefing and chapter videos, videos
+  shown inside a menu window, whether a selected regulation persists across
+  restarts.
+- The log shows a few harmless-looking errors at startup
+  (`MmAllocatePhysicalMemoryEx: bad protection bits`) and occasional
+  "Resolve region is empty" draw errors.

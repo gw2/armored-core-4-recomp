@@ -1,0 +1,130 @@
+// Armored Core 4 - game-specific hooks.
+//
+// Movie aspect handling: every movie on the disc is 1280x720, but the game
+// stretches it over the whole back buffer, which is wrong on an ultrawide
+// guest mode (e.g. 1720x720). While a full-screen movie is playing we tell the
+// host presenter that the display is 16:9, so it pillarboxes the (stretched)
+// frame back to its real proportions, then restore the configured mode.
+
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+#include <rex/cvar.h>
+#include <rex/hook.h>
+#include <rex/logging.h>
+#include <rex/ppc.h>
+
+REXCVAR_DECLARE(int32_t, video_mode_width);
+REXCVAR_DECLARE(int32_t, video_mode_height);
+
+namespace {
+
+std::atomic<bool> g_movie_active{false};
+std::atomic<int32_t> g_native_width{0};
+
+// Reads a short printable guest string for logging; empty if it isn't one.
+std::string GuestString(uint8_t* base, uint32_t addr) {
+  if (addr < 0x40000000u || addr >= 0xC0000000u) {
+    return {};
+  }
+  const char* p = reinterpret_cast<const char*>(base + addr);
+  std::string out;
+  for (int i = 0; i < 96 && p[i]; ++i) {
+    if (p[i] < 0x20 || p[i] > 0x7E) {
+      return {};
+    }
+    out.push_back(p[i]);
+  }
+  return out.size() >= 3 ? out : std::string{};
+}
+
+void SetMovieMode(bool active) {
+  if (g_movie_active.exchange(active) == active) {
+    return;
+  }
+  if (active) {
+    int32_t width = REXCVAR_GET(video_mode_width);
+    int32_t height = REXCVAR_GET(video_mode_height);
+    g_native_width.store(width);
+    // Only narrow the display if it is wider than 16:9.
+    if (width * 9 > height * 16) {
+      REXCVAR_SET(video_mode_width, height * 16 / 9);
+    }
+  } else if (int32_t width = g_native_width.exchange(0)) {
+    REXCVAR_SET(video_mode_width, width);
+  }
+}
+
+}  // namespace
+
+// --- Title screen: skip the Xbox Live regulation check ---
+//
+// After START is pressed, TitleScene step sub_8235D268 decides whether to look
+// for a newer Regulations file on Xbox Live:
+//   - regulation manager says no check is needed  -> state 8 (title menu)
+//   - not signed in to Xbox Live                   -> YES/NO prompt "If you are
+//     not signed into Xbox Live, you cannot download the latest Regulations
+//     file. Continue with the default Regulations file?"
+//   - signed in                                    -> sub_8235CDE8 starts the
+//     download, which can only fail now that the service is gone.
+// The complete regulation archive is installed from disk at startup instead
+// (see ac4_regulations.cpp), so always take the game's own "no check needed"
+// path: advance the scene straight to state 8, as its branch at 0x8235D3B0
+// does.
+REX_EXTERN(sub_8235C930);  // TitleScene::SetState(this, state)
+
+//
+// Answering YES to that prompt runs sub_8235CEC0, which sets the regulation
+// manager's "use the default (on-disc) Regulations file" flag (+0x120) and
+// then moves to state 8. Without the flag the game looks for a downloaded
+// Regulations save on the storage device after loading a save and reports
+// "No Regulations file found on the storage device you selected", so set it
+// here exactly as YES would. The "+0x118" flag (latest file downloaded from
+// Xbox Live, which gates the online menus) is deliberately left alone.
+REX_HOOK_RAW(sub_8235D268) {
+  constexpr uint32_t kRegulationManagerPtr = 0x82B3A928;
+  constexpr uint32_t kAcceptedFlagOffset = 0x120;
+  const uint8_t* p = base + kRegulationManagerPtr;
+  const uint32_t manager = (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) |
+                           (uint32_t(p[2]) << 8) | uint32_t(p[3]);
+  if (manager != 0) {
+    const uint8_t one_be[4] = {0, 0, 0, 1};
+    std::memcpy(base + manager + kAcceptedFlagOffset, one_be, sizeof(one_be));
+  }
+  REXLOG_INFO("[ac4] title: skipping the Xbox Live regulation check (manager {:08X})", manager);
+  ctx.r4.u64 = 8;
+  sub_8235C930(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_82369E18);
+REX_EXTERN(__imp__sub_82369BC8);
+
+// AppMoviePlayer open/start.
+REX_HOOK_RAW(sub_82369E18) {
+  uint32_t lr = static_cast<uint32_t>(ctx.lr);
+  uint32_t r4 = ctx.r4.u32, r5 = ctx.r5.u32, r6 = ctx.r6.u32;
+  std::string s4 = GuestString(base, r4);
+  __imp__sub_82369E18(ctx, base);
+  // Only the generic movie-scene wrapper (sub_8233D060: opening, chapter and
+  // other full-screen movies) gets pillarboxed. The title screen opens its
+  // looping background (title_nosound.wmv) from its own call site and draws
+  // menus over it, so that one stays at the full display width.
+  constexpr uint32_t kFullScreenMovieCaller = 0x8233D0D4;
+  bool full_screen = lr == kFullScreenMovieCaller && ctx.r3.u32 != 0;
+  REXLOG_INFO("[ac4] movie open: caller={:08X} '{}' {}x{} -> {}{}", lr, s4, r5, r6, ctx.r3.u32,
+              full_screen ? " (16:9 pillarbox on)" : "");
+  SetMovieMode(full_screen);
+}
+
+// AppMoviePlayer close/stop.
+REX_HOOK_RAW(sub_82369BC8) {
+  uint32_t lr = static_cast<uint32_t>(ctx.lr);
+  bool was_active = g_movie_active.load();
+  __imp__sub_82369BC8(ctx, base);
+  if (was_active) {
+    REXLOG_INFO("[ac4] movie close: caller={:08X} (pillarbox off)", lr);
+  }
+  SetMovieMode(false);
+}

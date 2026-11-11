@@ -1,0 +1,39 @@
+# ac4 - ReXGlue Recompiled Project
+#
+# SDK boilerplate lives in generated/rexglue.cmake.
+
+cmake_minimum_required(VERSION 3.25)
+
+# The port's version lives in the VERSION file at the repository root.
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../VERSION" AC4_RECOMP_VERSION LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${CMAKE_CURRENT_LIST_DIR}/../VERSION")
+
+project(ac4 VERSION ${AC4_RECOMP_VERSION} LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+include(generated/rexglue.cmake)
+
+# Sources
+set(AC4_SOURCES
+    src/main.cpp
+    src/ac4_hooks.cpp
+    src/ac4_regulations.cpp
+)
+
+if(WIN32)
+    add_executable(ac4 WIN32 ${AC4_SOURCES})
+else()
+    add_executable(ac4 ${AC4_SOURCES})
+endif()
+
+rexglue_setup_target(ac4 GPU_PLUGINS xenos)
+
+target_compile_definitions(ac4 PRIVATE AC4_RECOMP_VERSION="${AC4_RECOMP_VERSION}")
+
+if(WIN32)
+    # Regulation bootstrap: URLDownloadToFile and the CNG MD5 provider.
+    target_link_libraries(ac4 PRIVATE urlmon wininet bcrypt)
+endif()
