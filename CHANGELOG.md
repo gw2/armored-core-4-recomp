@@ -7,7 +7,15 @@
   game the same way F10 does. The row is added by patching the System menu
   layout into the cache folder at launch; the game folder is not touched.
 - QUIT GAME in the System menu is now labelled QUIT TO TITLE.
-- A VIDEO OPTIONS row sits under GAME OPTIONS. It does not open anything yet.
+- New: VIDEO OPTIONS in the System menu, under GAME OPTIONS. It opens a native
+  screen (built from the game's Regulations dialog) with five settings:
+  display mode, aspect ratio, render scale, anti-aliasing and vsync. Left and
+  right change the focused setting and the change shows straight away; OK
+  saves, B puts everything back, DEFAULT restores the standard values.
+  Render scale is described as needing a restart; whether it applies live
+  has not been tested.
+- Saving from VIDEO OPTIONS updates only those five lines of `ac4.toml` and
+  leaves the rest of the file, comments included, as it was.
 
 - Fixed (regression in 0.2.3): the controller mapping list has an entry for
   the vJoy virtual joystick, which then took player slot 1 and pushed the real

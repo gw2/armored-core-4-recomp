@@ -47,6 +47,7 @@
 #include <rex/logging.h>
 
 #include "ac4_hooks.h"
+#include "ac4_video_menu.h"
 
 namespace {
 
@@ -55,7 +56,7 @@ using Bytes = std::vector<uint8_t>;
 constexpr char kBundleName[] = "systemsetting";
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 3";
+constexpr char kStamp[] = "ac4-system-menu-patch 4";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -547,6 +548,8 @@ class Layout {
     return off;
   }
 
+  std::vector<Object>& Dialogs() { return dialogs_; }
+
   Object* Dialog(std::u16string_view name) {
     for (Object& d : dialogs_) {
       if (String(d.name) == name) return &d;
@@ -789,6 +792,100 @@ bool PatchSystemMenu(Layout& layout) {
 }
 
 // ---------------------------------------------------------------------------
+// VIDEO OPTIONS dialog
+// ---------------------------------------------------------------------------
+
+// Adds a "VideoOption" dialog: a copy of the Regulations dialog, whose single
+// selector row (background, button, label, two arrows, value text) is repeated
+// once per video setting, with the description box below pushed down to make
+// room. ac4_video_menu.cpp creates the dialog object and drives it.
+bool AddVideoDialog(Layout& layout) {
+  const Object* source = layout.Dialog(u"Regulation");
+  if (!source) {
+    return false;
+  }
+  Object dialog = *source;
+  dialog.name = layout.AddString(u"VideoOption");
+
+  auto name_of = [&](const Object& o) { return layout.String(o.name); };
+  auto is_message_text = [](const Object& o) { return o.shape.size() == 36 && o.shape[0x17] == 1; };
+  auto make_literal = [&](Object& o, std::u16string_view text) {
+    o.shape[0x17] = 0;
+    o.shape.resize(32);
+    Put32(o.shape, 28, layout.AddString(text));
+  };
+  auto move_down = [](Object& o, uint16_t by, bool top_only) {
+    Put16(o.shape, 2, uint16_t(Be16(o.shape, 2) + by));
+    if (!top_only) Put16(o.shape, 6, uint16_t(Be16(o.shape, 6) + by));
+  };
+
+  // The six objects that make up the selector row, by name.
+  static constexpr const char16_t* kRowParts[] = {u"formspr7", u"REGULATION", u"obj1",
+                                                  u"piece21",  u"piece22",    u"name"};
+  auto row_part = [&](const Object& o) {
+    const std::u16string name = name_of(o);
+    for (const char16_t* part : kRowParts) {
+      if (name == part) return true;
+    }
+    return false;
+  };
+
+  constexpr uint16_t kRowPitch = 44;
+  const uint16_t extra = uint16_t(kRowPitch * (kAc4VideoRowCount - 1));
+  int found = 0;
+  std::vector<Object> objects;
+  for (const Object& original : dialog.objects) {
+    if (original.shape.size() < 8) {
+      return false;
+    }
+    const std::u16string name = name_of(original);
+    if (!row_part(original)) {
+      Object o = original;
+      if (name == u"obj5") {  // the dialog's title
+        if (!is_message_text(o)) return false;
+        make_literal(o, u"VIDEO OPTIONS");
+        ++found;
+      } else if (name == u"object1" || name == u"Comment") {  // description frame and text
+        move_down(o, extra, /*top_only=*/true);
+        ++found;
+      }
+      objects.push_back(std::move(o));
+      continue;
+    }
+    ++found;
+    for (int row = 0; row < kAc4VideoRowCount; ++row) {
+      Object o = original;
+      move_down(o, uint16_t(kRowPitch * row), /*top_only=*/false);
+      if (name == u"REGULATION") {
+        if (o.ctrl.size() < 4 || Be32(o.ctrl, 0) != 0x232D) return false;
+        Put32(o.ctrl, 0, kAc4VideoRowButtonBase + uint32_t(row));
+      } else if (name == u"obj1") {
+        if (!is_message_text(o)) return false;
+        make_literal(o, kAc4VideoRowLabels[row]);
+      } else if (name == u"name") {
+        // The value text is looked up by name at run time: "value0", ...
+        std::u16string value_name = u"value";
+        value_name.push_back(char16_t(u'0' + row));
+        o.name = layout.AddString(value_name);
+      }
+      if (row > 0 && name != u"name") {
+        std::u16string copy_name = name + u"_";
+        copy_name.push_back(char16_t(u'0' + row));
+        o.name = layout.AddString(copy_name);
+      }
+      objects.push_back(std::move(o));
+    }
+  }
+  // Six row parts, the title, and the two description objects.
+  if (found != 9) {
+    return false;
+  }
+  dialog.objects = std::move(objects);
+  layout.Dialogs().push_back(std::move(dialog));
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // Bundle
 // ---------------------------------------------------------------------------
 
@@ -895,7 +992,7 @@ bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
     if (!check.Parse(drb->data) || check.Build() != drb->data) return Fail("unexpected layout format");
   }
   Layout layout;
-  if (!layout.Parse(drb->data) || !PatchSystemMenu(layout)) {
+  if (!layout.Parse(drb->data) || !PatchSystemMenu(layout) || !AddVideoDialog(layout)) {
     return Fail("the System menu is not laid out as expected");
   }
   drb->data = layout.Build();

@@ -28,6 +28,7 @@
 #include "ac4_regulations.h"
 #include "ac4_toast.h"
 #include "ac4_userdata.h"
+#include "ac4_video_menu.h"
 
 REXCVAR_DECLARE(std::string, user_data_root);
 REXCVAR_DECLARE(std::string, cache_root);
@@ -58,7 +59,7 @@ class Ac4App : public rex::ReXApp {
       // before the folder is mounted: the device lists its files once, when
       // it is set up, and a file added later is invisible to the game (which
       // then copies its own bundle over it).
-      Ac4InstallSystemMenuPatch(game_data_root(), cache_dir);
+      Ac4VideoMenuSetAvailable(Ac4InstallSystemMenuPatch(game_data_root(), cache_dir));
 
       constexpr const char* kCacheMount = "\\Device\\Ac4Cache";
       auto device =
@@ -161,6 +162,7 @@ class Ac4App : public rex::ReXApp {
     // them right before the SDK loads it. (Logging isn't up yet, so the
     // outcome is reported in OnPostInitLogging.)
     config_repaired_ = Ac4RepairConfigPaths(paths.config_path);
+    settings_file_ = paths.config_path;
 
     if (paths.game_data_root.empty()) {
       auto dir = exe_dir;
@@ -298,6 +300,22 @@ class Ac4App : public rex::ReXApp {
         window()->RequestClose();
       }
     });
+    // The VIDEO OPTIONS screen changes settings on a game thread; window
+    // changes and the settings file are handled on the UI thread.
+    Ac4VideoMenuSetHost({
+        [this](bool fullscreen) {
+          app_context().CallInUIThread([this, fullscreen] {
+            if (window() && window()->IsFullscreen() != fullscreen) {
+              window()->SetFullscreen(fullscreen);
+            }
+          });
+        },
+        [this](std::vector<std::pair<std::string, std::string>> values) {
+          if (!Ac4UpdateConfigValues(settings_file_, values)) {
+            REXLOG_WARN("[ac4] settings: could not write {}", settings_file_.string());
+          }
+        },
+    });
     // The System menu's QUIT TO DESKTOP button does the same. It is pressed
     // on a game thread, so hand the close over to the UI thread.
     Ac4SetQuitToDesktopHandler([this] {
@@ -317,4 +335,5 @@ class Ac4App : public rex::ReXApp {
  private:
   std::thread regulation_worker_;
   bool config_repaired_ = false;
+  std::filesystem::path settings_file_;  // where the VIDEO OPTIONS screen saves
 };

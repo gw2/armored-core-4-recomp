@@ -1,0 +1,422 @@
+// Armored Core 4 - the VIDEO OPTIONS screen.
+//
+// A native menu screen built from the game's own parts. The layout patch
+// (ac4_menu_patch.cpp) adds a "VideoOption" dialog to the System menu layout;
+// this file creates a dialog object for it when the System screen starts,
+// opens it from the VIDEO OPTIONS button, and gives its rows their behaviour.
+//
+// How the game's System screen (SystemSettingScene) does these things, which
+// is what the code below copies:
+//   create a dialog   operator new -> sub_824A6230(dialog, id) (base
+//                     constructor) -> store the class's virtual table ->
+//                     sub_82382A48(scene + 0x18, dialog, "Name", scene) binds
+//                     it to the layout -> sub_823800D0(scene + 0x4CC, dialog)
+//                     adds it to the screen's dialog list
+//   open / close      sub_823800E0(scene + 0x4CC, dialog, help id, -1, 0) /
+//                     sub_82380180(scene + 0x4CC, -1, 0)
+//   focus a control   sub_824A6C08(dialog, control id)
+//   set a text        sub_824A7458(dialog, L"object name", L"text") (printf
+//                     style, so the text must not contain '%')
+//   focused control   [dialog + 0x68], its id at +4
+//   key presses       reach the dialog's handler (virtual slot 7) as a message
+//                     {0x180, key code}; the base handler sub_824A43B0 moves
+//                     the focus and turns A / B into button commands
+//   button commands   arrive at sub_824DBE60 (see ac4_hooks.cpp) with the
+//                     control id and code = 0x8036 << 16 | dialog id
+//
+// The dialog object uses the Regulations dialog's class (virtual table
+// 0x82030B98), whose handler is sub_82349A58; that handler is hooked here and
+// answers for our dialog.
+
+#include "ac4_video_menu.h"
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <rex/cvar.h>
+#include <rex/hook.h>
+#include <rex/logging.h>
+
+#include "ac4_hooks.h"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
+REX_EXTERN(sub_821F6198);  // operator new(size, file, line)
+REX_EXTERN(sub_824A6230);  // dialog base constructor(dialog, id)
+REX_EXTERN(sub_82382A48);  // bind dialog to layout(resource, dialog, name, owner)
+REX_EXTERN(sub_823800D0);  // dialog list: add(list, dialog)
+REX_EXTERN(sub_823800E0);  // dialog list: open(list, dialog, help id, -1, 0)
+REX_EXTERN(sub_82380180);  // dialog list: close(list, -1, 0)
+REX_EXTERN(sub_824A6C08);  // dialog: focus control(dialog, id)
+REX_EXTERN(sub_824A7458);  // dialog: set text(dialog, name, format, ...)
+REX_EXTERN(sub_824A43B0);  // dialog base message handler(dialog, message)
+REX_EXTERN(sub_822F6B50);  // dialog deleting destructor(dialog, 1)
+REX_EXTERN(sub_82384198);  // play a menu sound(id)
+REX_EXTERN(__imp__sub_82349DF0);
+REX_EXTERN(__imp__sub_82349A58);
+REX_EXTERN(__imp__sub_82348940);
+
+namespace {
+
+// --- guest memory helpers ---------------------------------------------------
+
+uint32_t Load32(uint8_t* base, uint32_t addr) {
+  const uint8_t* p = base + addr;
+  return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | uint32_t(p[3]);
+}
+void Store32(uint8_t* base, uint32_t addr, uint32_t v) {
+  uint8_t* p = base + addr;
+  p[0] = uint8_t(v >> 24);
+  p[1] = uint8_t(v >> 16);
+  p[2] = uint8_t(v >> 8);
+  p[3] = uint8_t(v);
+}
+// Writes a NUL-terminated UTF-16BE string.
+void StoreWide(uint8_t* base, uint32_t addr, std::u16string_view text) {
+  uint8_t* p = base + addr;
+  for (char16_t c : text) {
+    *p++ = uint8_t(c >> 8);
+    *p++ = uint8_t(c);
+  }
+  *p++ = 0;
+  *p = 0;
+}
+
+// --- settings access ---------------------------------------------------------
+//
+// The settings live in different SDK modules (some in the graphics plugin), so
+// they are read and written by name rather than through their variables.
+
+bool GetBool(std::string_view name) {
+  const std::string value = rex::cvar::GetFlagByName(name);
+  return value == "true" || value == "1";
+}
+int GetInt(std::string_view name) {
+  try {
+    return std::stoi(rex::cvar::GetFlagByName(name));
+  } catch (...) {
+    return 0;
+  }
+}
+void Set(std::string_view name, std::string_view value) {
+  if (!rex::cvar::SetFlagByName(name, value)) {
+    REXLOG_WARN("[ac4] video options: could not set {} = {}", name, value);
+  }
+}
+void SetBool(std::string_view name, bool value) { Set(name, value ? "true" : "false"); }
+void SetInt(std::string_view name, int value) { Set(name, std::to_string(value)); }
+
+// --- the settings -----------------------------------------------------------
+
+struct Setting {
+  std::vector<const char16_t*> options;
+  const char16_t* help;
+  int (*get)();
+  void (*set)(int);
+  int fallback;  // what DEFAULT selects
+};
+
+Ac4VideoHost g_host;
+
+// Width that gives the guest picture the primary display's shape at the
+// current guest height, e.g. 1720x720 on a 3440x1440 display.
+int DisplayShapedWidth() {
+  const int height = GetInt("video_mode_height");
+#ifdef _WIN32
+  const int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+  if (sw > 0 && sh > 0) {
+    return (height * sw / sh) & ~1;
+  }
+#endif
+  return height * 16 / 9;
+}
+
+const std::array<Setting, kAc4VideoRowCount>& Settings() {
+  static const std::array<Setting, kAc4VideoRowCount> settings = {{
+      {{u"FULLSCREEN", u"WINDOWED"},
+       u"Fill the whole display, or run in a window.",
+       [] { return GetBool("fullscreen") ? 0 : 1; },
+       [](int v) {
+         SetBool("fullscreen", v == 0);
+         if (g_host.set_fullscreen) g_host.set_fullscreen(v == 0);
+       },
+       0},
+      {{u"16:9", u"MATCH DISPLAY"},
+       u"Shape of the picture. MATCH DISPLAY fills an ultrawide screen;\n"
+       u"16:9 is the original shape, with bars at the sides.",
+       [] { return GetInt("video_mode_width") * 9 <= GetInt("video_mode_height") * 16 ? 0 : 1; },
+       [](int v) {
+         const int height = GetInt("video_mode_height");
+         SetInt("video_mode_width", v == 0 ? height * 16 / 9 : DisplayShapedWidth());
+       },
+       1},
+      {{u"1X", u"2X", u"3X"},
+       u"Renders the game at a multiple of its original 720p resolution.\n"
+       u"Higher is sharper and needs a faster graphics card.\n"
+       u"Takes effect the next time the game is started.",
+       [] { return std::clamp(GetInt("resolution_scale"), 1, 3) - 1; },
+       [](int v) { SetInt("resolution_scale", v + 1); },
+       0},
+      {{u"OFF", u"FXAA", u"FXAA HIGH"},
+       u"Smooths jagged edges in the finished picture.",
+       [] {
+         const std::string value = rex::cvar::GetFlagByName("swap_post_effect");
+         return value == "fxaa" ? 1 : value == "fxaa_extreme" ? 2 : 0;
+       },
+       [](int v) {
+         Set("swap_post_effect", v == 1 ? "fxaa" : v == 2 ? "fxaa_extreme" : "none");
+       },
+       0},
+      {{u"ON", u"OFF"},
+       u"Waits for the display before showing each frame, which prevents\n"
+       u"tearing.",
+       [] { return GetBool("vsync") ? 0 : 1; },
+       [](int v) { SetBool("vsync", v == 0); },
+       0},
+  }};
+  return settings;
+}
+
+// The settings this screen owns, as they should appear in the settings file.
+std::vector<std::pair<std::string, std::string>> SettingsFileValues() {
+  std::vector<std::pair<std::string, std::string>> values;
+  for (const char* key : {"fullscreen", "vsync", "video_mode_width", "resolution_scale"}) {
+    values.emplace_back(key, rex::cvar::GetFlagByName(key));
+  }
+  values.emplace_back("swap_post_effect", "\"" + rex::cvar::GetFlagByName("swap_post_effect") + "\"");
+  return values;
+}
+
+constexpr char16_t kButtonsHelp[] =
+    u"OK keeps these settings. DEFAULT restores the standard ones.\n"
+    u"Press B to leave without keeping changes.";
+
+// --- state ------------------------------------------------------------------
+
+constexpr uint32_t kDialogClassVtable = 0x82030B98;  // the Regulations dialog's class
+constexpr uint32_t kSceneSourceFile = 0x82030BF0;    // "...\\SystemSettingScene.cpp"
+constexpr uint32_t kCommentName = 0x82030B6C;        // L"Comment", already in the game
+constexpr uint32_t kOkButton = 0x232F, kDefaultButton = 0x2331;
+constexpr uint32_t kSceneDialogList = 0x4CC, kSceneResource = 0x18;
+// Which button hints the bar at the top shows; this is the one GAME OPTIONS
+// uses (the Regulations dialog's, 0x4C9, adds "CHANGE STORAGE").
+constexpr uint32_t kHelpBar = 0x4C6;
+
+// Scratch memory in the guest: the dialog's name, the value texts' object
+// names, and a buffer for the text being set.
+constexpr uint32_t kScratchSize = 0x1000;
+constexpr uint32_t kScratchDialogName = 0x000;  // "VideoOption"
+constexpr uint32_t kScratchValueNames = 0x040;  // L"value0" ..., 0x20 apart
+constexpr uint32_t kScratchText = 0x200;        // text being set
+
+bool g_available = false;
+uint32_t g_scratch = 0;
+uint32_t g_scene = 0;
+uint32_t g_dialog = 0;
+bool g_open = false;
+std::array<int, kAc4VideoRowCount> g_at_open{};
+
+// Calls a guest function with up to five arguments and returns r3.
+template <typename Fn>
+uint32_t Call(Fn fn, PPCContext& ctx, uint8_t* base, uint32_t a = 0, uint32_t b = 0,
+              uint32_t c = 0, uint32_t d = 0, uint32_t e = 0) {
+  ctx.r3.u64 = a;
+  ctx.r4.u64 = b;
+  ctx.r5.u64 = c;
+  ctx.r6.u64 = d;
+  ctx.r7.u64 = e;
+  fn(ctx, base);
+  return ctx.r3.u32;
+}
+
+void SetText(PPCContext& ctx, uint8_t* base, uint32_t object_name, std::u16string_view text) {
+  StoreWide(base, g_scratch + kScratchText, text);
+  Call(sub_824A7458, ctx, base, g_dialog, object_name, g_scratch + kScratchText);
+}
+
+int FocusedRow(uint8_t* base) {
+  const uint32_t control = Load32(base, g_dialog + 0x68);
+  if (!control) {
+    return -1;
+  }
+  const uint32_t id = Load32(base, control + 4);
+  return id >= kAc4VideoRowButtonBase && id < kAc4VideoRowButtonBase + kAc4VideoRowCount
+             ? int(id - kAc4VideoRowButtonBase)
+             : -1;
+}
+
+void ShowValues(PPCContext& ctx, uint8_t* base) {
+  for (int row = 0; row < kAc4VideoRowCount; ++row) {
+    const Setting& s = Settings()[row];
+    const int value = std::clamp(s.get(), 0, int(s.options.size()) - 1);
+    SetText(ctx, base, g_scratch + kScratchValueNames + uint32_t(row) * 0x20, s.options[value]);
+  }
+}
+
+void ShowHelp(PPCContext& ctx, uint8_t* base) {
+  const int row = FocusedRow(base);
+  SetText(ctx, base, kCommentName, row >= 0 ? Settings()[row].help : kButtonsHelp);
+}
+
+void CloseDialog(PPCContext& ctx, uint8_t* base) {
+  Call(sub_82380180, ctx, base, g_scene + kSceneDialogList, 0xFFFFFFFFu, 0);
+}
+
+}  // namespace
+
+void Ac4VideoMenuSetHost(Ac4VideoHost host) { g_host = std::move(host); }
+void Ac4VideoMenuSetAvailable(bool available) { g_available = available; }
+
+bool Ac4VideoMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, uint32_t code) {
+  constexpr uint32_t kButtonPressed = 0x8036;
+  if (!g_dialog) {
+    return false;
+  }
+  // B does not come from a button: the menu system sends the screen a
+  // general "back" command (id 0x8084), and the System screen answers it by
+  // closing whichever dialog is on top. If that is ours, put the settings
+  // back first, then let the game close it.
+  constexpr uint32_t kBackCommand = 0x8084;
+  if (control_id == kBackCommand && g_open) {
+    for (int row = 0; row < kAc4VideoRowCount; ++row) {
+      if (Settings()[row].get() != g_at_open[row]) Settings()[row].set(g_at_open[row]);
+    }
+    g_open = false;
+    REXLOG_INFO("[ac4] video options: left without keeping changes");
+    return false;
+  }
+  if ((code >> 16) != kButtonPressed) {
+    return false;
+  }
+  const uint32_t from_dialog = code & 0xFFFF;
+
+  // The VIDEO OPTIONS button on the System menu: open the screen.
+  if (control_id == kAc4VideoOptionsButtonId) {
+    for (int row = 0; row < kAc4VideoRowCount; ++row) {
+      g_at_open[row] = Settings()[row].get();
+    }
+    Call(sub_824A6C08, ctx, base, g_dialog, kAc4VideoRowButtonBase);
+    ShowValues(ctx, base);
+    ShowHelp(ctx, base);
+    Call(sub_823800E0, ctx, base, g_scene + kSceneDialogList, g_dialog, kHelpBar, 0xFFFFFFFFu, 0);
+    g_open = true;
+    REXLOG_INFO("[ac4] video options: opened");
+    return true;
+  }
+  if (from_dialog != kAc4VideoDialogId) {
+    return false;
+  }
+  switch (control_id) {
+    case kOkButton:
+      if (g_host.save_settings) g_host.save_settings(SettingsFileValues());
+      g_open = false;
+      REXLOG_INFO("[ac4] video options: settings kept and saved");
+      CloseDialog(ctx, base);
+      break;
+    case kDefaultButton:
+      for (const Setting& s : Settings()) {
+        if (s.get() != s.fallback) s.set(s.fallback);
+      }
+      ShowValues(ctx, base);
+      break;
+    default:
+      break;  // A pressed on a row: nothing to do
+  }
+  return true;
+}
+
+// SystemSettingScene set-up: add our dialog to the freshly built screen.
+REX_HOOK_RAW(sub_82349DF0) {
+  const uint32_t scene = ctx.r3.u32;
+  __imp__sub_82349DF0(ctx, base);
+  const uint64_t result = ctx.r3.u64;
+  if (g_available) {
+    if (!g_scratch) {
+      g_scratch = Call(sub_821F6198, ctx, base, kScratchSize, kSceneSourceFile, 1);
+      if (g_scratch) {
+        std::memset(base + g_scratch, 0, kScratchSize);
+        std::memcpy(base + g_scratch + kScratchDialogName, kAc4VideoDialogName,
+                    sizeof(kAc4VideoDialogName));
+        for (int row = 0; row < kAc4VideoRowCount; ++row) {
+          std::u16string name = u"value";
+          name.push_back(char16_t(u'0' + row));
+          StoreWide(base, g_scratch + kScratchValueNames + uint32_t(row) * 0x20, name);
+        }
+      }
+    }
+    const uint32_t dialog = g_scratch ? Call(sub_821F6198, ctx, base, 0x140, kSceneSourceFile, 1) : 0;
+    if (dialog) {
+      Call(sub_824A6230, ctx, base, dialog, kAc4VideoDialogId);
+      Store32(base, dialog, kDialogClassVtable);
+      Store32(base, dialog + 0x138, 0);
+      Store32(base, dialog + 0x13C, 0);
+      Call(sub_82382A48, ctx, base, scene + kSceneResource, dialog,
+           g_scratch + kScratchDialogName, scene);
+      Call(sub_823800D0, ctx, base, scene + kSceneDialogList, dialog);
+      g_scene = scene;
+      g_dialog = dialog;
+      REXLOG_INFO("[ac4] video options: dialog {:08X} added to the System screen {:08X}", dialog,
+                  scene);
+    }
+  }
+  ctx.r3.u64 = result;
+}
+
+// SystemSettingScene tear-down: it deletes its own dialogs; delete ours too.
+REX_HOOK_RAW(sub_82348940) {
+  const uint32_t scene = ctx.r3.u32;
+  __imp__sub_82348940(ctx, base);
+  if (g_dialog && scene == g_scene) {
+    const uint64_t result = ctx.r3.u64;
+    Call(sub_822F6B50, ctx, base, g_dialog, 1);
+    g_dialog = 0;
+    g_scene = 0;
+    g_open = false;
+    ctx.r3.u64 = result;
+  }
+}
+
+// The dialog class's message handler. For the Regulations dialog itself this
+// is the game's code; for our dialog, left / right change the focused row's
+// value and everything else goes to the base handler.
+REX_HOOK_RAW(sub_82349A58) {
+  if (!g_dialog || ctx.r3.u32 != g_dialog) {
+    __imp__sub_82349A58(ctx, base);
+    return;
+  }
+  constexpr uint32_t kKeyMessage = 0x180;
+  constexpr uint32_t kKeyA = 0x5801, kKeyLeft = 0x5812, kKeyRight = 0x5813, kStickRight = 0x5822,
+                     kStickLeft = 0x5823;
+  const uint32_t message = ctx.r4.u32;
+  const uint32_t type = Load32(base, message), key = Load32(base, message + 4);
+  const int row = FocusedRow(base);
+  if (type == kKeyMessage && row >= 0) {
+    const bool left = key == kKeyLeft || key == kStickLeft;
+    const bool right = key == kKeyRight || key == kStickRight;
+    if (left || right) {
+      const Setting& s = Settings()[row];
+      const int count = int(s.options.size());
+      s.set(((s.get() + (right ? 1 : -1)) % count + count) % count);
+      Call(sub_82384198, ctx, base, 5);
+      ShowValues(ctx, base);
+    }
+    if (key == kKeyA) {
+      ctx.r3.u64 = 0;
+      return;
+    }
+  }
+  const uint32_t result = Call(sub_824A43B0, ctx, base, g_dialog, message);
+  if (type == kKeyMessage) {
+    ShowHelp(ctx, base);  // the focus may have moved
+  }
+  ctx.r3.u64 = result;
+}

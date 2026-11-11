@@ -108,6 +108,46 @@ bool Ac4RepairConfigPaths(const std::filesystem::path& config_file) {
   return out.good();
 }
 
+bool Ac4UpdateConfigValues(const std::filesystem::path& config_file,
+                           const std::vector<std::pair<std::string, std::string>>& values) {
+  std::string text;
+  {
+    std::ifstream in(config_file, std::ios::binary);
+    std::stringstream buffer;
+    buffer << in.rdbuf();
+    text = buffer.str();
+  }
+  std::vector<std::string> lines;
+  for (size_t pos = 0; pos < text.size();) {
+    size_t eol = text.find('\n', pos);
+    if (eol == std::string::npos) eol = text.size();
+    std::string line = text.substr(pos, eol - pos);
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    lines.push_back(std::move(line));
+    pos = eol + 1;
+  }
+  for (const auto& [key, value] : values) {
+    bool found = false;
+    for (std::string& line : lines) {
+      // A line that is exactly "key", optional spaces, "=".
+      const size_t start = line.find_first_not_of(" \t");
+      if (start == std::string::npos || line.compare(start, key.size(), key) != 0) continue;
+      const size_t after = line.find_first_not_of(" \t", start + key.size());
+      if (after == std::string::npos || line[after] != '=') continue;
+      line = key + " = " + value;
+      found = true;
+      break;
+    }
+    if (!found) lines.push_back(key + " = " + value);
+  }
+  std::ofstream out(config_file, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    return false;
+  }
+  for (const std::string& line : lines) out << line << '\n';
+  return out.good();
+}
+
 std::filesystem::path Ac4UserDataRoot() {
 #ifdef _WIN32
   PWSTR raw = nullptr;

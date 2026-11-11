@@ -19,6 +19,7 @@
 #include <rex/ppc.h>
 
 #include "ac4_hooks.h"
+#include "ac4_video_menu.h"
 
 REXCVAR_DECLARE(int32_t, video_mode_width);
 REXCVAR_DECLARE(int32_t, video_mode_height);
@@ -168,7 +169,7 @@ REX_HOOK_RAW(sub_8258A4D8) {
   __imp__sub_8258A4D8(ctx, base);
 }
 
-// --- System menu: the added QUIT TO DESKTOP button ---
+// --- System menu: the added buttons ---
 //
 // The System menu layout is patched to carry one more button (see
 // tools/drb_patch.py), with a control id no screen in the game uses. Menu
@@ -199,8 +200,8 @@ REX_HOOK_RAW(sub_824DBE60) {
     ctx.r3.u64 = 1;
     return;
   }
-  if (ctx.r4.u32 == kAc4VideoOptionsButtonId && (ctx.r5.u32 >> 16) == kButtonPressed) {
-    REXLOG_INFO("[ac4] menu: VIDEO OPTIONS selected (scene {:08X})", ctx.r3.u32);
+  // The VIDEO OPTIONS button and the buttons of the screen it opens.
+  if (Ac4VideoMenuOnCommand(ctx, base, ctx.r4.u32, ctx.r5.u32)) {
     ctx.r3.u64 = 1;
     return;
   }
