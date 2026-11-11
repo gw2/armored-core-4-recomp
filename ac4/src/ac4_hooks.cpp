@@ -9,12 +9,16 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <string>
+#include <utility>
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/ppc.h>
+
+#include "ac4_hooks.h"
 
 REXCVAR_DECLARE(int32_t, video_mode_width);
 REXCVAR_DECLARE(int32_t, video_mode_height);
@@ -162,6 +166,40 @@ REX_HOOK_RAW(sub_8258A4D8) {
     ctx.r6.u64 = ctx.r6.u32 | kPageReadWrite;
   }
   __imp__sub_8258A4D8(ctx, base);
+}
+
+// --- System menu: the added QUIT TO DESKTOP button ---
+//
+// The System menu layout is patched to carry one more button (see
+// tools/drb_patch.py), with a control id no screen in the game uses. Menu
+// screens route button presses through sub_824DBE60(this, control id, code,
+// ...), an MFC-style OnCmdMsg that looks the id up in the screen's message
+// map and calls the handler. The game has no entry for our id, so answer it
+// here: ask the host to close, and report the command as handled.
+REX_EXTERN(__imp__sub_824DBE60);
+
+namespace {
+std::function<void()> g_quit_to_desktop;
+}  // namespace
+
+void Ac4SetQuitToDesktopHandler(std::function<void()> handler) {
+  g_quit_to_desktop = std::move(handler);
+}
+
+REX_HOOK_RAW(sub_824DBE60) {
+  // The code's high half is the message. The menu system also sends each
+  // control housekeeping notifications (0x100, 0x101) when a screen opens;
+  // only 0x8036, a button being pressed, is the one to act on.
+  constexpr uint32_t kButtonPressed = 0x8036;
+  if (ctx.r4.u32 == kAc4QuitToDesktopButtonId && (ctx.r5.u32 >> 16) == kButtonPressed) {
+    REXLOG_INFO("[ac4] menu: QUIT TO DESKTOP selected (code {:08X})", ctx.r5.u32);
+    if (g_quit_to_desktop) {
+      g_quit_to_desktop();
+    }
+    ctx.r3.u64 = 1;
+    return;
+  }
+  __imp__sub_824DBE60(ctx, base);
 }
 
 REX_EXTERN(__imp__sub_82369E18);

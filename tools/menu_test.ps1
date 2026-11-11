@@ -4,16 +4,17 @@
 # got. Each step is confirmed from the game's log rather than assumed:
 #   START accepted      -> "[ac4] title: skipping the Xbox Live regulation check"
 # Whether the System screen came up is read from the screenshot.
-# With -Restore the cache copy is removed afterwards.
+# With -Restore the cache copy is removed afterwards; with -KeepCache the copy
+# already in the cache is left alone (to test the game's own installer).
 param([string]$BundleDir = '', [string]$Tag = 'menu', [string]$Keys = '', [switch]$Restore,
-      [switch]$KeepRunning)
+      [switch]$KeepRunning, [switch]$KeepCache)
 
 $root = Split-Path $PSScriptRoot -Parent
 $log = "$root\ac4\run.log"
 $cache = Join-Path $env:USERPROFILE 'Saved Games\Armored Core 4\cache\title_cache\bind\us\lang\us\menu'
 Get-Process ac4 -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 500
-Remove-Item "$cache\systemsetting.00*" -Force -ErrorAction SilentlyContinue
+if (-not $KeepCache) { Remove-Item "$cache\systemsetting.00*" -Force -ErrorAction SilentlyContinue }
 if ($BundleDir) { Copy-Item "$BundleDir\systemsetting.00*" $cache -Force }
 
 function Seen($pattern) { [bool](Select-String -Path $log -Pattern $pattern -SimpleMatch -Quiet -ErrorAction SilentlyContinue) }

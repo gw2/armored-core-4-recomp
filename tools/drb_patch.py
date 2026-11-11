@@ -1,4 +1,4 @@
-"""Prototype: add a "VIDEO OPTIONS" row to the System menu layout.
+"""Add a "QUIT TO DESKTOP" row to the System menu layout, below QUIT GAME.
 
 The layout's tables run in parallel: SHAP and CTRL each hold, per dialog, the
 dialog's own entry followed by one entry per object, in the same order as the
@@ -14,8 +14,8 @@ usage: drb_patch.py <in.drb> <out.drb>
 import struct
 import sys
 
-NEW_BUTTON_ID = 0x2400  # unused; 0x232F-0x2331 and 0x2346 are taken by other buttons
-LABEL = "VIDEO OPTIONS"
+NEW_BUTTON_ID = 0x2400  # kAc4QuitToDesktopButtonId in ac4_hooks.h. Unused by the game; 0x232F-0x2331 and 0x2346 are taken by other buttons
+LABEL = "QUIT TO DESKTOP"
 
 
 class Obj:
@@ -135,7 +135,7 @@ class Layout:
         return bytes(out)
 
 
-def add_video_row(layout):
+def add_quit_to_desktop_row(layout):
     dlg = next(d for d in layout.dialogs if layout.s(d.name) == "SystemSelect")
     by_name = {layout.s(o.name): o for o in dlg.objects}
 
@@ -155,7 +155,7 @@ def add_video_row(layout):
         o.shape = o.shape[:6] + struct.pack(">H", y2 + row_dy) + o.shape[8:]
 
     label = layout.add_string(LABEL)
-    for src_name, new_name in (("formspr10", "formspr11"), ("Exit", "Video"), ("obj12", "obj40"),
+    for src_name, new_name in (("formspr10", "formspr11"), ("Exit", "Desktop"), ("obj12", "obj40"),
                                ("piece17", "piece18")):
         src = by_name[src_name]
         new = Obj()
@@ -182,7 +182,7 @@ def main():
     if layout.build() != raw:
         raise SystemExit("layout model does not reproduce the input; refusing to patch")
     layout = Layout(raw)
-    add_video_row(layout)
+    add_quit_to_desktop_row(layout)
     open(sys.argv[2], "wb").write(layout.build())
     print(f"wrote {sys.argv[2]}")
 

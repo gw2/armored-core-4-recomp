@@ -1,0 +1,861 @@
+// Armored Core 4 - System menu additions.
+//
+// The System menu (SAVE GAME ... QUIT GAME) is laid out by a .drb file inside
+// a three-part bundle. Each row is plain data: a background, an invisible
+// button carrying a control id, a text label and a small decoration. This
+// file adds one more row, QUIT TO DESKTOP, by copying the QUIT GAME row one
+// row lower, giving the copy its own id and label, and stretching the frames
+// around the list. The button press is answered in ac4_hooks.cpp.
+//
+// File formats (all big-endian), as worked out with tools/drb_patch.py,
+// tools/menu_bundle.py and tools/bnd3.py:
+//
+//   Bundle part (name.000, .001, ...): a BND3 archive with one zlib entry.
+//     Part .000's payload is an index: 0x50-byte header (first word = file
+//     count), then per file 0x50 bytes: name[0x40], part number, offset in
+//     16-byte blocks, size in blocks, size in bytes. Other parts' payloads
+//     hold the files' bytes.
+//
+//   Layout (.drb): "\0BRD" + 12 bytes, then sections: reversed 4-byte tag,
+//     size, count, 0, data. Sizes are padded to 16 bytes and count the
+//     padding. STR holds NUL-terminated UTF-16BE strings referenced by
+//     offset. DLG (64 bytes each) lists dialogs; DLGO (32 bytes each) lists
+//     their objects. SHAP / CTRL hold one (type name, parameter offset) pair
+//     per dialog and per object, in dialog order: the dialog's entry, then its
+//     objects'. SHPR / CTPR hold the parameter blocks in that same order.
+//     Because everything runs in parallel, adding an object means rebuilding
+//     all of these tables.
+
+#include "ac4_menu_patch.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include <fmt/format.h>
+
+#include <rex/logging.h>
+
+#include "ac4_hooks.h"
+
+namespace {
+
+using Bytes = std::vector<uint8_t>;
+
+constexpr char kBundleName[] = "systemsetting";
+constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
+// Bump when the patch changes, so an older patched copy in the cache is rebuilt.
+constexpr char kStamp[] = "ac4-system-menu-patch 1";
+constexpr char16_t kNewLabel[] = u"QUIT TO DESKTOP";
+
+uint32_t Be32(const Bytes& b, size_t off) {
+  return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
+         uint32_t(b[off + 3]);
+}
+uint16_t Be16(const Bytes& b, size_t off) { return uint16_t((b[off] << 8) | b[off + 1]); }
+void Put32(Bytes& b, size_t off, uint32_t v) {
+  b[off] = uint8_t(v >> 24);
+  b[off + 1] = uint8_t(v >> 16);
+  b[off + 2] = uint8_t(v >> 8);
+  b[off + 3] = uint8_t(v);
+}
+void Put16(Bytes& b, size_t off, uint16_t v) {
+  b[off] = uint8_t(v >> 8);
+  b[off + 1] = uint8_t(v);
+}
+void Add32(Bytes& b, uint32_t v) {
+  b.resize(b.size() + 4);
+  Put32(b, b.size() - 4, v);
+}
+void PadTo16(Bytes& b) { b.resize((b.size() + 15) & ~size_t(15), 0); }
+
+std::optional<Bytes> ReadFile(const std::filesystem::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    return std::nullopt;
+  }
+  return Bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+bool WriteFile(const std::filesystem::path& path, const Bytes& data) {
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+  return out.good();
+}
+
+// ---------------------------------------------------------------------------
+// zlib. Reading needs a real inflate; writing uses stored (uncompressed)
+// blocks, which any inflate accepts, so no compressor is needed.
+// ---------------------------------------------------------------------------
+
+class Inflater {
+ public:
+  Inflater(const uint8_t* data, size_t size) : in_(data), size_(size) {}
+
+  bool Run(Bytes& out) {
+    for (;;) {
+      const uint32_t last = Bits(1);
+      const uint32_t type = Bits(2);
+      bool ok = false;
+      if (type == 0) {
+        ok = Stored(out);
+      } else if (type == 1) {
+        BuildFixed();
+        ok = Codes(out);
+      } else if (type == 2) {
+        ok = BuildDynamic() && Codes(out);
+      }
+      if (!ok || failed_) {
+        return false;
+      }
+      if (last) {
+        return true;
+      }
+    }
+  }
+
+ private:
+  struct Huffman {
+    std::array<uint16_t, 16> count{};
+    std::array<uint16_t, 288> symbol{};
+  };
+
+  uint32_t Bits(int need) {
+    while (bit_count_ < need) {
+      if (pos_ >= size_) {
+        failed_ = true;
+        return 0;
+      }
+      bit_buf_ |= uint32_t(in_[pos_++]) << bit_count_;
+      bit_count_ += 8;
+    }
+    const uint32_t value = bit_buf_ & ((1u << need) - 1);
+    bit_buf_ >>= need;
+    bit_count_ -= need;
+    return value;
+  }
+
+  static bool Build(Huffman& h, const uint8_t* lengths, int n) {
+    h.count.fill(0);
+    for (int i = 0; i < n; ++i) {
+      h.count[lengths[i]]++;
+    }
+    h.count[0] = 0;
+    std::array<uint16_t, 16> offs{};
+    for (int len = 1; len < 15; ++len) {
+      offs[len + 1] = uint16_t(offs[len] + h.count[len]);
+    }
+    for (int i = 0; i < n; ++i) {
+      if (lengths[i]) {
+        h.symbol[offs[lengths[i]]++] = uint16_t(i);
+      }
+    }
+    return true;
+  }
+
+  int Decode(const Huffman& h) {
+    int code = 0, first = 0, index = 0;
+    for (int len = 1; len <= 15; ++len) {
+      code |= int(Bits(1));
+      if (failed_) {
+        return -1;
+      }
+      const int count = h.count[len];
+      if (code - count < first) {
+        return h.symbol[index + (code - first)];
+      }
+      index += count;
+      first += count;
+      first <<= 1;
+      code <<= 1;
+    }
+    return -1;
+  }
+
+  bool Stored(Bytes& out) {
+    bit_buf_ = 0;
+    bit_count_ = 0;
+    if (pos_ + 4 > size_) {
+      return false;
+    }
+    const uint32_t len = in_[pos_] | (uint32_t(in_[pos_ + 1]) << 8);
+    const uint32_t nlen = in_[pos_ + 2] | (uint32_t(in_[pos_ + 3]) << 8);
+    pos_ += 4;
+    if ((len ^ 0xFFFF) != nlen || pos_ + len > size_) {
+      return false;
+    }
+    out.insert(out.end(), in_ + pos_, in_ + pos_ + len);
+    pos_ += len;
+    return true;
+  }
+
+  void BuildFixed() {
+    uint8_t lengths[288];
+    int i = 0;
+    for (; i < 144; ++i) lengths[i] = 8;
+    for (; i < 256; ++i) lengths[i] = 9;
+    for (; i < 280; ++i) lengths[i] = 7;
+    for (; i < 288; ++i) lengths[i] = 8;
+    Build(lit_, lengths, 288);
+    for (i = 0; i < 30; ++i) lengths[i] = 5;
+    Build(dist_, lengths, 30);
+  }
+
+  bool BuildDynamic() {
+    static constexpr uint8_t kOrder[19] = {16, 17, 18, 0, 8,  7, 9,  6, 10, 5,
+                                           11, 4,  12, 3, 13, 2, 14, 1, 15};
+    const int nlen = int(Bits(5)) + 257;
+    const int ndist = int(Bits(5)) + 1;
+    const int ncode = int(Bits(4)) + 4;
+    if (failed_ || nlen > 286 || ndist > 30) {
+      return false;
+    }
+    uint8_t lengths[320] = {};
+    for (int i = 0; i < ncode; ++i) {
+      lengths[kOrder[i]] = uint8_t(Bits(3));
+    }
+    Huffman code_lengths;
+    Build(code_lengths, lengths, 19);
+    std::memset(lengths, 0, sizeof(lengths));
+    int index = 0;
+    while (index < nlen + ndist) {
+      const int sym = Decode(code_lengths);
+      if (sym < 0) {
+        return false;
+      }
+      if (sym < 16) {
+        lengths[index++] = uint8_t(sym);
+        continue;
+      }
+      uint8_t value = 0;
+      int repeat = 0;
+      if (sym == 16) {
+        if (index == 0) {
+          return false;
+        }
+        value = lengths[index - 1];
+        repeat = 3 + int(Bits(2));
+      } else if (sym == 17) {
+        repeat = 3 + int(Bits(3));
+      } else {
+        repeat = 11 + int(Bits(7));
+      }
+      if (index + repeat > nlen + ndist) {
+        return false;
+      }
+      while (repeat--) {
+        lengths[index++] = value;
+      }
+    }
+    Build(lit_, lengths, nlen);
+    Build(dist_, lengths + nlen, ndist);
+    return !failed_;
+  }
+
+  bool Codes(Bytes& out) {
+    static constexpr uint16_t kLenBase[29] = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,
+                                              15, 17, 19, 23, 27, 31, 35, 43, 51,  59,
+                                              67, 83, 99, 115, 131, 163, 195, 227, 258};
+    static constexpr uint8_t kLenExtra[29] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
+                                              2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
+    static constexpr uint16_t kDistBase[30] = {1,    2,    3,    4,    5,    7,    9,    13,
+                                               17,   25,   33,   49,   65,   97,   129,  193,
+                                               257,  385,  513,  769,  1025, 1537, 2049, 3073,
+                                               4097, 6145, 8193, 12289, 16385, 24577};
+    static constexpr uint8_t kDistExtra[30] = {0, 0, 0,  0,  1,  1,  2,  2,  3,  3,
+                                               4, 4, 5,  5,  6,  6,  7,  7,  8,  8,
+                                               9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
+    for (;;) {
+      const int sym = Decode(lit_);
+      if (sym < 0) {
+        return false;
+      }
+      if (sym < 256) {
+        out.push_back(uint8_t(sym));
+      } else if (sym == 256) {
+        return true;
+      } else {
+        const int li = sym - 257;
+        if (li >= 29) {
+          return false;
+        }
+        const size_t length = kLenBase[li] + Bits(kLenExtra[li]);
+        const int di = Decode(dist_);
+        if (di < 0 || di >= 30) {
+          return false;
+        }
+        const size_t distance = kDistBase[di] + Bits(kDistExtra[di]);
+        if (failed_ || distance > out.size()) {
+          return false;
+        }
+        const size_t from = out.size() - distance;
+        for (size_t i = 0; i < length; ++i) {
+          out.push_back(out[from + i]);
+        }
+      }
+    }
+  }
+
+  const uint8_t* in_;
+  size_t size_;
+  size_t pos_ = 0;
+  uint32_t bit_buf_ = 0;
+  int bit_count_ = 0;
+  bool failed_ = false;
+  Huffman lit_, dist_;
+};
+
+uint32_t Adler32(const Bytes& data) {
+  uint32_t a = 1, b = 0;
+  for (size_t i = 0; i < data.size();) {
+    const size_t end = std::min(data.size(), i + 5552);
+    for (; i < end; ++i) {
+      a += data[i];
+      b += a;
+    }
+    a %= 65521;
+    b %= 65521;
+  }
+  return (b << 16) | a;
+}
+
+std::optional<Bytes> ZlibInflate(const uint8_t* data, size_t size, size_t expected) {
+  if (size < 6) {
+    return std::nullopt;
+  }
+  Bytes out;
+  out.reserve(expected);
+  Inflater inflater(data + 2, size - 2);
+  if (!inflater.Run(out) || out.size() != expected) {
+    return std::nullopt;
+  }
+  return out;
+}
+
+Bytes ZlibStore(const Bytes& data) {
+  Bytes out = {0x78, 0x01};
+  size_t pos = 0;
+  do {
+    const size_t len = std::min<size_t>(65535, data.size() - pos);
+    const bool last = pos + len == data.size();
+    out.push_back(last ? 1 : 0);
+    out.push_back(uint8_t(len));
+    out.push_back(uint8_t(len >> 8));
+    out.push_back(uint8_t(~len));
+    out.push_back(uint8_t(~len >> 8));
+    out.insert(out.end(), data.begin() + pos, data.begin() + pos + len);
+    pos += len;
+  } while (pos < data.size());
+  Add32(out, Adler32(data));
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// One-entry BND3 archive
+// ---------------------------------------------------------------------------
+
+struct Bnd3 {
+  Bytes header;      // first 0x20 bytes, kept as they are
+  uint32_t id = 0;
+  std::string name;
+  Bytes payload;     // decompressed
+};
+
+std::optional<Bnd3> ReadBnd3(const Bytes& raw) {
+  if (raw.size() < 0x38 || std::memcmp(raw.data(), "BND3", 4) != 0 || Be32(raw, 0x10) != 1) {
+    return std::nullopt;
+  }
+  Bnd3 bnd;
+  bnd.header.assign(raw.begin(), raw.begin() + 0x20);
+  const uint8_t flags = raw[0x20];
+  const uint32_t stored = Be32(raw, 0x24), offset = Be32(raw, 0x28), name_off = Be32(raw, 0x30),
+                 size = Be32(raw, 0x34);
+  bnd.id = Be32(raw, 0x2C);
+  if (flags != 0xC0 || name_off >= raw.size() || uint64_t(offset) + stored > raw.size()) {
+    return std::nullopt;
+  }
+  bnd.name = reinterpret_cast<const char*>(raw.data() + name_off);
+  auto payload = ZlibInflate(raw.data() + offset, stored, size);
+  if (!payload) {
+    return std::nullopt;
+  }
+  bnd.payload = std::move(*payload);
+  return bnd;
+}
+
+Bytes WriteBnd3(const Bnd3& bnd) {
+  const Bytes stored = ZlibStore(bnd.payload);
+  const uint32_t name_off = 0x38;
+  const uint32_t data_off = uint32_t((name_off + bnd.name.size() + 1 + 15) & ~size_t(15));
+  Bytes out = bnd.header;
+  out.resize(data_off, 0);
+  out[0x20] = 0xC0;
+  Put32(out, 0x24, uint32_t(stored.size()));
+  Put32(out, 0x28, data_off);
+  Put32(out, 0x2C, bnd.id);
+  Put32(out, 0x30, name_off);
+  Put32(out, 0x34, uint32_t(bnd.payload.size()));
+  std::memcpy(out.data() + name_off, bnd.name.c_str(), bnd.name.size() + 1);
+  out.insert(out.end(), stored.begin(), stored.end());
+  PadTo16(out);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Layout (.drb)
+// ---------------------------------------------------------------------------
+
+struct Section {
+  std::array<uint8_t, 4> tag{};
+  uint32_t count = 0;
+  uint32_t pad = 0;
+  Bytes data;
+};
+
+// A dialog or one of its objects: what it draws and how it behaves.
+struct Object {
+  uint32_t name = 0;        // STR offset
+  uint32_t shape_type = 0;  // STR offset
+  Bytes shape;              // SHPR block
+  uint32_t ctrl_type = 0;   // STR offset
+  Bytes ctrl;               // CTPR block
+  std::vector<uint32_t> rest;  // the table entry's other words, kept as they are
+  std::vector<Object> objects; // dialogs only
+};
+
+class Layout {
+ public:
+  bool Parse(const Bytes& raw) {
+    if (raw.size() < 0x20 || std::memcmp(raw.data(), "\0BRD", 4) != 0) {
+      return false;
+    }
+    header_.assign(raw.begin(), raw.begin() + 0x10);
+    size_t pos = 0x10;
+    while (pos + 16 <= raw.size()) {
+      Section s;
+      std::memcpy(s.tag.data(), raw.data() + pos, 4);
+      const uint32_t size = Be32(raw, pos + 4);
+      s.count = Be32(raw, pos + 8);
+      s.pad = Be32(raw, pos + 12);
+      if (pos + 16 + size > raw.size()) {
+        return false;
+      }
+      s.data.assign(raw.begin() + pos + 16, raw.begin() + pos + 16 + size);
+      const bool end = std::memcmp(s.tag.data(), "\0DNE", 4) == 0;
+      sections_.push_back(std::move(s));
+      if (end) {
+        break;
+      }
+      pos += 16 + ((size + 15) & ~size_t(15));
+    }
+    for (const char* tag : {"STR", "SHAP", "CTRL", "SHPR", "CTPR", "DLGO", "DLG"}) {
+      if (!Find(tag)) {
+        return false;
+      }
+    }
+    // Only the localised (UTF-16BE) layouts are handled.
+    if (Find("STR")->data.empty() || Find("STR")->data[0] != 0) {
+      return false;
+    }
+    return ParseObjects();
+  }
+
+  Bytes Build() {
+    Bytes shap, ctrl, shpr, ctpr, dlgo, dlg;
+    uint32_t total = 0;
+    auto emit = [&](const Object& o, uint32_t& shap_off, uint32_t& ctrl_off) {
+      shap_off = uint32_t(shap.size());
+      ctrl_off = uint32_t(ctrl.size());
+      Add32(shap, o.shape_type);
+      Add32(shap, uint32_t(shpr.size()));
+      shpr.insert(shpr.end(), o.shape.begin(), o.shape.end());
+      Add32(ctrl, o.ctrl_type);
+      Add32(ctrl, uint32_t(ctpr.size()));
+      ctpr.insert(ctpr.end(), o.ctrl.begin(), o.ctrl.end());
+      ++total;
+    };
+    for (const Object& d : dialogs_) {
+      uint32_t s = 0, c = 0;
+      emit(d, s, c);
+      const uint32_t first = uint32_t(dlgo.size());
+      for (const Object& o : d.objects) {
+        uint32_t os = 0, oc = 0;
+        emit(o, os, oc);
+        Add32(dlgo, o.name);
+        Add32(dlgo, os);
+        Add32(dlgo, oc);
+        for (uint32_t w : o.rest) Add32(dlgo, w);
+      }
+      Add32(dlg, d.name);
+      Add32(dlg, s);
+      Add32(dlg, c);
+      for (int i = 0; i < 5; ++i) Add32(dlg, d.rest[i]);
+      Add32(dlg, uint32_t(d.objects.size()));
+      Add32(dlg, first);
+      for (size_t i = 5; i < d.rest.size(); ++i) Add32(dlg, d.rest[i]);
+    }
+    const uint32_t dialog_count = uint32_t(dialogs_.size());
+    Set("SHAP", std::move(shap), total);
+    Set("CTRL", std::move(ctrl), total);
+    Set("SHPR", std::move(shpr), Find("SHPR")->count);
+    Set("CTPR", std::move(ctpr), Find("CTPR")->count);
+    Set("DLGO", std::move(dlgo), total - dialog_count);
+    Set("DLG", std::move(dlg), dialog_count);
+
+    Bytes out = header_;
+    for (Section& s : sections_) {
+      PadTo16(s.data);  // the size field counts the padding
+      out.insert(out.end(), s.tag.begin(), s.tag.end());
+      Add32(out, uint32_t(s.data.size()));
+      Add32(out, s.count);
+      Add32(out, s.pad);
+      out.insert(out.end(), s.data.begin(), s.data.end());
+    }
+    return out;
+  }
+
+  std::u16string String(uint32_t off) const {
+    const Bytes& d = Find("STR")->data;
+    std::u16string s;
+    for (size_t i = off; i + 1 < d.size(); i += 2) {
+      const char16_t c = char16_t((d[i] << 8) | d[i + 1]);
+      if (!c) break;
+      s.push_back(c);
+    }
+    return s;
+  }
+
+  uint32_t AddString(std::u16string_view text) {
+    Section* str = Find("STR");
+    const uint32_t off = uint32_t(str->data.size());
+    for (char16_t c : text) {
+      str->data.push_back(uint8_t(c >> 8));
+      str->data.push_back(uint8_t(c));
+    }
+    str->data.push_back(0);
+    str->data.push_back(0);
+    str->count++;
+    return off;
+  }
+
+  Object* Dialog(std::u16string_view name) {
+    for (Object& d : dialogs_) {
+      if (String(d.name) == name) return &d;
+    }
+    return nullptr;
+  }
+
+ private:
+  Section* Find(const char* tag) {
+    return const_cast<Section*>(std::as_const(*this).Find(tag));
+  }
+  const Section* Find(const char* tag) const {
+    // Tags are stored reversed and NUL-padded at the front: "STR" -> "\0RTS".
+    std::array<uint8_t, 4> want{};
+    const size_t n = std::strlen(tag);
+    for (size_t i = 0; i < n; ++i) want[3 - i] = uint8_t(tag[i]);
+    for (const Section& s : sections_) {
+      if (s.tag == want) return &s;
+    }
+    return nullptr;
+  }
+  void Set(const char* tag, Bytes data, uint32_t count) {
+    Section* s = Find(tag);
+    s->data = std::move(data);
+    s->count = count;
+  }
+
+  bool ParseObjects() {
+    const Section& shap = *Find("SHAP");
+    const Section& ctrl = *Find("CTRL");
+    const Section& shpr = *Find("SHPR");
+    const Section& ctpr = *Find("CTPR");
+    const Section& dlgo = *Find("DLGO");
+    const Section& dlg = *Find("DLG");
+    if (shap.data.size() < size_t(shap.count) * 8 || ctrl.data.size() < size_t(ctrl.count) * 8 ||
+        dlg.data.size() < size_t(dlg.count) * 64) {
+      return false;
+    }
+    // A parameter block runs to the start of the next one.
+    auto lengths = [](const Section& index, const Section& params) {
+      std::vector<uint32_t> starts;
+      for (uint32_t i = 0; i < index.count; ++i) starts.push_back(Be32(index.data, i * 8 + 4));
+      starts.push_back(uint32_t(params.data.size()));
+      std::sort(starts.begin(), starts.end());
+      starts.erase(std::unique(starts.begin(), starts.end()), starts.end());
+      std::map<uint32_t, uint32_t> len;
+      for (size_t i = 0; i + 1 < starts.size(); ++i) len[starts[i]] = starts[i + 1] - starts[i];
+      return len;
+    };
+    const auto shape_len = lengths(shap, shpr), ctrl_len = lengths(ctrl, ctpr);
+    auto fill = [&](Object& o, uint32_t shap_off, uint32_t ctrl_off) {
+      if (shap_off + 8 > shap.count * 8 || ctrl_off + 8 > ctrl.count * 8) return false;
+      o.shape_type = Be32(shap.data, shap_off);
+      const uint32_t sp = Be32(shap.data, shap_off + 4);
+      o.ctrl_type = Be32(ctrl.data, ctrl_off);
+      const uint32_t cp = Be32(ctrl.data, ctrl_off + 4);
+      const auto sl = shape_len.find(sp), cl = ctrl_len.find(cp);
+      if (sl == shape_len.end() || cl == ctrl_len.end()) return false;
+      o.shape.assign(shpr.data.begin() + sp, shpr.data.begin() + sp + sl->second);
+      o.ctrl.assign(ctpr.data.begin() + cp, ctpr.data.begin() + cp + cl->second);
+      return true;
+    };
+    for (uint32_t i = 0; i < dlg.count; ++i) {
+      const size_t base = size_t(i) * 64;
+      Object d;
+      d.name = Be32(dlg.data, base);
+      for (int w = 3; w < 8; ++w) d.rest.push_back(Be32(dlg.data, base + w * 4));
+      for (int w = 10; w < 16; ++w) d.rest.push_back(Be32(dlg.data, base + w * 4));
+      if (!fill(d, Be32(dlg.data, base + 4), Be32(dlg.data, base + 8))) return false;
+      const uint32_t count = Be32(dlg.data, base + 32), first = Be32(dlg.data, base + 36);
+      if (uint64_t(first) + uint64_t(count) * 32 > dlgo.data.size()) return false;
+      for (uint32_t j = 0; j < count; ++j) {
+        const size_t ob = first + size_t(j) * 32;
+        Object o;
+        o.name = Be32(dlgo.data, ob);
+        for (int w = 3; w < 8; ++w) o.rest.push_back(Be32(dlgo.data, ob + w * 4));
+        if (!fill(o, Be32(dlgo.data, ob + 4), Be32(dlgo.data, ob + 8))) return false;
+        d.objects.push_back(std::move(o));
+      }
+      dialogs_.push_back(std::move(d));
+    }
+    return true;
+  }
+
+  Bytes header_;
+  std::vector<Section> sections_;
+  std::vector<Object> dialogs_;
+};
+
+// Adds the QUIT TO DESKTOP row to the SystemSelect dialog.
+bool AddQuitToDesktopRow(Layout& layout) {
+  Object* dialog = layout.Dialog(u"SystemSelect");
+  if (!dialog) {
+    return false;
+  }
+  auto find = [&](std::u16string_view name) -> int {
+    for (size_t i = 0; i < dialog->objects.size(); ++i) {
+      if (layout.String(dialog->objects[i].name) == name) return int(i);
+    }
+    return -1;
+  };
+  // The QUIT GAME row: background, button, label, decoration. Then the row
+  // above it (for the row spacing) and the three frames around the list.
+  const int background = find(u"formspr10"), button = find(u"Exit"), label = find(u"obj12"),
+            decoration = find(u"piece17"), above = find(u"Regulation");
+  const int frames[3] = {find(u"ベース黒"), find(u"ベース黒1"),
+                         find(u"formspr1")};
+  for (int i : {background, button, label, decoration, above, frames[0], frames[1], frames[2]}) {
+    if (i < 0 || dialog->objects[i].shape.size() < 8) return false;
+  }
+  // Shapes start with their rectangle: x1, y1, x2, y2.
+  const uint16_t row_height = uint16_t(Be16(dialog->objects[button].shape, 2) -
+                                       Be16(dialog->objects[above].shape, 2));
+  if (row_height == 0 || row_height > 200) {
+    return false;
+  }
+  // The label must be the "message id" kind of text (36 bytes, kind byte 1)
+  // and the button must start with the QUIT GAME id.
+  if (dialog->objects[label].shape.size() != 36 || dialog->objects[label].shape[0x17] != 1 ||
+      dialog->objects[button].ctrl.size() < 4 || Be32(dialog->objects[button].ctrl, 0) != 0x232E) {
+    return false;
+  }
+
+  for (int f : frames) {
+    Bytes& shape = dialog->objects[f].shape;
+    Put16(shape, 6, uint16_t(Be16(shape, 6) + row_height));
+  }
+
+  const uint32_t label_text = layout.AddString(kNewLabel);
+  struct Copy {
+    int source;
+    const char16_t* name;
+  };
+  // Insert each copy right after its original; go from the last to the first
+  // so earlier indices stay valid.
+  Copy copies[] = {{background, u"formspr11"},
+                   {button, u"Desktop"},
+                   {label, u"obj40"},
+                   {decoration, u"piece18"}};
+  std::sort(std::begin(copies), std::end(copies),
+            [](const Copy& a, const Copy& b) { return a.source > b.source; });
+  for (const Copy& copy : copies) {
+    Object o = dialog->objects[copy.source];
+    o.name = layout.AddString(copy.name);
+    Put16(o.shape, 2, uint16_t(Be16(o.shape, 2) + row_height));
+    Put16(o.shape, 6, uint16_t(Be16(o.shape, 6) + row_height));
+    if (copy.source == label) {
+      // Switch to literal text: kind byte 0, then the string's offset in
+      // place of "1, message id".
+      o.shape[0x17] = 0;
+      o.shape.resize(32);
+      Put32(o.shape, 28, label_text);
+    } else if (copy.source == button) {
+      Put32(o.ctrl, 0, kAc4QuitToDesktopButtonId);
+    }
+    dialog->objects.insert(dialog->objects.begin() + copy.source + 1, std::move(o));
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Bundle
+// ---------------------------------------------------------------------------
+
+struct BundleFile {
+  std::string name;
+  uint32_t part = 0;
+  Bytes data;
+};
+
+bool Fail(const char* why) {
+  REXLOG_WARN("[ac4] menu: System menu not patched ({}); QUIT TO DESKTOP will be missing.", why);
+  return false;
+}
+
+}  // namespace
+
+bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
+                               const std::filesystem::path& title_cache) {
+  std::error_code ec;
+  const auto source_dir = game_root / kBundleFolder;
+  const auto dest_dir = title_cache / kBundleFolder;
+  const auto stamp_file = dest_dir / (std::string(kBundleName) + ".ac4patch");
+  auto part_name = [](int part) { return fmt::format("{}.{:03d}", kBundleName, part); };
+
+  // Already done by an earlier launch? The stamp lists the size of each part
+  // written; if a part is missing or has changed (the game rewrites cache
+  // files it considers stale), start again.
+  if (auto stamp = ReadFile(stamp_file)) {
+    const std::string text(stamp->begin(), stamp->end());
+    if (text.rfind(kStamp, 0) == 0) {
+      bool intact = true;
+      int listed = 0;
+      size_t pos = std::strlen(kStamp);
+      while (pos < text.size()) {
+        const size_t end = text.find('\n', pos + 1);
+        const std::string line = text.substr(pos + 1, end == std::string::npos ? end : end - pos - 1);
+        pos = end;
+        const size_t space = line.find(' ');
+        if (space == std::string::npos) {
+          break;
+        }
+        const auto file = dest_dir / line.substr(0, space);
+        const uintmax_t size = std::filesystem::file_size(file, ec);
+        intact = intact && !ec && std::to_string(size) == line.substr(space + 1);
+        ++listed;
+      }
+      if (intact && listed > 0) {
+        return true;
+      }
+    }
+  }
+  // From here on, anything short of success must leave no bundle in the
+  // cache, so the game falls back to its own.
+  auto clean = [&] {
+    for (int part = 0; part < 8; ++part) std::filesystem::remove(dest_dir / part_name(part), ec);
+    std::filesystem::remove(stamp_file, ec);
+  };
+  clean();
+
+  // Part .000: the index.
+  auto raw_index = ReadFile(source_dir / part_name(0));
+  if (!raw_index) return Fail("bundle not found in the game folder");
+  auto index = ReadBnd3(*raw_index);
+  if (!index || index->payload.size() < 0x50) return Fail("unexpected bundle index");
+  const uint32_t file_count = Be32(index->payload, 0);
+  if (file_count == 0 || file_count > 16 || index->payload.size() < 0x50 + size_t(file_count) * 0x50) {
+    return Fail("unexpected bundle index");
+  }
+
+  // The parts the index refers to, and the files inside them.
+  std::map<uint32_t, Bnd3> parts;
+  std::vector<BundleFile> files;
+  for (uint32_t i = 0; i < file_count; ++i) {
+    const size_t base = 0x50 + size_t(i) * 0x50;
+    BundleFile file;
+    file.name = std::string(reinterpret_cast<const char*>(index->payload.data() + base),
+                            strnlen(reinterpret_cast<const char*>(index->payload.data() + base), 0x40));
+    file.part = Be32(index->payload, base + 0x40);
+    const uint64_t offset = uint64_t(Be32(index->payload, base + 0x44)) * 16;
+    const uint32_t size = Be32(index->payload, base + 0x4C);
+    if (file.part == 0 || file.part > 7) return Fail("unexpected bundle index");
+    if (!parts.count(file.part)) {
+      auto raw = ReadFile(source_dir / part_name(int(file.part)));
+      if (!raw) return Fail("a bundle part is missing");
+      auto part = ReadBnd3(*raw);
+      if (!part) return Fail("a bundle part could not be read");
+      parts.emplace(file.part, std::move(*part));
+    }
+    const Bytes& payload = parts[file.part].payload;
+    if (offset + size > payload.size()) return Fail("unexpected bundle index");
+    file.data.assign(payload.begin() + offset, payload.begin() + offset + size);
+    files.push_back(std::move(file));
+  }
+
+  // Patch the layout. Refuse unless the unmodified layout survives a parse
+  // and rebuild byte for byte, which proves it is the format we understand.
+  BundleFile* drb = nullptr;
+  for (BundleFile& f : files) {
+    if (f.name.size() > 4 && f.name.compare(f.name.size() - 4, 4, ".drb") == 0) drb = &f;
+  }
+  if (!drb) return Fail("no layout in the bundle");
+  {
+    Layout check;
+    if (!check.Parse(drb->data) || check.Build() != drb->data) return Fail("unexpected layout format");
+  }
+  Layout layout;
+  if (!layout.Parse(drb->data) || !AddQuitToDesktopRow(layout)) {
+    return Fail("the System menu is not laid out as expected");
+  }
+  drb->data = layout.Build();
+
+  // Rebuild the parts that hold files, and the index.
+  std::map<uint32_t, Bytes> payloads;
+  Bytes new_index(index->payload.begin(), index->payload.begin() + 0x50);
+  for (const BundleFile& f : files) {
+    Bytes& payload = payloads[f.part];
+    const uint32_t offset_blocks = uint32_t(payload.size() / 16);
+    payload.insert(payload.end(), f.data.begin(), f.data.end());
+    PadTo16(payload);
+    const size_t base = new_index.size();
+    new_index.resize(base + 0x50, 0);
+    std::memcpy(new_index.data() + base, f.name.data(), std::min<size_t>(f.name.size(), 0x3F));
+    Put32(new_index, base + 0x40, f.part);
+    Put32(new_index, base + 0x44, offset_blocks);
+    Put32(new_index, base + 0x48, uint32_t((f.data.size() + 15) / 16));
+    Put32(new_index, base + 0x4C, uint32_t(f.data.size()));
+  }
+
+  std::filesystem::create_directories(dest_dir, ec);
+  if (ec) return Fail("cannot create the cache folder");
+  index->payload = std::move(new_index);
+  std::string stamp = kStamp;
+  auto write_part = [&](int number, const Bnd3& part) {
+    const Bytes file = WriteBnd3(part);
+    stamp += fmt::format("\n{} {}", part_name(number), file.size());
+    return WriteFile(dest_dir / part_name(number), file);
+  };
+  bool ok = write_part(0, *index);
+  for (auto& [number, part] : parts) {
+    part.payload = std::move(payloads[number]);
+    ok = ok && write_part(int(number), part);
+  }
+  ok = ok && WriteFile(stamp_file, Bytes(stamp.begin(), stamp.end()));
+  if (!ok) {
+    clean();
+    return Fail("cannot write to the cache folder");
+  }
+  REXLOG_INFO("[ac4] menu: installed the System menu with QUIT TO DESKTOP in the cache folder");
+  return true;
+}

@@ -108,6 +108,7 @@ Research findings (2026-11-11):
   `resolution_scale`, `swap_post_effect`, `present_effect` (sharpening /
   upscaling), `present_letterbox`, `anisotropic_override`,
   `video_mode_width/height`. Which apply without a restart is not yet tested.
+- [x] Proof of the native route: a QUIT TO DESKTOP row in the System menu, added by `ac4_menu_patch.cpp` at launch and answered in `ac4_hooks.cpp` (button presses arrive at `sub_824DBE60(this, control id, code)`; code high half 0x8036 = pressed)
 - [ ] Add a video settings page: resolution, fullscreen/windowed, render scale, anti-aliasing, vsync
 - [ ] Apply and save changes from the menu; handle the ones that need a restart
 - [ ] Controller-navigable, in the game's own visual style

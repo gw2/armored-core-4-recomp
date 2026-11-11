@@ -23,6 +23,8 @@
 #include <rex/input/flags.h>
 
 #include "ac4_controllers.h"
+#include "ac4_hooks.h"
+#include "ac4_menu_patch.h"
 #include "ac4_regulations.h"
 #include "ac4_toast.h"
 #include "ac4_userdata.h"
@@ -51,6 +53,13 @@ class Ac4App : public rex::ReXApp {
     auto cache_dir = cache_root() / "title_cache";
     std::filesystem::create_directories(cache_dir, ec);
     if (!ec) {
+      // The game looks in the cache before the game folder, which is how the
+      // System menu with QUIT TO DESKTOP is supplied. This has to happen
+      // before the folder is mounted: the device lists its files once, when
+      // it is set up, and a file added later is invisible to the game (which
+      // then copies its own bundle over it).
+      Ac4InstallSystemMenuPatch(game_data_root(), cache_dir);
+
       constexpr const char* kCacheMount = "\\Device\\Ac4Cache";
       auto device =
           std::make_unique<rex::filesystem::HostPathDevice>(kCacheMount, cache_dir, false);
@@ -288,6 +297,15 @@ class Ac4App : public rex::ReXApp {
       if (window()) {
         window()->RequestClose();
       }
+    });
+    // The System menu's QUIT TO DESKTOP button does the same. It is pressed
+    // on a game thread, so hand the close over to the UI thread.
+    Ac4SetQuitToDesktopHandler([this] {
+      app_context().CallInUIThread([this] {
+        if (window()) {
+          window()->RequestClose();
+        }
+      });
     });
     rex::ui::RegisterBind("bind_fullscreen", "F11", "Toggle fullscreen", [this] {
       if (window()) {
