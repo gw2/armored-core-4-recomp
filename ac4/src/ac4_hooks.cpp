@@ -142,6 +142,28 @@ REX_HOOK_RAW(sub_821FB980) {
               ctx.r3.u32);
 }
 
+// --- Physical memory: allocations that ask for no access rights ---
+//
+// sub_8258A4D8(size, address, alignment, protect) is the game's wrapper around
+// MmAllocatePhysicalMemoryEx. When it creates its Direct3D device (twice at
+// startup) the game allocates its own command ring buffers, 256 KB and 4 MB,
+// with protect = 0x20000400: large pages + write-combine, but neither the
+// read-only nor the read-write bit. The console's kernel accepts that; the
+// SDK's rejects it ("bad protection bits") and returns null, after which
+// Direct3D quietly allocates the same two buffers itself, so the only symptom
+// was four error lines per launch. Add the read-write bit so the request
+// succeeds as it does on the console.
+REX_EXTERN(__imp__sub_8258A4D8);
+
+REX_HOOK_RAW(sub_8258A4D8) {
+  constexpr uint32_t kPageReadOnly = 0x02;
+  constexpr uint32_t kPageReadWrite = 0x04;
+  if ((ctx.r6.u32 & (kPageReadOnly | kPageReadWrite)) == 0) {
+    ctx.r6.u64 = ctx.r6.u32 | kPageReadWrite;
+  }
+  __imp__sub_8258A4D8(ctx, base);
+}
+
 REX_EXTERN(__imp__sub_82369E18);
 REX_EXTERN(__imp__sub_82369BC8);
 

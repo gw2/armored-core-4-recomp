@@ -12,6 +12,102 @@
 #include <shlobj.h>
 #endif
 
+#include <cctype>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <system_error>
+
+namespace {
+
+// "C:\..." or "\\server\..."
+bool LooksLikeWindowsPath(const std::string& value) {
+  if (value.size() >= 3 && std::isalpha(static_cast<unsigned char>(value[0])) && value[1] == ':' &&
+      value[2] == '\\') {
+    return true;
+  }
+  return value.size() >= 3 && value[0] == '\\' && value[1] == '\\';
+}
+
+// Every run of backslashes becomes one forward slash (so both "C:\a" and the
+// correctly escaped "C:\\a" end up as "C:/a"); a network path keeps its
+// leading double slash.
+std::string WithForwardSlashes(const std::string& value) {
+  std::string out;
+  const bool network = value.size() >= 2 && value[0] == '\\' && value[1] == '\\';
+  size_t i = 0;
+  if (network) {
+    out = "//";
+    while (i < value.size() && value[i] == '\\') {
+      ++i;
+    }
+  }
+  for (; i < value.size(); ++i) {
+    if (value[i] == '\\') {
+      out.push_back('/');
+      while (i + 1 < value.size() && value[i + 1] == '\\') {
+        ++i;
+      }
+    } else {
+      out.push_back(value[i]);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+bool Ac4RepairConfigPaths(const std::filesystem::path& config_file) {
+  std::ifstream in(config_file, std::ios::binary);
+  if (!in) {
+    return false;
+  }
+  std::stringstream buffer;
+  buffer << in.rdbuf();
+  in.close();
+  const std::string text = buffer.str();
+
+  std::string fixed;
+  fixed.reserve(text.size());
+  size_t pos = 0;
+  while (pos < text.size()) {
+    size_t eol = text.find('\n', pos);
+    if (eol == std::string::npos) {
+      eol = text.size();
+    }
+    std::string line = text.substr(pos, eol - pos);
+    // key = "value": take the text between the first quote after '=' and the
+    // last quote on the line.
+    const size_t eq = line.find('=');
+    const size_t hash = line.find('#');
+    if (eq != std::string::npos && (hash == std::string::npos || hash > eq)) {
+      const size_t open = line.find_first_not_of(" \t", eq + 1);
+      const size_t close = line.rfind('"');
+      if (open != std::string::npos && line[open] == '"' && close > open) {
+        const std::string value = line.substr(open + 1, close - open - 1);
+        if (LooksLikeWindowsPath(value)) {
+          line = line.substr(0, open + 1) + WithForwardSlashes(value) + line.substr(close);
+        }
+      }
+    }
+    fixed += line;
+    if (eol < text.size()) {
+      fixed.push_back('\n');
+    }
+    pos = eol + 1;
+  }
+
+  if (fixed == text) {
+    return false;
+  }
+  std::ofstream out(config_file, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    return false;
+  }
+  out << fixed;
+  return out.good();
+}
+
 std::filesystem::path Ac4UserDataRoot() {
 #ifdef _WIN32
   PWSTR raw = nullptr;

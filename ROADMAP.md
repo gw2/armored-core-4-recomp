@@ -149,10 +149,10 @@ Small items that become 0.x.y releases as they are done.
 
 - [x] Timeout on the regulation download so a bad connection can't stall the launch (5 s, runs in parallel with the launch)
 - [ ] Confirm a selected regulation stays selected after a restart
-- [ ] Stop the settings overlay writing backslash paths that break `ac4.toml`
+- [x] Stop the settings overlay writing backslash paths that break `ac4.toml` (repaired at launch)
 - [ ] Check briefing and chapter videos pillarbox correctly
 - [ ] Controller mapping for pads SDL doesn't recognise
-- [ ] Investigate `MmAllocatePhysicalMemoryEx: bad protection bits` at startup
+- [x] Investigate `MmAllocatePhysicalMemoryEx: bad protection bits` at startup (fixed; needs a mission played to confirm)
 - [ ] Re-test the entries removed from `ac4_functions.toml` if a "missing function" crash appears
 
 ## After 1.0

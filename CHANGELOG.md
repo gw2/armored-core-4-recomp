@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (towards 0.2.2)
+
+Backlog clean-up.
+
+- A settings file saved with backslash paths (`log_file = "C:\Users\..."`),
+  which made the whole file unreadable, is repaired at launch: such paths are
+  rewritten with forward slashes before the file is loaded.
+- The four `MmAllocatePhysicalMemoryEx: bad protection bits` errors per launch
+  are gone. They were the game's own Direct3D command buffers, requested
+  without an access bit; the request now succeeds as it does on the console.
+
 ## 0.2.1 – 2026-11-11
 
 Launch clean-up.

@@ -143,6 +143,11 @@ class Ac4App : public rex::ReXApp {
       }
     }
 
+    // The settings overlay can save paths that make the file unreadable; put
+    // them right before the SDK loads it. (Logging isn't up yet, so the
+    // outcome is reported in OnPostInitLogging.)
+    config_repaired_ = Ac4RepairConfigPaths(paths.config_path);
+
     if (paths.game_data_root.empty()) {
       auto dir = exe_dir;
       for (int i = 0; i < 8 && !dir.empty(); ++i) {
@@ -171,6 +176,9 @@ class Ac4App : public rex::ReXApp {
   void OnPostInitLogging() override {
     REXLOG_INFO("[ac4] Armored Core 4 recomp v{}", AC4_RECOMP_VERSION);
     REXLOG_INFO("[ac4] player data folder: {}", user_data_root().string());
+    if (config_repaired_) {
+      REXLOG_INFO("[ac4] settings: rewrote backslash paths in the settings file so it loads");
+    }
   }
 
   // Runs once logging and the window are up but before anything is mounted,
@@ -261,4 +269,5 @@ class Ac4App : public rex::ReXApp {
 
  private:
   std::thread regulation_worker_;
+  bool config_repaired_ = false;
 };
