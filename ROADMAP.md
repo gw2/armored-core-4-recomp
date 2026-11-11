@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.1.0** · Last updated: 2026-11-11
+**Current version: 0.2.0** · Last updated: 2026-11-11
 
 ## Version numbers
 
@@ -26,7 +26,7 @@ different order, the next one done simply takes the next MAJOR number.
 | Milestone | Feature | Status |
 |---|---|---|
 | 0.1 | Playable base port | Done |
-| 0.2 | Saves and regulations in the user's Saved Games folder | In progress (built; awaiting in-game check) |
+| 0.2 | Saves and regulations in the user's Saved Games folder | Done |
 | 0.3 | In-game graphics and video settings (no F-key overlays) | Not started |
 | 0.4 | Graphical enhancements | Not started |
 | 0.5 | Multiplayer over IP | Not started |
@@ -48,7 +48,7 @@ Status values: Not started · Researching · In progress · Done · Dropped.
 - [x] Xbox Live regulation prompt skipped
 - [x] Local git repository and version number
 
-## 0.2 – Saves and regulations in the Saved Games folder
+## 0.2 – Saves and regulations in the Saved Games folder (done)
 
 Goal: everything the player owns lives under one folder named
 `Armored Core 4`, and the game folder is never modified.
@@ -59,7 +59,7 @@ Goal: everything the player owns lives under one folder named
 - [x] Point the user data root (saves, profile, achievements, shader cache) at the new folder
 - [x] Old data in `Documents\ac4`: not migrated, by decision. The old folder was deleted (sent to the Recycle Bin) and saves start fresh
 - [x] Keep the downloaded regulation file in the new folder (`regulations\regulation.bin`), leaving `game\param\regulation.bin` as shipped on the disc
-- [ ] Confirm in game that all regulations still appear with the disc file back to 1.00 (the redirect is a file-system link; it boots, but the Regulations menu needs a player to open it)
+- [x] Confirmed in game: all regulations appear with the disc file back to 1.00 (the redirect swaps the file's entry in the mounted game folder)
 - [x] Move `ac4.toml` there, and default logs to `logs\` in the same folder (a `log_file` setting still overrides the log location)
 
 Feasibility: straightforward. The SDK already lets the app choose these paths;
