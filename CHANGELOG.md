@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (towards 0.2.1)
+
+Launch clean-up.
+
+- The OK-only "Select a storage device to use for gameplay" notice after
+  pressing START is skipped; the device is still selected automatically.
+
 ## 0.2.0 – 2026-11-11
 
 - Player data now lives in Windows' Saved Games folder, under `Armored Core 4`:

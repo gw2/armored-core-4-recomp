@@ -98,6 +98,35 @@ REX_HOOK_RAW(sub_8235D268) {
   sub_8235C930(ctx, base);
 }
 
+// --- Title screen: skip the "select a storage device" notice ---
+//
+// The first time START is pressed no storage device has been chosen, so
+// TitleScene step sub_8235D3C8 posts an OK-only notice (message 0x2EF2,
+// "Select a storage device to use for gameplay") and, once it is dismissed,
+// runs sub_8235CED8, which opens the system device selector. On this port
+// there is only ever one device and the selector answers by itself, so the
+// notice tells the player nothing. Intercept that one post and go straight to
+// the step that follows it.
+//
+// The post is made through the scene's generic message helper sub_8235E460,
+// so match on the call site and message id; r30 still holds the scene pointer
+// at that point in sub_8235D3C8.
+REX_EXTERN(__imp__sub_8235E460);
+REX_EXTERN(sub_8235CED8);  // TitleScene: open the storage device selector
+
+REX_HOOK_RAW(sub_8235E460) {
+  constexpr uint32_t kStorageNoticeCaller = 0x8235D4C8;
+  constexpr uint32_t kStorageNoticeMessage = 0x2EF2;
+  if (static_cast<uint32_t>(ctx.lr) == kStorageNoticeCaller &&
+      ctx.r3.u32 == kStorageNoticeMessage) {
+    REXLOG_INFO("[ac4] title: skipping the storage device notice");
+    ctx.r3.u64 = ctx.r30.u32;
+    sub_8235CED8(ctx, base);
+    return;
+  }
+  __imp__sub_8235E460(ctx, base);
+}
+
 REX_EXTERN(__imp__sub_82369E18);
 REX_EXTERN(__imp__sub_82369BC8);
 
