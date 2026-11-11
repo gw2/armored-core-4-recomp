@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (towards 0.2.2)
+## 0.2.2 – 2026-11-11
 
 Backlog clean-up.
 
