@@ -89,6 +89,21 @@ Research findings (2026-11-11):
 - So the menus are not data-driven enough to add a screen by editing files: a
   new native screen means new layout data plus a hand-written scene class
   driving the game's widget classes.
+- Correction to the above: the layouts are more editable than first thought.
+  The System menu's rows (background, button with an id, label) are plain
+  entries in the layout file, and a patched bundle placed in the cache folder
+  (`cache:\bind\us\lang\us\menu\systemsetting.00x`) is loaded in preference to
+  the game folder's. A prototype adds a working, selectable VIDEO OPTIONS row
+  (`tools/drb_patch.py`); it has no handler yet.
+- Layout format notes: sections are padded to 16 bytes and the size field
+  counts the padding; SHAP/CTRL/SHPR/CTPR run in parallel with DLG/DLGO order.
+  `drb_patch.py --check` rebuilds all 47 shipped layouts byte for byte.
+- Button presses go through an MFC-style message map at 0x82A91690 (entry =
+  message 0x8036, dialog id, button id range, handler). The dispatcher that
+  walks it is not yet found.
+- Testing: `tools/drive.ps1` drives the game through the SDK's keyboard pad
+  emulation (`--mnk_mode=true`; Enter = START, Space = A, WASD = left stick)
+  and `tools/menu_test.ps1` boots to the System menu with a given bundle.
 - The SDK has the settings we want as cvars: `fullscreen`, `vsync`,
   `resolution_scale`, `swap_post_effect`, `present_effect` (sharpening /
   upscaling), `present_letterbox`, `anisotropic_override`,
