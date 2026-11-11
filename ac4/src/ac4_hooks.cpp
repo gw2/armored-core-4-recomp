@@ -127,6 +127,21 @@ REX_HOOK_RAW(sub_8235E460) {
   __imp__sub_8235E460(ctx, base);
 }
 
+// --- Regulation loader: log each time the game (re)loads regulation.bin ---
+//
+// sub_821FB980 is the regulation manager's "load game:/param\regulation.bin"
+// routine. It has many callers, so the game reloads the file at several
+// points. Logging the caller shows when, which is what decides how late the
+// file can be put in place.
+REX_EXTERN(__imp__sub_821FB980);
+
+REX_HOOK_RAW(sub_821FB980) {
+  const uint32_t lr = static_cast<uint32_t>(ctx.lr);
+  __imp__sub_821FB980(ctx, base);
+  REXLOG_INFO("[ac4] regulations: game loaded the regulation file (caller {:08X}) -> {}", lr,
+              ctx.r3.u32);
+}
+
 REX_EXTERN(__imp__sub_82369E18);
 REX_EXTERN(__imp__sub_82369BC8);
 

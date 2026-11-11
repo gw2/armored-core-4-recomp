@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <memory>
 #include <system_error>
+#include <thread>
+#include <utility>
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -93,12 +95,17 @@ class Ac4App : public rex::ReXApp {
       return false;
     }
     // Entry exposes its children read-only; this is the one place we need to
-    // replace one, and nothing else is using the tree yet (the game has not
-    // started).
+    // replace one. The game may already be running, so hold the VFS's global
+    // lock for the swap, and deliberately leak the old entry instead of
+    // destroying it: an open file handle could still point at it, and it is
+    // one small object.
     auto& children =
         const_cast<std::vector<std::unique_ptr<rex::filesystem::Entry>>&>(parent->children());
+    rex::thread::global_critical_region region;
+    auto lock = region.Acquire();
     for (auto& child : children) {
       if (child.get() == original) {
+        (void)child.release();
         child = std::move(replacement);
         return true;
       }
@@ -170,11 +177,47 @@ class Ac4App : public rex::ReXApp {
   // which is the point where the regulation file can still be put in place.
   std::optional<rex::PathConfig> OnFinalizePaths(const rex::PathConfig& defaults,
                                                  std::function<void(rex::PathConfig)> resume) override {
-    (void)resume;
-    const Ac4RegulationResult result = Ac4EnsureRegulations(
-        defaults.game_data_root, Ac4RegulationDir(defaults.user_data_root));
-    // Say so on screen whenever something happened or went wrong; stay quiet
-    // on the normal launch where the files are already in place.
+    const auto regulation_dir = Ac4RegulationDir(defaults.user_data_root);
+    // Normal launch: the files are in place. One local file read, no network,
+    // nothing on screen.
+    if (Ac4RegulationsInstalled(regulation_dir)) {
+      REXLOG_INFO("[ac4] regulations: Regulations 1.00 - 1.60 are already installed.");
+      return defaults;
+    }
+
+    // Otherwise the check touches the network. Run it on a worker thread, in
+    // parallel with the game starting up, so the launch never waits on it (a
+    // stalled download on the UI thread gets the process flagged as hung and
+    // closed by Windows). The game starts on its disc regulation file; when
+    // the download lands, the file is swapped in underneath it and the game
+    // picks it up the next time it reloads regulations.
+    Ac4Toast::Show(imgui_drawer(), Ac4Toast::Kind::kInfo, "Regulation files",
+                   "Downloading regulation files 1.10 - 1.60...", 120.0);
+    if (regulation_worker_.joinable()) {
+      regulation_worker_.join();
+    }
+    regulation_worker_ = std::thread([this, game_root = defaults.game_data_root, regulation_dir] {
+      Ac4RegulationResult result = Ac4EnsureRegulations(game_root, regulation_dir);
+      app_context().CallInUIThread([this, regulation_dir, result = std::move(result)] {
+        ShowRegulationResult(result);
+        // If the game folder is already mounted, redirect now. If not, the
+        // file is on disk and OnPostLoadXexImage will redirect when it runs.
+        if (result.status == Ac4RegulationStatus::kInstalled && runtime() &&
+            runtime()->file_system()) {
+          const auto user_regulation = regulation_dir / "regulation.bin";
+          if (RedirectGameFile(runtime()->file_system(), "game:\\param\\regulation.bin",
+                               user_regulation)) {
+            REXLOG_INFO("[ac4] regulations: now loading from {} (swapped in while running)",
+                        user_regulation.string());
+          }
+        }
+      });
+    });
+    return defaults;
+  }
+
+  // Replaces the "checking" notice with the outcome.
+  void ShowRegulationResult(const Ac4RegulationResult& result) {
     switch (result.status) {
       case Ac4RegulationStatus::kInstalled:
         Ac4Toast::Show(imgui_drawer(), Ac4Toast::Kind::kInfo, "Regulation files", result.message);
@@ -186,9 +229,17 @@ class Ac4App : public rex::ReXApp {
         break;
       case Ac4RegulationStatus::kAlreadyInstalled:
       case Ac4RegulationStatus::kSkipped:
+        // Nothing worth reporting; take the "checking" notice down quickly.
+        Ac4Toast::Show(imgui_drawer(), Ac4Toast::Kind::kInfo, "Regulation files", result.message,
+                       2.0);
         break;
     }
-    return defaults;
+  }
+
+  void OnShutdown() override {
+    if (regulation_worker_.joinable()) {
+      regulation_worker_.join();
+    }
   }
 
   // The game has no "exit to desktop" of its own (a console title never
@@ -207,4 +258,7 @@ class Ac4App : public rex::ReXApp {
       }
     });
   }
+
+ private:
+  std::thread regulation_worker_;
 };

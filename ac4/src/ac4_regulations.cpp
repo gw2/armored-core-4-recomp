@@ -12,8 +12,13 @@
 
 #include "ac4_regulations.h"
 
+#include <algorithm>
 #include <array>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
+#include <thread>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -32,7 +37,6 @@
 #include <windows.h>
 
 #include <bcrypt.h>
-#include <urlmon.h>
 #include <wininet.h>
 #endif
 
@@ -43,6 +47,14 @@ REXCVAR_DEFINE_BOOL(ac4_auto_regulations, true, "AC4",
 REXCVAR_DEFINE_STRING(ac4_regulations_url,
                       "https://archive.org/download/AC4REG1.60/regulation.bin", "AC4",
                       "Where to download the complete regulation archive from");
+
+REXCVAR_DEFINE_INT32(ac4_regulations_timeout, 5, "AC4",
+                     "Longest the regulation download may take, in seconds, before the game "
+                     "gives up and starts with what it has");
+
+REXCVAR_DEFINE_INT32(ac4_regulations_test_delay, 0, "AC4",
+                     "Testing aid: wait this many seconds before starting the regulation "
+                     "download, to imitate a slow connection");
 
 namespace {
 
@@ -97,18 +109,143 @@ bool Md5OfFile(const std::filesystem::path& path, std::array<uint8_t, 16>& out) 
   return ok;
 }
 
-// Returns 0 on success, otherwise the failing HRESULT.
-uint32_t Download(const std::string& url, const std::filesystem::path& dest) {
-  std::wstring wide_url(url.begin(), url.end());
-  // Never satisfy this from the WinINet cache: a stale or partial cached copy
-  // would fail verification every launch.
-  DeleteUrlCacheEntryW(wide_url.c_str());
-  HRESULT hr = URLDownloadToFileW(nullptr, wide_url.c_str(), dest.c_str(), 0, nullptr);
-  return FAILED(hr) ? static_cast<uint32_t>(hr) : 0;
+struct InternetHandle {
+  HINTERNET h = nullptr;
+  ~InternetHandle() {
+    if (h) {
+      InternetCloseHandle(h);
+    }
+  }
+};
+
+// Downloads `url` to `dest`. Returns an empty string on success, otherwise a
+// short reason. Never takes longer than about `timeout_seconds`: each network
+// step has its own timeout and the whole transfer has a deadline, so a server
+// that stalls or trickles data cannot hold up the launch.
+std::string Download(const std::string& url, const std::filesystem::path& dest,
+                     int timeout_seconds) {
+  using clock = std::chrono::steady_clock;
+  const auto deadline = clock::now() + std::chrono::seconds(timeout_seconds);
+  const std::wstring wide_url(url.begin(), url.end());
+
+  InternetHandle session;
+  session.h = InternetOpenW(L"ac4-recomp", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0);
+  if (!session.h) {
+    return fmt::format("error {}", GetLastError());
+  }
+  DWORD step_ms = static_cast<DWORD>(timeout_seconds) * 1000;
+  for (DWORD option : {INTERNET_OPTION_CONNECT_TIMEOUT, INTERNET_OPTION_SEND_TIMEOUT,
+                       INTERNET_OPTION_RECEIVE_TIMEOUT}) {
+    InternetSetOptionW(session.h, option, &step_ms, sizeof(step_ms));
+  }
+
+  // RELOAD / NO_CACHE_WRITE: never satisfy this from the system cache, where
+  // a stale or partial copy would fail verification on every launch.
+  InternetHandle request;
+  request.h = InternetOpenUrlW(session.h, wide_url.c_str(), nullptr, 0,
+                               INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE |
+                                   INTERNET_FLAG_NO_UI | INTERNET_FLAG_NO_COOKIES,
+                               0);
+  if (!request.h) {
+    const DWORD err = GetLastError();
+    return err == ERROR_INTERNET_TIMEOUT ? std::string("timed out") : fmt::format("error {}", err);
+  }
+
+  // The per-step timeouts above restart every time a byte arrives, so a
+  // server that trickles data would never trip them. This watchdog enforces
+  // the overall deadline: closing the handles from another thread makes any
+  // blocked WinINet call on them fail immediately.
+  struct Watchdog {
+    std::mutex mutex;
+    std::condition_variable wake;
+    bool finished = false;
+    bool fired = false;
+    std::thread thread;
+    ~Watchdog() {
+      {
+        std::lock_guard lock(mutex);
+        finished = true;
+      }
+      wake.notify_all();
+      if (thread.joinable()) {
+        thread.join();
+      }
+    }
+  } watchdog;
+  watchdog.thread = std::thread([&watchdog, &request, &session, deadline] {
+    std::unique_lock lock(watchdog.mutex);
+    if (!watchdog.wake.wait_until(lock, deadline, [&watchdog] { return watchdog.finished; })) {
+      watchdog.fired = true;
+      InternetCloseHandle(request.h);
+      InternetCloseHandle(session.h);
+    }
+  });
+  auto timed_out = [&watchdog] {
+    std::lock_guard lock(watchdog.mutex);
+    return watchdog.fired;
+  };
+  // Once the watchdog has closed the handles they must not be closed again.
+  struct ReleaseIfFired {
+    Watchdog& watchdog;
+    InternetHandle& request;
+    InternetHandle& session;
+    ~ReleaseIfFired() {
+      std::lock_guard lock(watchdog.mutex);
+      watchdog.finished = true;
+      if (watchdog.fired) {
+        request.h = nullptr;
+        session.h = nullptr;
+      }
+    }
+  } release{watchdog, request, session};
+
+  DWORD status = 0, status_size = sizeof(status);
+  if (HttpQueryInfoW(request.h, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status,
+                     &status_size, nullptr) &&
+      status != 200) {
+    return fmt::format("server answered {}", status);
+  }
+
+  std::ofstream out(dest, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    return "cannot write to the regulations folder";
+  }
+  std::array<char, 16384> buffer;
+  uintmax_t total = 0;
+  for (;;) {
+    if (timed_out() || clock::now() >= deadline) {
+      return "timed out";
+    }
+    DWORD read = 0;
+    if (!InternetReadFile(request.h, buffer.data(), static_cast<DWORD>(buffer.size()), &read)) {
+      const DWORD err = GetLastError();
+      return (timed_out() || err == ERROR_INTERNET_TIMEOUT) ? std::string("timed out")
+                                                            : fmt::format("error {}", err);
+    }
+    if (timed_out()) {
+      return "timed out";
+    }
+    if (read == 0) {
+      break;
+    }
+    total += read;
+    // The real file is under 200 KB; refuse anything wildly larger.
+    if (total > kExpectedSize * 4) {
+      return "unexpected file size";
+    }
+    out.write(buffer.data(), read);
+  }
+  out.close();
+  return out ? std::string{} : std::string("cannot write to the regulations folder");
 }
 #endif
 
 }  // namespace
+
+bool Ac4RegulationsInstalled(const std::filesystem::path& regulation_dir) {
+  return !regulation_dir.empty() &&
+         ReadVersionTag(regulation_dir / "regulation.bin") == kWantedTag;
+}
 
 Ac4RegulationResult Ac4EnsureRegulations(const std::filesystem::path& game_root,
                                          const std::filesystem::path& regulation_dir) {
@@ -148,16 +285,21 @@ Ac4RegulationResult Ac4EnsureRegulations(const std::filesystem::path& game_root,
 
 #ifdef _WIN32
   REXLOG_INFO("[ac4] regulations: {} Downloading the complete archive.", have);
+  // Testing aid: pretend the network is slow.
+  if (int delay = std::clamp(REXCVAR_GET(ac4_regulations_test_delay), 0, 600)) {
+    std::this_thread::sleep_for(std::chrono::seconds(delay));
+  }
   auto temp = target;
   temp += ".download";
   std::filesystem::remove(temp, ec);
 
-  if (uint32_t hr = Download(REXCVAR_GET(ac4_regulations_url), temp)) {
+  const int timeout = std::clamp(REXCVAR_GET(ac4_regulations_timeout), 3, 120);
+  if (std::string why = Download(REXCVAR_GET(ac4_regulations_url), temp, timeout); !why.empty()) {
     std::filesystem::remove(temp, ec);
     return Result(Ac4RegulationStatus::kFailed,
-                  fmt::format("{}\nCould not download regulations 1.10 - 1.60 (error {:08X}). "
+                  fmt::format("{}\nCould not download regulations 1.10 - 1.60 ({}). "
                               "Check your internet connection.",
-                              have, hr));
+                              have, why));
   }
 
   std::array<uint8_t, 16> md5{};

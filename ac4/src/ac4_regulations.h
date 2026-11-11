@@ -19,6 +19,13 @@ struct Ac4RegulationResult {
   std::string message;
 };
 
+// Quick local check, no network: true if <regulation_dir>/regulation.bin is
+// already the complete archive.
+bool Ac4RegulationsInstalled(const std::filesystem::path& regulation_dir);
+
+// May block for up to ac4_regulations_timeout seconds on the network, so call
+// it off the UI thread.
+//
 // Makes sure <regulation_dir>/regulation.bin is the complete 1.00 - 1.60
 // archive, downloading and verifying it if it is not. <game_root> is only read,
 // to report which version the disc provides as a fallback. Must run before the

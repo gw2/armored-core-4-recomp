@@ -11,16 +11,26 @@
 #include <rex/ui/imgui_dialog.h>
 
 // Shows a title and message in the top-right corner for a few seconds, then
-// removes itself. Create with Ac4Toast::Show(); the dialog owns itself.
+// removes itself. There is only ever one on screen: calling Show() while one
+// is up replaces its text and restarts its timer, which is how a "working…"
+// notice turns into its result. Call from the UI thread only.
 class Ac4Toast : public rex::ui::ImGuiDialog {
  public:
   enum class Kind { kInfo, kWarning };
 
   static void Show(rex::ui::ImGuiDrawer* drawer, Kind kind, std::string title, std::string body,
                    double seconds = 10.0) {
-    if (drawer) {
-      new Ac4Toast(drawer, kind, std::move(title), std::move(body), seconds);
+    if (!drawer) {
+      return;
     }
+    if (!current_) {
+      current_ = new Ac4Toast(drawer);
+    }
+    current_->kind_ = kind;
+    current_->title_ = std::move(title);
+    current_->body_ = std::move(body);
+    current_->seconds_ = seconds;
+    current_->started_ = false;
   }
 
  protected:
@@ -62,19 +72,21 @@ class Ac4Toast : public rex::ui::ImGuiDialog {
     ImGui::PopStyleVar();
   }
 
- private:
-  Ac4Toast(rex::ui::ImGuiDrawer* drawer, Kind kind, std::string title, std::string body,
-           double seconds)
-      : rex::ui::ImGuiDialog(drawer),
-        kind_(kind),
-        title_(std::move(title)),
-        body_(std::move(body)),
-        seconds_(seconds) {}
+  void OnClose() override {
+    if (current_ == this) {
+      current_ = nullptr;
+    }
+  }
 
-  Kind kind_;
+ private:
+  explicit Ac4Toast(rex::ui::ImGuiDrawer* drawer) : rex::ui::ImGuiDialog(drawer) {}
+
+  static inline Ac4Toast* current_ = nullptr;
+
+  Kind kind_ = Kind::kInfo;
   std::string title_;
   std::string body_;
-  double seconds_;
+  double seconds_ = 10.0;
   bool started_ = false;
   std::chrono::steady_clock::time_point shown_at_{};
 };

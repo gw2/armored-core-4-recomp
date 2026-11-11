@@ -35,7 +35,7 @@ rexglue_setup_target(ac4 GPU_PLUGINS xenos)
 target_compile_definitions(ac4 PRIVATE AC4_RECOMP_VERSION="${AC4_RECOMP_VERSION}")
 
 if(WIN32)
-    # Regulation bootstrap: URLDownloadToFile and the CNG MD5 provider.
+    # Regulation bootstrap: WinINet download and the CNG MD5 provider.
     # Player data folder: the Saved Games known folder.
-    target_link_libraries(ac4 PRIVATE urlmon wininet bcrypt shell32 ole32)
+    target_link_libraries(ac4 PRIVATE wininet bcrypt shell32 ole32)
 endif()

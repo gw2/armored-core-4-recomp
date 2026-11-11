@@ -147,7 +147,7 @@ Besides the milestones above, 1.0 needs:
 
 Small items that become 0.x.y releases as they are done.
 
-- [ ] Timeout on the regulation download so a bad connection can't stall the launch
+- [x] Timeout on the regulation download so a bad connection can't stall the launch (5 s, runs in parallel with the launch)
 - [ ] Confirm a selected regulation stays selected after a restart
 - [ ] Stop the settings overlay writing backslash paths that break `ac4.toml`
 - [ ] Check briefing and chapter videos pillarbox correctly

@@ -6,6 +6,17 @@ Launch clean-up.
 
 - The OK-only "Select a storage device to use for gameplay" notice after
   pressing START is skipped; the device is still selected automatically.
+- The regulation download no longer holds up the launch. It runs alongside the
+  game starting; when it lands, the file is swapped in while the game runs and
+  is used the next time the game loads regulations (it does so when the
+  Regulations menu opens).
+- The download has a hard time limit (`ac4_regulations_timeout`, 5 seconds by
+  default, 3 to 120). A stalled or trickling connection now ends in the orange
+  notice instead of freezing the window; the game retries on the next launch.
+- Only one notice is on screen at a time: the result replaces "Downloading".
+- The log records each time the game loads the regulation file and from where.
+- New test tools: `tools/stall_server.py`, `tools/stall_test.ps1` and
+  `tools/download_timing.ps1`.
 
 ## 0.2.0 – 2026-11-11
 
