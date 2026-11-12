@@ -191,6 +191,7 @@ Small items that become 0.x.y releases as they are done.
 - [x] Controller mapping for pads SDL doesn't recognise (mapping list downloaded on first launch)
 - [x] Investigate `MmAllocatePhysicalMemoryEx: bad protection bits` at startup (fixed; needs a mission played to confirm)
 - [x] QUIT TO DESKTOP should ask for confirmation the same way QUIT TO TITLE does
+- [x] Fuller VIDEO OPTIONS: resolution (listed from the system), display mode, texture filtering, variable refresh. No rendering engine choice: the SDK only has Direct3D 12. Monitor selection left out for now
 - [ ] Hide the F-key developer overlays by default (left over from 0.3)
 - [ ] Remove the storage device options (CHANGE STORAGE hints, CHANGE SCHEMATIC / PAINT DATA STORAGE in GAME OPTIONS); there is only ever one device on PC
 - [x] Show menus in 16:9 with bars at the sides, like the movies; only gameplay should fill an ultrawide display (gameplay = the player HUD exists)

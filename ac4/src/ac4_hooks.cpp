@@ -8,6 +8,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <mutex>
+#include <thread>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -59,9 +62,28 @@ std::string GuestString(uint8_t* base, uint32_t addr) {
 
 int32_t SixteenByNine() { return REXCVAR_GET(video_mode_height) * 16 / 9; }
 
+void ApplyPictureShape();
+
+// Other code can put video_mode_width back to its configured value behind our
+// back (changing the window's resolution from VIDEO OPTIONS does), which
+// would leave a menu stretched across an ultrawide display until the next
+// mission. A small background thread keeps the width where it should be.
+void StartPictureShapeKeeper() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    std::thread([] {
+      for (;;) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        ApplyPictureShape();
+      }
+    }).detach();
+  });
+}
+
 void ApplyPictureShape() {
   if (g_gameplay_width.load() == 0) {
     g_gameplay_width.store(REXCVAR_GET(video_mode_width));
+    StartPictureShapeKeeper();
   }
   const int32_t wide = g_gameplay_width.load();
   const int32_t narrow = std::min(wide, SixteenByNine());

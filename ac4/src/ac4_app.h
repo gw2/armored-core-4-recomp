@@ -5,6 +5,7 @@
 #pragma once
 
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <system_error>
 #include <thread>
@@ -32,6 +33,7 @@
 
 REXCVAR_DECLARE(std::string, user_data_root);
 REXCVAR_DECLARE(std::string, cache_root);
+REXCVAR_DECLARE(bool, ac4_list_settings);
 
 class Ac4App : public rex::ReXApp {
  public:
@@ -302,14 +304,48 @@ class Ac4App : public rex::ReXApp {
     });
     // The VIDEO OPTIONS screen changes settings on a game thread; window
     // changes and the settings file are handled on the UI thread.
+    // Developer aid: --ac4_list_settings=true writes every setting the SDK and
+    // its plugins know about (type, when it applies, allowed values,
+    // description) to settings_list.txt in the player data folder.
+    if (REXCVAR_GET(ac4_list_settings)) {
+      std::ofstream out(user_data_root() / "settings_list.txt");
+      for (const auto& f : rex::cvar::GetRegistry()) {
+        const char* when = f.lifecycle == rex::cvar::Lifecycle::kHotReload   ? "live"
+                           : f.lifecycle == rex::cvar::Lifecycle::kInitOnly ? "init-only"
+                                                                            : "restart";
+        out << f.category << " | " << f.name << " | " << when << " | default " << f.default_value
+            << " | now " << (f.getter ? f.getter() : std::string()) << " | allowed";
+        for (const auto& v : f.constraints.allowed_values) out << ' ' << v;
+        if (f.constraints.min) out << " min " << *f.constraints.min;
+        if (f.constraints.max) out << " max " << *f.constraints.max;
+        out << " | " << f.description << '\n';
+      }
+    }
     // The game starts in its menus: show them 16:9 from the first frame.
     Ac4ApplyPictureShape();
     Ac4VideoMenuSetHost({
-        [this](bool fullscreen) {
-          app_context().CallInUIThread([this, fullscreen] {
-            if (window() && window()->IsFullscreen() != fullscreen) {
+        [this](bool fullscreen, bool reapply) {
+          app_context().CallInUIThread([this, fullscreen, reapply] {
+            if (!window()) return;
+            if (window()->IsFullscreen() && fullscreen && reapply) {
+              window()->SetFullscreen(false);
+            }
+            if (window()->IsFullscreen() != fullscreen) {
               window()->SetFullscreen(fullscreen);
             }
+          });
+        },
+        [this](int width, int height) {
+          app_context().CallInUIThread([this, width, height] {
+            if (!window()) return;
+            uint32_t w = uint32_t(width), h = uint32_t(height);
+            if (w == 0 || h == 0) {
+              rex::ui::Window::ResolveConfiguredLogicalSize(w, h);
+            }
+            const bool fullscreen = window()->IsFullscreen();
+            if (fullscreen) window()->SetFullscreen(false);
+            window()->SetDesiredLogicalSize(w, h);
+            if (fullscreen) window()->SetFullscreen(true);
           });
         },
         [this](std::vector<std::pair<std::string, std::string>> values) {

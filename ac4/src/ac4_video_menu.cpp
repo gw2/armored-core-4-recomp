@@ -32,7 +32,11 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -41,6 +45,7 @@
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/ui/window.h>
 
 #include "ac4_hooks.h"
 
@@ -118,14 +123,20 @@ void SetInt(std::string_view name, int value) { Set(name, std::to_string(value))
 // --- the settings -----------------------------------------------------------
 
 struct Setting {
-  std::vector<const char16_t*> options;
-  const char16_t* help;
-  int (*get)();
-  void (*set)(int);
+  std::vector<std::u16string> options;
+  std::u16string help;
+  std::function<int()> get;
+  std::function<void(int)> set;
   int fallback;  // what DEFAULT selects
+  // For a choice that means "work it out for me": which option that is, and
+  // what it currently works out to, shown in place of the option's own text.
+  int automatic = -1;
+  std::function<std::u16string()> automatic_text;
 };
 
 Ac4VideoHost g_host;
+
+constexpr char16_t kNeedsRestart[] = u"\nTakes effect the next time the game is started.";
 
 // Width that gives the guest picture the primary display's shape at the
 // current guest height, e.g. 1720x720 on a 3440x1440 display.
@@ -140,57 +151,211 @@ int DisplayShapedWidth() {
   return height * 16 / 9;
 }
 
-const std::array<Setting, kAc4VideoRowCount>& Settings() {
-  static const std::array<Setting, kAc4VideoRowCount> settings = {{
-      {{u"FULLSCREEN", u"WINDOWED"},
-       u"Fill the whole display, or run in a window.",
-       [] { return GetBool("fullscreen") ? 0 : 1; },
-       [](int v) {
-         SetBool("fullscreen", v == 0);
-         if (g_host.set_fullscreen) g_host.set_fullscreen(v == 0);
+// The SDK keeps window sizes in logical (96 dpi) pixels; display modes are in
+// physical pixels.
+int DpiScale(int value, bool to_logical) {
+#ifdef _WIN32
+  const int dpi = int(GetDpiForSystem());
+  if (dpi > 0) {
+    return to_logical ? (value * 96 + dpi / 2) / dpi : (value * dpi + 48) / 96;
+  }
+#endif
+  return value;
+}
+
+// Resolutions the primary display offers, smallest first, at least 1280x720.
+std::vector<std::pair<int, int>> DisplayResolutions() {
+  std::vector<std::pair<int, int>> modes;
+#ifdef _WIN32
+  DEVMODEW mode{};
+  mode.dmSize = sizeof(mode);
+  for (DWORD i = 0; EnumDisplaySettingsW(nullptr, i, &mode); ++i) {
+    const std::pair<int, int> size(int(mode.dmPelsWidth), int(mode.dmPelsHeight));
+    if (size.first >= 1280 && size.second >= 720 &&
+        std::find(modes.begin(), modes.end(), size) == modes.end()) {
+      modes.push_back(size);
+    }
+  }
+  std::sort(modes.begin(), modes.end());
+#endif
+  return modes;
+}
+
+// The primary display's shape as people name it: "16:9", "21:9", ...
+std::string DisplayRatioName() {
+  double ratio = 16.0 / 9.0;
+#ifdef _WIN32
+  const int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+  if (sw > 0 && sh > 0) ratio = double(sw) / sh;
+#endif
+  struct Named {
+    double ratio;
+    const char* name;
+  };
+  // "21:9" covers the usual ultrawide panels (2560x1080, 3440x1440, 3840x1600).
+  for (const Named& n : {Named{4.0 / 3, "4:3"}, Named{5.0 / 4, "5:4"}, Named{16.0 / 10, "16:10"},
+                         Named{16.0 / 9, "16:9"}, Named{2.37, "21:9"}, Named{32.0 / 9, "32:9"}}) {
+    if (std::abs(ratio - n.ratio) < 0.06) return n.name;
+  }
+  char text[16];
+  std::snprintf(text, sizeof(text), "%.2f:1", ratio);
+  return text;
+}
+
+std::u16string Wide(const std::string& ascii) { return std::u16string(ascii.begin(), ascii.end()); }
+
+// Built each time the screen opens, so the resolution list is current.
+std::vector<Setting> BuildSettings() {
+  std::vector<Setting> settings;
+
+  // DISPLAY MODE
+  settings.push_back(
+      {{u"BORDERLESS", u"FULLSCREEN", u"WINDOWED"},
+       u"BORDERLESS fills the display at the desktop resolution. FULLSCREEN\n"
+       u"takes over the display and can change its resolution.",
+       [] {
+         return !GetBool("fullscreen") ? 2 : GetBool("fullscreen_exclusive") ? 1 : 0;
        },
-       0},
-      {{u"16:9", u"MATCH DISPLAY"},
-       u"Shape of the picture during missions. MATCH DISPLAY fills an\n"
-       u"ultrawide screen; 16:9 is the original shape. Menus and videos\n"
-       u"are always 16:9.",
+       [](int v) {
+         SetBool("fullscreen_exclusive", v == 1);
+         SetBool("fullscreen", v != 2);
+         if (g_host.set_fullscreen) g_host.set_fullscreen(v != 2, /*reapply=*/true);
+       },
+       0});
+
+  // RESOLUTION
+  {
+    const auto modes = DisplayResolutions();
+    Setting s;
+    s.options.push_back(u"AUTO");
+    s.automatic = 0;
+    s.automatic_text = [] {
+      // Fullscreen uses the desktop's resolution; a window uses the SDK's
+      // default size.
+      int w = 0, h = 0;
+#ifdef _WIN32
+      if (GetBool("fullscreen")) {
+        w = GetSystemMetrics(SM_CXSCREEN);
+        h = GetSystemMetrics(SM_CYSCREEN);
+      }
+#endif
+      if (w == 0 || h == 0) {
+        uint32_t lw = 0, lh = 0;
+        rex::ui::Window::ResolveConfiguredLogicalSize(lw, lh);
+        w = DpiScale(int(lw), false);
+        h = DpiScale(int(lh), false);
+      }
+      return Wide("AUTO (" + std::to_string(w) + "X" + std::to_string(h) + ")");
+    };
+    for (const auto& [w, h] : modes) {
+      s.options.push_back(Wide(std::to_string(w) + " X " + std::to_string(h)));
+    }
+    s.help = u"Size of the window, and the resolution FULLSCREEN switches the\n"
+             u"display to. BORDERLESS always uses the desktop resolution.";
+    s.get = [modes] {
+      const int w = DpiScale(GetInt("window_width"), false), h = DpiScale(GetInt("window_height"), false);
+      for (size_t i = 0; i < modes.size(); ++i) {
+        // Allow a pixel of rounding from the dpi conversion.
+        if (std::abs(modes[i].first - w) <= 1 && std::abs(modes[i].second - h) <= 1) return int(i) + 1;
+      }
+      return 0;
+    };
+    s.set = [modes](int v) {
+      const int w = v > 0 ? DpiScale(modes[v - 1].first, true) : 0;
+      const int h = v > 0 ? DpiScale(modes[v - 1].second, true) : 0;
+      SetInt("window_width", w);
+      SetInt("window_height", h);
+      if (g_host.set_window_size) g_host.set_window_size(w, h);
+    };
+    s.fallback = 0;
+    settings.push_back(std::move(s));
+  }
+
+  // ASPECT RATIO
+  {
+    Setting s = Setting      {{u"16:9", u"AUTO"},
+       u"Shape of the picture during missions. AUTO matches your display,\n"
+       u"so it fills an ultrawide screen. Menus and videos are always 16:9.",
        [] { return Ac4GameplayWidth() * 9 <= GetInt("video_mode_height") * 16 ? 0 : 1; },
        [](int v) {
          const int height = GetInt("video_mode_height");
          Ac4SetGameplayWidth(v == 0 ? height * 16 / 9 : DisplayShapedWidth());
        },
-       1},
-      {{u"1X", u"2X", u"3X"},
-       u"Renders the game at a multiple of its original 720p resolution.\n"
-       u"Higher is sharper and needs a faster graphics card.\n"
-       u"Takes effect the next time the game is started.",
-       [] { return std::clamp(GetInt("resolution_scale"), 1, 3) - 1; },
+       1};
+    s.automatic = 1;
+    s.automatic_text = [] { return Wide("AUTO (" + DisplayRatioName() + ")"); };
+    settings.push_back(std::move(s));
+  }
+
+  // RENDER SCALE
+  settings.push_back(
+      {{u"1X (720P)", u"2X (1440P)", u"3X (2160P)", u"4X (2880P)"},
+       std::u16string(u"Detail the game is drawn at, as a multiple of its original 720p.\n"
+                      u"Higher is sharper and needs a faster graphics card.") +
+           kNeedsRestart,
+       [] { return std::clamp(GetInt("resolution_scale"), 1, 4) - 1; },
        [](int v) { SetInt("resolution_scale", v + 1); },
-       0},
+       0});
+
+  // ANTI-ALIASING
+  settings.push_back(
       {{u"OFF", u"FXAA", u"FXAA HIGH"},
-       u"Smooths jagged edges in the finished picture.",
+       std::u16string(u"Smooths jagged edges in the finished picture.") + kNeedsRestart,
        [] {
          const std::string value = rex::cvar::GetFlagByName("swap_post_effect");
          return value == "fxaa" ? 1 : value == "fxaa_extreme" ? 2 : 0;
        },
-       [](int v) {
-         Set("swap_post_effect", v == 1 ? "fxaa" : v == 2 ? "fxaa_extreme" : "none");
+       [](int v) { Set("swap_post_effect", v == 1 ? "fxaa" : v == 2 ? "fxaa_extreme" : "none"); },
+       0});
+
+  // TEXTURE FILTERING: anisotropic_override is -1 (the game's own choice),
+  // 0 (off), or 2..5 for 2x..16x.
+  settings.push_back(
+      {{u"GAME DEFAULT", u"OFF", u"2X", u"4X", u"8X", u"16X"},
+       u"Anisotropic filtering: keeps surfaces sharp when seen at a shallow\n"
+       u"angle, such as the ground ahead.",
+       [] {
+         const int value = GetInt("anisotropic_override");
+         return value < 0 ? 0 : value <= 1 ? 1 : std::min(value, 5);
        },
-       0},
+       [](int v) { SetInt("anisotropic_override", v == 0 ? -1 : v == 1 ? 0 : v); },
+       3});
+
+  // VSYNC
+  settings.push_back(
       {{u"ON", u"OFF"},
        u"Waits for the display before showing each frame, which prevents\n"
        u"tearing.",
        [] { return GetBool("vsync") ? 0 : 1; },
        [](int v) { SetBool("vsync", v == 0); },
-       0},
-  }};
+       0});
+
+  // VARIABLE REFRESH
+  settings.push_back(
+      {{u"ON", u"OFF"},
+       u"Lets a G-SYNC or FreeSync display follow the game's frame rate.",
+       [] { return GetBool("d3d12_allow_variable_refresh_rate_and_tearing") ? 0 : 1; },
+       [](int v) { SetBool("d3d12_allow_variable_refresh_rate_and_tearing", v == 0); },
+       0});
+
   return settings;
+}
+
+std::vector<Setting> g_settings;
+
+const std::vector<Setting>& Settings() {
+  if (g_settings.empty()) {
+    g_settings = BuildSettings();
+  }
+  return g_settings;
 }
 
 // The settings this screen owns, as they should appear in the settings file.
 std::vector<std::pair<std::string, std::string>> SettingsFileValues() {
   std::vector<std::pair<std::string, std::string>> values;
-  for (const char* key : {"fullscreen", "vsync", "resolution_scale"}) {
+  for (const char* key : {"fullscreen", "fullscreen_exclusive", "window_width", "window_height",
+                          "resolution_scale", "anisotropic_override", "vsync",
+                          "d3d12_allow_variable_refresh_rate_and_tearing"}) {
     values.emplace_back(key, rex::cvar::GetFlagByName(key));
   }
   // Not the live value: that is 16:9 while a menu is on screen.
@@ -226,7 +391,7 @@ uint32_t g_scratch = 0;
 uint32_t g_scene = 0;
 uint32_t g_dialog = 0;
 bool g_open = false;
-std::array<int, kAc4VideoRowCount> g_at_open{};
+std::vector<int> g_at_open;
 
 // Calls a guest function with up to five arguments and returns r3.
 template <typename Fn>
@@ -261,13 +426,15 @@ void ShowValues(PPCContext& ctx, uint8_t* base) {
   for (int row = 0; row < kAc4VideoRowCount; ++row) {
     const Setting& s = Settings()[row];
     const int value = std::clamp(s.get(), 0, int(s.options.size()) - 1);
-    SetText(ctx, base, g_scratch + kScratchValueNames + uint32_t(row) * 0x20, s.options[value]);
+    const std::u16string text =
+        value == s.automatic && s.automatic_text ? s.automatic_text() : s.options[value];
+    SetText(ctx, base, g_scratch + kScratchValueNames + uint32_t(row) * 0x20, text);
   }
 }
 
 void ShowHelp(PPCContext& ctx, uint8_t* base) {
   const int row = FocusedRow(base);
-  SetText(ctx, base, kCommentName, row >= 0 ? Settings()[row].help : kButtonsHelp);
+  SetText(ctx, base, kCommentName, row >= 0 ? std::u16string_view(Settings()[row].help) : std::u16string_view(kButtonsHelp));
 }
 
 void CloseDialog(PPCContext& ctx, uint8_t* base) {
@@ -304,8 +471,10 @@ bool Ac4VideoMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, 
 
   // The VIDEO OPTIONS button on the System menu: open the screen.
   if (control_id == kAc4VideoOptionsButtonId) {
-    for (int row = 0; row < kAc4VideoRowCount; ++row) {
-      g_at_open[row] = Settings()[row].get();
+    g_settings = BuildSettings();
+    g_at_open.clear();
+    for (const Setting& s : Settings()) {
+      g_at_open.push_back(s.get());
     }
     Call(sub_824A6C08, ctx, base, g_dialog, kAc4VideoRowButtonBase);
     ShowValues(ctx, base);
@@ -405,7 +574,16 @@ REX_HOOK_RAW(sub_82349A58) {
   if (type == kKeyMessage && row >= 0) {
     const bool left = key == kKeyLeft || key == kStickLeft;
     const bool right = key == kKeyRight || key == kStickRight;
-    if (left || right) {
+    // A change can make the game stall for a moment (switching window mode
+    // most of all). The menu system reads a stall as the direction being held
+    // and repeats it, so one press would step the value several times. Ignore
+    // further presses until things have settled: about a quarter of a second
+    // normally, a full second after anything that rebuilds the window.
+    using clock = std::chrono::steady_clock;
+    static clock::time_point ignore_until{};
+    if ((left || right) && clock::now() >= ignore_until) {
+      const bool rebuilds_window = row <= 1;  // DISPLAY MODE and RESOLUTION
+      ignore_until = clock::now() + std::chrono::milliseconds(rebuilds_window ? 1000 : 250);
       const Setting& s = Settings()[row];
       const int count = int(s.options.size());
       s.set(((s.get() + (right ? 1 : -1)) % count + count) % count);

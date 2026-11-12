@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- VIDEO OPTIONS now has eight settings: display mode (borderless, fullscreen,
+  windowed), resolution (listed from the display), aspect ratio, render scale
+  (1X to 4X), anti-aliasing, texture filtering, VSync and variable refresh.
+  Automatic choices show what they resolve to, such as `AUTO (3440X1440)`.
+  Render scale and anti-aliasing are marked as taking effect after a restart,
+  which is what the SDK declares for them.
+- One press of left or right now changes a setting once; presses are ignored
+  briefly after each change, since a stall was being read as a held direction.
+- The 16:9 menu shape is now re-applied continuously, so a resolution change
+  no longer leaves the menus stretched.
+- New developer switch `--ac4_list_settings=true` writes every available
+  setting to `settings_list.txt` in the player data folder.
+
 ## 0.3.0 – 2026-11-11
 
 Settings and quitting from the game's own System menu.

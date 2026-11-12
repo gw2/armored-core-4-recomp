@@ -56,7 +56,7 @@ using Bytes = std::vector<uint8_t>;
 constexpr char kBundleName[] = "systemsetting";
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 4";
+constexpr char kStamp[] = "ac4-system-menu-patch 6";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -814,9 +814,9 @@ bool AddVideoDialog(Layout& layout) {
     o.shape.resize(32);
     Put32(o.shape, 28, layout.AddString(text));
   };
-  auto move_down = [](Object& o, uint16_t by, bool top_only) {
-    Put16(o.shape, 2, uint16_t(Be16(o.shape, 2) + by));
-    if (!top_only) Put16(o.shape, 6, uint16_t(Be16(o.shape, 6) + by));
+  auto move = [](Object& o, int by, bool top_only) {
+    Put16(o.shape, 2, uint16_t(int(Be16(o.shape, 2)) + by));
+    if (!top_only) Put16(o.shape, 6, uint16_t(int(Be16(o.shape, 6)) + by));
   };
 
   // The six objects that make up the selector row, by name.
@@ -830,8 +830,13 @@ bool AddVideoDialog(Layout& layout) {
     return false;
   };
 
-  constexpr uint16_t kRowPitch = 44;
-  const uint16_t extra = uint16_t(kRowPitch * (kAc4VideoRowCount - 1));
+  // The original row is 38 pixels tall with its top at y = 182 and the
+  // description box starts at y = 243. Rows are packed 40 pixels apart from
+  // y = 158, and the description box follows them.
+  constexpr int kRowPitch = 40, kOriginalRowTop = 182, kFirstRowTop = 158, kOriginalBoxTop = 243;
+  // The box's bottom edge moves down too, to just above the OK button.
+  constexpr int kBoxBottomShift = 59;
+  const int box_shift = kFirstRowTop + kRowPitch * kAc4VideoRowCount + 8 - kOriginalBoxTop;
   int found = 0;
   std::vector<Object> objects;
   for (const Object& original : dialog.objects) {
@@ -846,7 +851,8 @@ bool AddVideoDialog(Layout& layout) {
         make_literal(o, u"VIDEO OPTIONS");
         ++found;
       } else if (name == u"object1" || name == u"Comment") {  // description frame and text
-        move_down(o, extra, /*top_only=*/true);
+        move(o, box_shift, /*top_only=*/true);
+        Put16(o.shape, 6, uint16_t(int(Be16(o.shape, 6)) + kBoxBottomShift));
         ++found;
       }
       objects.push_back(std::move(o));
@@ -855,7 +861,7 @@ bool AddVideoDialog(Layout& layout) {
     ++found;
     for (int row = 0; row < kAc4VideoRowCount; ++row) {
       Object o = original;
-      move_down(o, uint16_t(kRowPitch * row), /*top_only=*/false);
+      move(o, kFirstRowTop - kOriginalRowTop + kRowPitch * row, /*top_only=*/false);
       if (name == u"REGULATION") {
         if (o.ctrl.size() < 4 || Be32(o.ctrl, 0) != 0x232D) return false;
         Put32(o.ctrl, 0, kAc4VideoRowButtonBase + uint32_t(row));

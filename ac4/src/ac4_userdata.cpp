@@ -2,6 +2,8 @@
 
 #include "ac4_userdata.h"
 
+#include <rex/cvar.h>
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -17,6 +19,10 @@
 #include <sstream>
 #include <string>
 #include <system_error>
+
+REXCVAR_DEFINE_BOOL(ac4_list_settings, false, "AC4",
+                    "Developer aid: write every available setting to settings_list.txt in the "
+                    "player data folder at start-up");
 
 namespace {
 
