@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.3 – 2026-11-12
+
+System menu animation.
+
+- VIDEO OPTIONS and QUIT TO DESKTOP now fade in with the rest of the System
+  menu instead of appearing at once. The menu's fade-in is a scenario in the
+  layout that lists animated objects by name; the added rows now get a copy of
+  their original row's entries.
+
 ## 0.4.2 – 2026-11-12
 
 Frame rate only in missions.

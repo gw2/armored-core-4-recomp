@@ -56,7 +56,7 @@ using Bytes = std::vector<uint8_t>;
 
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 12";
+constexpr char kStamp[] = "ac4-system-menu-patch 13";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -550,6 +550,57 @@ class Layout {
 
   std::vector<Object>& Dialogs() { return dialogs_; }
 
+  // The layout's animation sections drive how a screen appears (the System
+  // menu fades in, row by row). A scenario (SCDL) lists the objects it
+  // animates by name (SCDO), and each has one key (SCDK, 32 bytes). An object
+  // that is not listed just appears, so a copied object needs a copy of its
+  // original's entry. Adds an entry named `new_name` (a STR offset) to
+  // `scenario`, copied from the one named `source`. Returns false if the
+  // scenario or the source entry is not there, or is not shaped as expected.
+  bool CloneScenarioObject(std::u16string_view scenario, std::u16string_view source, uint32_t new_name) {
+    Section* scdl = Find("SCDL");
+    Section* scdo = Find("SCDO");
+    Section* scdk = Find("SCDK");
+    if (!scdl || !scdo || !scdk || scdl->data.size() < size_t(scdl->count) * 16 ||
+        scdo->data.size() < size_t(scdo->count) * 16 || scdk->data.size() < size_t(scdk->count) * 32) {
+      return false;
+    }
+    for (uint32_t i = 0; i < scdl->count; ++i) {
+      const size_t entry = size_t(i) * 16;
+      if (String(Be32(scdl->data, entry)) != scenario) continue;
+      const uint32_t objects = Be32(scdl->data, entry + 4), first = Be32(scdl->data, entry + 8) / 16;
+      if (uint64_t(first) + objects > scdo->count) return false;
+      for (uint32_t j = first; j < first + objects; ++j) {
+        const size_t at = size_t(j) * 16;
+        if (String(Be32(scdo->data, at)) != source) continue;
+        const uint32_t flag = Be32(scdo->data, at + 4), key = Be32(scdo->data, at + 8);
+        Bytes copy(scdo->data.begin() + at, scdo->data.begin() + at + 16);
+        Put32(copy, 0, new_name);
+        if (flag != 0) {
+          // One 32-byte key, copied to the end of the key table.
+          if (uint64_t(key) + 32 > scdk->data.size()) return false;
+          const uint32_t new_key = uint32_t(scdk->data.size());
+          scdk->data.insert(scdk->data.end(), scdk->data.begin() + key, scdk->data.begin() + key + 32);
+          scdk->count++;
+          Put32(copy, 8, new_key);
+        }
+        // Insert after the scenario's last entry and move the scenarios
+        // that follow.
+        const size_t end = size_t(first + objects) * 16;
+        scdo->data.insert(scdo->data.begin() + end, copy.begin(), copy.end());
+        scdo->count++;
+        Put32(scdl->data, entry + 4, objects + 1);
+        for (uint32_t k = 0; k < scdl->count; ++k) {
+          const size_t other = size_t(k) * 16 + 8;
+          if (Be32(scdl->data, other) >= end) Put32(scdl->data, other, Be32(scdl->data, other) + 16);
+        }
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
+
   Object* Dialog(std::u16string_view name) {
     for (Object& d : dialogs_) {
       if (String(d.name) == name) return &d;
@@ -722,6 +773,12 @@ class SystemMenu {
         MakeLiteral(o, text_offset);
       } else if (copy.source == button) {
         Put32(o.ctrl, 0, new_id);
+      }
+      // Make the copy fade in with the rest of the screen (the button has no
+      // animation of its own).
+      if (copy.source != button) {
+        const std::u16string source_name = layout_.String(dialog_.objects[copy.source].name);
+        if (!layout_.CloneScenarioObject(u"Start_SystemSelect", source_name, o.name)) return false;
       }
       dialog_.objects.insert(dialog_.objects.begin() + copy.source + 1, std::move(o));
     }
