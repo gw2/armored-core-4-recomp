@@ -55,6 +55,11 @@
 #include <windows.h>
 #endif
 
+REXCVAR_DEFINE_INT32(ac4_window_width, 0, "AC4",
+                     "Window width chosen in VIDEO OPTIONS (logical pixels); 0 = automatic");
+REXCVAR_DEFINE_INT32(ac4_window_height, 0, "AC4",
+                     "Window height chosen in VIDEO OPTIONS (logical pixels); 0 = automatic");
+
 REX_EXTERN(sub_821F6198);  // operator new(size, file, line)
 REX_EXTERN(sub_824A6230);  // dialog base constructor(dialog, id)
 REX_EXTERN(sub_82382A48);  // bind dialog to layout(resource, dialog, name, owner)
@@ -253,7 +258,7 @@ std::vector<Setting> BuildSettings() {
     s.help = u"Size of the window, and the resolution FULLSCREEN switches the\n"
              u"display to. BORDERLESS always uses the desktop resolution.";
     s.get = [modes] {
-      const int w = DpiScale(GetInt("window_width"), false), h = DpiScale(GetInt("window_height"), false);
+      const int w = DpiScale(GetInt("ac4_window_width"), false), h = DpiScale(GetInt("ac4_window_height"), false);
       for (size_t i = 0; i < modes.size(); ++i) {
         // Allow a pixel of rounding from the dpi conversion.
         if (std::abs(modes[i].first - w) <= 1 && std::abs(modes[i].second - h) <= 1) return int(i) + 1;
@@ -263,8 +268,13 @@ std::vector<Setting> BuildSettings() {
     s.set = [modes](int v) {
       const int w = v > 0 ? DpiScale(modes[v - 1].first, true) : 0;
       const int h = v > 0 ? DpiScale(modes[v - 1].second, true) : 0;
-      SetInt("window_width", w);
-      SetInt("window_height", h);
+      // Kept out of the SDK's window_width/height: while those are set the
+      // SDK takes the game's picture shape from them, which would override
+      // the 16:9 menus. They stay 0; the window is sized by the host call.
+      SetInt("ac4_window_width", w);
+      SetInt("ac4_window_height", h);
+      SetInt("window_width", 0);
+      SetInt("window_height", 0);
       if (g_host.set_window_size) g_host.set_window_size(w, h);
     };
     s.fallback = 0;
@@ -353,7 +363,8 @@ const std::vector<Setting>& Settings() {
 // The settings this screen owns, as they should appear in the settings file.
 std::vector<std::pair<std::string, std::string>> SettingsFileValues() {
   std::vector<std::pair<std::string, std::string>> values;
-  for (const char* key : {"fullscreen", "fullscreen_exclusive", "window_width", "window_height",
+  for (const char* key : {"fullscreen", "fullscreen_exclusive", "ac4_window_width", "ac4_window_height",
+                          "window_width", "window_height",
                           "resolution_scale", "anisotropic_override", "vsync",
                           "d3d12_allow_variable_refresh_rate_and_tearing"}) {
     values.emplace_back(key, rex::cvar::GetFlagByName(key));
@@ -443,7 +454,15 @@ void CloseDialog(PPCContext& ctx, uint8_t* base) {
 
 }  // namespace
 
-void Ac4VideoMenuSetHost(Ac4VideoHost host) { g_host = std::move(host); }
+void Ac4VideoMenuSetHost(Ac4VideoHost host) {
+  g_host = std::move(host);
+  // Size the window as saved by VIDEO OPTIONS (the SDK's own window_width and
+  // height are kept at 0, see the RESOLUTION setting).
+  const int w = GetInt("ac4_window_width"), h = GetInt("ac4_window_height");
+  if (w > 0 && h > 0 && g_host.set_window_size) {
+    g_host.set_window_size(w, h);
+  }
+}
 void Ac4VideoMenuSetAvailable(bool available) { g_available = available; }
 
 bool Ac4VideoMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, uint32_t code) {

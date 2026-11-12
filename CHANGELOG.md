@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 – 2026-11-12
+
+Fuller VIDEO OPTIONS.
 
 - VIDEO OPTIONS now has eight settings: display mode (borderless, fullscreen,
   windowed), resolution (listed from the display), aspect ratio, render scale
@@ -12,6 +14,7 @@
   briefly after each change, since a stall was being read as a held direction.
 - The 16:9 menu shape is now re-applied continuously, so a resolution change
   no longer leaves the menus stretched.
+- Choosing a resolution equal to the display (such as 3440X1440) no longer stretches the menus. The chosen size is saved as `ac4_window_width` / `ac4_window_height` instead of the SDK's window settings, which override the picture shape.
 - New developer switch `--ac4_list_settings=true` writes every available
   setting to `settings_list.txt` in the player data folder.
 
