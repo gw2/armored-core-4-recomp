@@ -56,7 +56,7 @@ using Bytes = std::vector<uint8_t>;
 
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 13";
+constexpr char kStamp[] = "ac4-system-menu-patch 14";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -997,6 +997,34 @@ bool RemoveStorageRows(Layout& layout) {
   return fixed == 2;
 }
 
+// The SAVE GAME, LOAD GAME and DELETE GAME screens share one dialog,
+// "SaveLoad", whose top right corner shows two key hints: a button icon with
+// CHANGE STORAGE, and one with KEY GUIDE. The storage hint is two text
+// objects (Icon_1 and Text_1) whose message ids are in the layout. They are
+// blanked, not removed, because the layout's animation data names them.
+bool BlankStorageHint(Layout& layout) {
+  Object* dialog = layout.Dialog(u"SaveLoad");
+  if (!dialog) {
+    return false;
+  }
+  const uint32_t empty = layout.AddString(u"");
+  int blanked = 0;
+  for (Object& o : dialog->objects) {
+    const std::u16string name = layout.String(o.name);
+    if (name != u"Icon_1" && name != u"Text_1") continue;
+    // A message-table text has a 36-byte shape with the flag at 0x17 and the
+    // message id in the last word (1450 and 1451 here).
+    if (o.shape.size() != 36 || o.shape[0x17] != 1 || Be32(o.shape, 32) != (name == u"Icon_1" ? 1450u : 1451u)) {
+      return false;
+    }
+    o.shape[0x17] = 0;
+    o.shape.resize(32);
+    Put32(o.shape, 28, empty);
+    ++blanked;
+  }
+  return blanked == 2;
+}
+
 // ---------------------------------------------------------------------------
 // Bundle
 // ---------------------------------------------------------------------------
@@ -1173,5 +1201,8 @@ bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
       game_root, title_cache, "systemsetting", [](Layout& layout) {
         return PatchSystemMenu(layout) && AddVideoDialog(layout) && RemoveStorageRows(layout);
       });
+  // SAVE GAME, LOAD GAME and DELETE GAME lose their CHANGE STORAGE hint. If
+  // this one fails the game simply keeps its own copy.
+  InstallBundle(game_root, title_cache, "menusystem", BlankStorageHint);
   return system_menu;
 }

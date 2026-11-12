@@ -686,6 +686,7 @@ REX_HOOK_RAW(sub_82349DF0) {
 REX_HOOK_RAW(sub_82348940) {
   const uint32_t scene = ctx.r3.u32;
   __imp__sub_82348940(ctx, base);
+  Ac4ResetDialogTracking();
   if (g_dialog && scene == g_scene) {
     const uint64_t result = ctx.r3.u64;
     Call(sub_822F6B50, ctx, base, g_dialog, 1);

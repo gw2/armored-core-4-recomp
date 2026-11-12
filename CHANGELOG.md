@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.7 – 2026-11-12
+
+CHANGE STORAGE removed from SAVE, LOAD and DELETE.
+
+- The CHANGE STORAGE key hint is gone from the top right of the SAVE GAME,
+  LOAD GAME and DELETE GAME screens (the 0.3.2 fix only covered one place the
+  game draws it). The two hint texts are blanked in the shared layout.
+- The X button is hidden from the game while one of those screens is on top,
+  so it no longer sends the storage request. The path to the device selector is
+  untouched; `ac4_block_change_storage = false` turns the mask off.
+- New developer switch `--ac4_log_commands=true` logs the menu commands the game
+  receives. Findings about the storage request are in the roadmap notes.
+
 ## 0.4.6 – 2026-11-12
 
 Warn before abandoning changes.

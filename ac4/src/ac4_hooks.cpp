@@ -31,6 +31,11 @@ REXCVAR_DECLARE(int32_t, video_mode_width);
 REXCVAR_DECLARE(int32_t, video_mode_height);
 REXCVAR_DECLARE(double, video_mode_refresh_rate);
 
+// Developer aid: log the commands the menu system routes (control id and code),
+// to find out what a button press sends. Housekeeping notifications are left out.
+REXCVAR_DEFINE_BOOL(ac4_log_commands, false, "AC4",
+                    "Developer aid: log the menu commands the game receives (id and code)");
+
 namespace {
 
 // --- Picture shape: 16:9 everywhere except gameplay ---
@@ -385,6 +390,10 @@ REX_HOOK_RAW(sub_824DBE60) {
   // only 0x8036, a button being pressed, is the one to act on.
   constexpr uint32_t kButtonPressed = 0x8036, kPromptAnswered = 0x800E, kAnswerYes = 1;
   const uint32_t message = ctx.r5.u32 >> 16, detail = ctx.r5.u32 & 0xFFFF;
+  if (REXCVAR_GET(ac4_log_commands) && message != 0x100 && message != 0x101) {
+    REXLOG_INFO("[ac4] command: id {:08X} code {:08X} (this {:08X}, lr {:08X})", ctx.r4.u32, ctx.r5.u32,
+                ctx.r3.u32, uint32_t(ctx.lr));
+  }
   if (ctx.r4.u32 == kAc4QuitToDesktopButtonId && message == kButtonPressed) {
     REXLOG_INFO("[ac4] menu: QUIT TO DESKTOP selected; asking for confirmation");
     AskQuitToDesktop(ctx, base);
@@ -508,4 +517,91 @@ REX_HOOK_RAW(sub_82369BC8) {
     REXLOG_INFO("[ac4] movie close: caller={:08X} (pillarbox off)", lr);
   }
   SetMovieMode(false);
+}
+
+// --- X on the SAVE, LOAD and DELETE screens ---
+//
+// On the console, X there ("CHANGE STORAGE") lets the player pick another
+// storage device. A PC has one, so the hint is blanked in the layout (see
+// ac4_menu_patch.cpp) and the button is hidden from the game while one of
+// those screens is on top.
+//
+// The request itself cannot just be skipped: pressing X starts a wait in the
+// screen that only the request's completion ends, so skipping it leaves the
+// menu dimmed and frozen (see the notes in ROADMAP.md). The path from X to the
+// device selector is left untouched, so setting ac4_block_change_storage to
+// false brings the button back.
+//
+// "On top" is tracked from the menu system's dialog list: the SAVE, LOAD and
+// DELETE screens are one dialog class (vtable 0x82041F10) opened with
+// sub_823800E0(list, dialog, ...) and closed with sub_82380180(list, ...).
+REXCVAR_DEFINE_BOOL(ac4_block_change_storage, true, "AC4",
+                    "Hide the X button (CHANGE STORAGE) from the game on the SAVE, LOAD and DELETE screens");
+REX_EXTERN(__imp__sub_823800E0);
+REX_EXTERN(__imp__sub_82380180);
+REX_EXTERN(__imp__sub_8258A5F8);
+REX_EXTERN(__imp__sub_8258A620);
+
+namespace {
+constexpr uint32_t kSaveLoadDialogVtable = 0x82041F10;
+std::mutex g_dialog_mutex;
+std::map<uint32_t, std::vector<uint32_t>> g_dialog_stacks;  // list -> open dialogs, top last
+std::atomic<int> g_save_load_open{0};                        // SaveLoad dialogs in those stacks
+
+uint32_t GuestWord(const uint8_t* base, uint32_t addr) {
+  return uint32_t(base[addr] << 24) | uint32_t(base[addr + 1] << 16) | uint32_t(base[addr + 2] << 8) |
+         uint32_t(base[addr + 3]);
+}
+
+bool IsSaveLoadDialog(const uint8_t* base, uint32_t dialog) {
+  return dialog >= 0x1000 && GuestWord(base, dialog) == kSaveLoadDialogVtable;
+}
+}  // namespace
+
+void Ac4ResetDialogTracking() {
+  std::lock_guard<std::mutex> lock(g_dialog_mutex);
+  g_dialog_stacks.clear();
+  g_save_load_open.store(0);
+}
+
+REX_HOOK_RAW(sub_823800E0) {
+  {
+    std::lock_guard<std::mutex> lock(g_dialog_mutex);
+    g_dialog_stacks[ctx.r3.u32].push_back(ctx.r4.u32);
+    if (IsSaveLoadDialog(base, ctx.r4.u32)) g_save_load_open.fetch_add(1);
+  }
+  __imp__sub_823800E0(ctx, base);
+}
+
+REX_HOOK_RAW(sub_82380180) {
+  {
+    std::lock_guard<std::mutex> lock(g_dialog_mutex);
+    auto it = g_dialog_stacks.find(ctx.r3.u32);
+    if (it != g_dialog_stacks.end() && !it->second.empty()) {
+      if (IsSaveLoadDialog(base, it->second.back()) && g_save_load_open.load() > 0) g_save_load_open.fetch_sub(1);
+      it->second.pop_back();
+    }
+  }
+  __imp__sub_82380180(ctx, base);
+}
+
+// sub_8258A5F8(user, state): XamInputGetState. wButtons is a big-endian word
+// at offset 4 of the state; X is 0x4000.
+REX_HOOK_RAW(sub_8258A5F8) {
+  const uint32_t state = ctx.r4.u32;
+  __imp__sub_8258A5F8(ctx, base);
+  if (state && g_save_load_open.load() > 0 && REXCVAR_GET(ac4_block_change_storage)) {
+    base[state + 4] &= uint8_t(~0x40);
+  }
+}
+
+// sub_8258A620(user, flags, keystroke): XamInputGetKeystrokeEx. X is virtual
+// key 0x5802 (a big-endian word at offset 0).
+REX_HOOK_RAW(sub_8258A620) {
+  const uint32_t stroke = ctx.r5.u32;
+  __imp__sub_8258A620(ctx, base);
+  if (stroke && ctx.r3.u32 == 0 && g_save_load_open.load() > 0 && REXCVAR_GET(ac4_block_change_storage) &&
+      base[stroke] == 0x58 && base[stroke + 1] == 0x02) {
+    base[stroke] = base[stroke + 1] = 0;
+  }
 }

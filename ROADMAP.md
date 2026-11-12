@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.4.6** · Last updated: 2026-11-12
+**Current version: 0.4.7** · Last updated: 2026-11-12
 
 ## Version numbers
 
@@ -250,6 +250,49 @@ Useful facts for next time:
   per-model draw culling (`Model/AcModel.cpp`, `HgModel.cpp`, code near
   `0x82454000`). A better trace would record which entities are drawn each
   frame, not just call counts.
+
+## Notes: the storage device request (X on SAVE / LOAD / DELETE)
+
+On the console, X on those screens ("CHANGE STORAGE") picks another storage
+device. As of 0.4.7 the hint is blanked in the layout and the X button is
+hidden from the game while one of those screens is on top. The request path
+itself is untouched; `ac4_block_change_storage = false` (or the command line
+`--ac4_block_change_storage=false`) lets X through again, and the request then
+runs as before: `XamShowDeviceSelectorUI` (an SDK stand-in) completes it at
+once with success and no window.
+
+How the mask works (`ac4_hooks.cpp`):
+
+- The three screens are one dialog class (vtable `0x82041F10`) opened with
+  `sub_823800E0(list, dialog, ...)` and closed with `sub_82380180(list, ...)`.
+  Those two are hooked to keep a stack of open dialogs per list; a count of
+  open SaveLoad dialogs says whether one is on top. The stacks are cleared
+  when the System screen is torn down (`sub_82348940`).
+- While the count is above zero, X is cleared from the pad state the game
+  reads: bit `0x4000` of the big-endian `wButtons` word at offset 4 of the
+  state filled in by `sub_8258A5F8` (XamInputGetState), and keystroke `0x5802`
+  from `sub_8258A620` (XamInputGetKeystrokeEx).
+- Not hidden: the title screen's own LOAD GAME if its dialog is never closed
+  through `sub_82380180`; X is not masked on any other screen.
+
+Tried and rejected: skipping the request. Hooking `sub_821E7C18` (the
+save/load library's synchronous "select device", result stored at this+0xC) to
+return 0 without calling the original left the System menu dimmed and
+unresponsive. The screen starts a wait when X is pressed and ends it from the
+completion events that follow the real request (a system-UI notification and
+menu messages `0x800E` with tag `0x2FAA` and `0x8036` id 2 code `0x2AF8`), so
+the request has to run if X gets through.
+
+The path from X to the selector, for anyone who wants to hook it later:
+
+- `sub_821E7C18` select device (mode 3) -> `sub_821E9570` request issuer ->
+  `sub_821E3230` -> virtual `sub_821E6708` (device checker) ->
+  `sub_8258AC60` -> `XamShowDeviceSelectorUI`.
+- The first request is the game choosing its device after START on the title
+  screen (a different `this`, same call chain). Other request modes from
+  `sub_821E9570`: 1 and 0 are the normal save and load operations.
+- `--ac4_log_commands=true` logs every routed menu command (id, code, caller),
+  which is how the button handling was traced.
 
 ## After 1.0
 
