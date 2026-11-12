@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 – 2026-11-11
+
+Settings and quitting from the game's own System menu.
 
 - New: QUIT TO DESKTOP in the game's own System menu, below QUIT GAME. It is a
   real menu row (the game draws and navigates it); selecting it closes the

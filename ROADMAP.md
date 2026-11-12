@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.2.3** · Last updated: 2026-11-11
+**Current version: 0.3.0** · Last updated: 2026-11-11
 
 ## Version numbers
 
@@ -27,7 +27,7 @@ different order, the next one done simply takes the next MAJOR number.
 |---|---|---|
 | 0.1 | Playable base port | Done |
 | 0.2 | Saves and regulations in the user's Saved Games folder | Done |
-| 0.3 | In-game graphics and video settings (no F-key overlays) | Not started |
+| 0.3 | In-game graphics and video settings (no F-key overlays) | Done, except hiding the overlays (in the minor backlog) |
 | 0.4 | Graphical enhancements | Not started |
 | 0.5 | Multiplayer over IP | Not started |
 | 0.6 | Modding framework | Not started (stretch) |
@@ -65,7 +65,7 @@ Goal: everything the player owns lives under one folder named
 Feasibility: straightforward. The SDK already lets the app choose these paths;
 the regulation redirect needs a small file-path hook.
 
-## 0.3 – In-game graphics and video settings
+## 0.3 – In-game graphics and video settings (done)
 
 Goal: resolution, display mode and graphics options are changed from the
 game's own menus. The F3/F4/F7/backtick overlays are no longer needed by a
@@ -112,7 +112,7 @@ Research findings (2026-11-11):
 - [x] Add a video settings page: display mode, aspect ratio, render scale, anti-aliasing, vsync (`ac4_video_menu.cpp`)
 - [x] Apply and save changes from the menu (display mode and aspect ratio confirmed live; render scale assumed to need a restart, not yet checked)
 - [x] Controller-navigable, in the game's own visual style (it is the game's own dialog system; tested with the keyboard pad emulation, not yet with a real pad)
-- [ ] Hide the developer overlays by default
+- [ ] Hide the developer overlays by default (carried over to the minor backlog)
 
 Feasibility: unknown until researched, and the hardest part of the roadmap
 after multiplayer. It depends on how much of the menu system is data-driven.
@@ -191,6 +191,7 @@ Small items that become 0.x.y releases as they are done.
 - [x] Controller mapping for pads SDL doesn't recognise (mapping list downloaded on first launch)
 - [x] Investigate `MmAllocatePhysicalMemoryEx: bad protection bits` at startup (fixed; needs a mission played to confirm)
 - [x] QUIT TO DESKTOP should ask for confirmation the same way QUIT TO TITLE does
+- [ ] Hide the F-key developer overlays by default (left over from 0.3)
 - [ ] Remove the storage device options (CHANGE STORAGE hints, CHANGE SCHEMATIC / PAINT DATA STORAGE in GAME OPTIONS); there is only ever one device on PC
 - [x] Show menus in 16:9 with bars at the sides, like the movies; only gameplay should fill an ultrawide display (gameplay = the player HUD exists)
 - [ ] Investigate the graphics errors logged each session (`Resolve region is empty`, `PM4_DRAW_INDX_2 ... Failed in backend`); no visible effect seen so far
