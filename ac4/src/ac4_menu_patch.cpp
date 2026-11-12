@@ -29,6 +29,7 @@
 #include "ac4_menu_patch.h"
 
 #include <algorithm>
+#include <functional>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -53,10 +54,9 @@ namespace {
 
 using Bytes = std::vector<uint8_t>;
 
-constexpr char kBundleName[] = "systemsetting";
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 6";
+constexpr char kStamp[] = "ac4-system-menu-patch 7";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -892,6 +892,51 @@ bool AddVideoDialog(Layout& layout) {
 }
 
 // ---------------------------------------------------------------------------
+// Storage device options
+// ---------------------------------------------------------------------------
+
+// The console let a player keep schematic and paint data on a different
+// storage device; on a PC there is only the one. GAME OPTIONS has two buttons
+// for it (CHANGE SCHEMATIC DATA STORAGE, CHANGE PAINT DATA STORAGE) with
+// frames, labels, icons, a separator line and two dimming overlays.
+bool RemoveStorageRows(Layout& layout) {
+  Object* dialog = layout.Dialog(u"SoundOption");
+  if (!dialog) {
+    return false;
+  }
+  static constexpr const char16_t* kParts[] = {
+      u"formspr1", u"formspr6", u"OK1",  u"DEFAULT1",
+      u"obj8",     u"obj9",     u"piece5", u"piece9",
+      u"line",     u"Disable_DESIGN_Strorage", u"Disable_PAINT_Strorage"};
+  auto& objects = dialog->objects;
+  size_t before = objects.size();
+  objects.erase(std::remove_if(objects.begin(), objects.end(),
+                               [&](const Object& o) {
+                                 const std::u16string name = layout.String(o.name);
+                                 for (const char16_t* part : kParts) {
+                                   if (name == part) return true;
+                                 }
+                                 return false;
+                               }),
+                objects.end());
+  if (before - objects.size() != std::size(kParts)) {
+    return false;
+  }
+  // OK and DEFAULT wrap upwards to the last row (word 2 of the button's
+  // parameters). That was the paint storage button (0x2342); it is now the
+  // third sound row (0x233F).
+  int fixed = 0;
+  for (Object& o : objects) {
+    const std::u16string name = layout.String(o.name);
+    if ((name == u"OK" || name == u"DEFAULT") && o.ctrl.size() >= 12 && Be32(o.ctrl, 8) == 0x2342) {
+      Put32(o.ctrl, 8, 0x233F);
+      ++fixed;
+    }
+  }
+  return fixed == 2;
+}
+
+// ---------------------------------------------------------------------------
 // Bundle
 // ---------------------------------------------------------------------------
 
@@ -908,13 +953,17 @@ bool Fail(const char* why) {
 
 }  // namespace
 
-bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
-                               const std::filesystem::path& title_cache) {
+namespace {
+
+// Patches the layout inside one menu bundle (name.000, .001, ...) and writes
+// the result to the cache folder, where the game prefers it to its own copy.
+bool InstallBundle(const std::filesystem::path& game_root, const std::filesystem::path& title_cache,
+                   const std::string& bundle, const std::function<bool(Layout&)>& patch) {
   std::error_code ec;
   const auto source_dir = game_root / kBundleFolder;
   const auto dest_dir = title_cache / kBundleFolder;
-  const auto stamp_file = dest_dir / (std::string(kBundleName) + ".ac4patch");
-  auto part_name = [](int part) { return fmt::format("{}.{:03d}", kBundleName, part); };
+  const auto stamp_file = dest_dir / (bundle + ".ac4patch");
+  auto part_name = [&bundle](int part) { return fmt::format("{}.{:03d}", bundle, part); };
 
   // Already done by an earlier launch? The stamp lists the size of each part
   // written; if a part is missing or has changed (the game rewrites cache
@@ -972,15 +1021,17 @@ bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
     file.part = Be32(index->payload, base + 0x40);
     const uint64_t offset = uint64_t(Be32(index->payload, base + 0x44)) * 16;
     const uint32_t size = Be32(index->payload, base + 0x4C);
-    if (file.part == 0 || file.part > 7) return Fail("unexpected bundle index");
-    if (!parts.count(file.part)) {
+    if (file.part > 7) return Fail("unexpected bundle index");
+    // Part 0 is the index itself; a small bundle keeps its files after the
+    // index in that same part.
+    if (file.part != 0 && !parts.count(file.part)) {
       auto raw = ReadFile(source_dir / part_name(int(file.part)));
       if (!raw) return Fail("a bundle part is missing");
       auto part = ReadBnd3(*raw);
       if (!part) return Fail("a bundle part could not be read");
       parts.emplace(file.part, std::move(*part));
     }
-    const Bytes& payload = parts[file.part].payload;
+    const Bytes& payload = file.part == 0 ? index->payload : parts[file.part].payload;
     if (offset + size > payload.size()) return Fail("unexpected bundle index");
     file.data.assign(payload.begin() + offset, payload.begin() + offset + size);
     files.push_back(std::move(file));
@@ -998,14 +1049,16 @@ bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
     if (!check.Parse(drb->data) || check.Build() != drb->data) return Fail("unexpected layout format");
   }
   Layout layout;
-  if (!layout.Parse(drb->data) || !PatchSystemMenu(layout) || !AddVideoDialog(layout)) {
-    return Fail("the System menu is not laid out as expected");
+  if (!layout.Parse(drb->data) || !patch(layout)) {
+    return Fail("the layout is not as expected");
   }
   drb->data = layout.Build();
 
   // Rebuild the parts that hold files, and the index.
   std::map<uint32_t, Bytes> payloads;
   Bytes new_index(index->payload.begin(), index->payload.begin() + 0x50);
+  // Files kept in part 0 follow the index there.
+  payloads[0].assign(0x50 + size_t(file_count) * 0x50, 0);
   for (const BundleFile& f : files) {
     Bytes& payload = payloads[f.part];
     const uint32_t offset_blocks = uint32_t(payload.size() / 16);
@@ -1022,7 +1075,13 @@ bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
 
   std::filesystem::create_directories(dest_dir, ec);
   if (ec) return Fail("cannot create the cache folder");
-  index->payload = std::move(new_index);
+  if (payloads[0].size() > new_index.size()) {
+    std::copy(new_index.begin(), new_index.end(), payloads[0].begin());
+    index->payload = std::move(payloads[0]);
+  } else {
+    index->payload = std::move(new_index);
+  }
+  payloads.erase(0);
   std::string stamp = kStamp;
   auto write_part = [&](int number, const Bnd3& part) {
     const Bytes file = WriteBnd3(part);
@@ -1039,6 +1098,19 @@ bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
     clean();
     return Fail("cannot write to the cache folder");
   }
-  REXLOG_INFO("[ac4] menu: installed the patched System menu in the cache folder");
+  REXLOG_INFO("[ac4] menu: installed the patched {} menu in the cache folder", bundle);
   return true;
+}
+
+}  // namespace
+
+bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
+                               const std::filesystem::path& title_cache) {
+  // The System menu: extra rows and the VIDEO OPTIONS screen. GAME OPTIONS
+  // loses its storage device buttons.
+  const bool system_menu = InstallBundle(
+      game_root, title_cache, "systemsetting", [](Layout& layout) {
+        return PatchSystemMenu(layout) && AddVideoDialog(layout) && RemoveStorageRows(layout);
+      });
+  return system_menu;
 }

@@ -190,6 +190,39 @@ REX_HOOK_RAW(sub_821FB980) {
               ctx.r3.u32);
 }
 
+// --- Storage device hint ---
+//
+// The save/load screens list a "CHANGE STORAGE" key hint. A PC has one
+// device, so the hint is hidden. Hints are set one slot at a time by
+// sub_8239DC70(guide, slot, icon text, label text), with UTF-16BE strings; an
+// empty string hides the half it is given for. (The storage buttons in GAME
+// OPTIONS are removed from the layout instead, see ac4_menu_patch.cpp.)
+REX_EXTERN(__imp__sub_8239DC70);
+
+REX_HOOK_RAW(sub_8239DC70) {
+  // A guest address that holds a zero halfword (it is in read-only data).
+  constexpr uint32_t kEmptyString = 0x820205F8;
+  static constexpr char16_t kHint[] = u"CHANGE STORAGE";
+  const uint32_t label = ctx.r6.u32;
+  if (label >= 0x10000 && label < 0xC0000000u) {
+    const uint8_t* p = base + label;
+    bool match = true;
+    for (size_t i = 0; i <= 14 && match; ++i) {
+      const char16_t c = char16_t((p[i * 2] << 8) | p[i * 2 + 1]);
+      match = c == kHint[i];
+    }
+    if (match) {
+      static std::atomic<bool> logged{false};
+      if (!logged.exchange(true)) {
+        REXLOG_INFO("[ac4] menu: hiding the CHANGE STORAGE key hint (slot {})", ctx.r4.u32);
+      }
+      ctx.r5.u32 = kEmptyString;
+      ctx.r6.u32 = kEmptyString;
+    }
+  }
+  __imp__sub_8239DC70(ctx, base);
+}
+
 // --- Physical memory: allocations that ask for no access rights ---
 //
 // sub_8258A4D8(size, address, alignment, protect) is the game's wrapper around

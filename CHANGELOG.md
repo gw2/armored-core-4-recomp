@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.2 – 2026-11-12
+
+Storage device options removed.
+
+- GAME OPTIONS no longer has CHANGE SCHEMATIC DATA STORAGE and CHANGE PAINT
+  DATA STORAGE (a PC has one storage device). The buttons, their frames and
+  icons are removed from the layout, and OK / DEFAULT wrap to the last sound
+  row instead.
+- The CHANGE STORAGE key hint on the save and load screens is hidden.
+- The menu patcher now handles any menu bundle, including small ones that keep
+  their files in the index part.
+
 ## 0.3.1 – 2026-11-12
 
 Fuller VIDEO OPTIONS.
