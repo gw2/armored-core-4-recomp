@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.4 – 2026-11-12
+
+VIDEO OPTIONS text fixes.
+
+- The RENDER SCALE and FRAME RATE descriptions are shortened to two lines;
+  their third line ran over the OK and DEFAULT buttons. FRAME RATE no longer
+  says videos may run slower (they have been held to 60 since 0.4.2).
+- Checked by comparing screenshots: ANTI-ALIASING does not take effect until
+  the game is restarted. RENDER SCALE is marked restart-only by the SDK and
+  the warning stays.
+- Test tooling: `tools/drive.ps1 -Full` saves full-size screenshots,
+  `tools/shot_diff.ps1` compares two of them pixel by pixel, and
+  `tools/menu_test.ps1 -GameArgs` passes a game setting at launch.
+
 ## 0.4.3 – 2026-11-12
 
 System menu animation.

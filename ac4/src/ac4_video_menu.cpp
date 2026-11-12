@@ -323,8 +323,7 @@ std::vector<Setting> BuildSettings() {
   // RENDER SCALE
   settings.push_back(
       {{u"1X (720P)", u"2X (1440P)", u"3X (2160P)", u"4X (2880P)"},
-       std::u16string(u"Detail the game is drawn at, as a multiple of its original 720p.\n"
-                      u"Higher is sharper and needs a faster graphics card.") +
+       std::u16string(u"Sharper picture, but needs a faster graphics card.") +
            kNeedsRestart,
        [] { return std::clamp(GetInt("resolution_scale"), 1, 4) - 1; },
        [](int v) { SetInt("resolution_scale", v + 1); },
@@ -388,8 +387,7 @@ std::vector<Setting> BuildSettings() {
     for (int rate : *rates) {
       s.options.push_back(rate == 60 ? u"60 (ORIGINAL)" : Wide(std::to_string(rate)));
     }
-    s.help = std::u16string(u"How many frames per second the game draws. Higher is smoother.\n"
-                            u"Videos may run slower than the rest of the game.") +
+    s.help = std::u16string(u"Frames per second in missions. Higher is smoother.") +
              kNeedsRestart;
     s.get = [rates] {
       const int value = GetInt("video_mode_refresh_rate");

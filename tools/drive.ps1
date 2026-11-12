@@ -8,7 +8,7 @@
 #                      or "wait:<seconds>".
 #   -Shot  <name>      save a screenshot of the game window to work\<name>.png
 #   -Stop              close the game
-param([switch]$Launch, [string]$Keys = '', [string]$Shot = '', [switch]$Stop,
+param([switch]$Launch, [string]$Keys = '', [string]$Shot = '', [switch]$Stop, [switch]$Full,
       [string[]]$GameArgs = @())
 
 $root = Split-Path $PSScriptRoot -Parent
@@ -78,9 +78,14 @@ if ($Shot) {
         $g = [Drawing.Graphics]::FromImage($bmp)
         $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
         # Half size is plenty for reading menus and keeps the files small.
-        $small = New-Object Drawing.Bitmap $bmp, ([int]($w / 2)), ([int]($h / 2))
         $out = "$root\work\$Shot.png"
-        $small.Save($out); $g.Dispose(); $bmp.Dispose(); $small.Dispose()
+        if ($Full) {
+            # Full size, for pixel comparisons.
+            $bmp.Save($out); $g.Dispose(); $bmp.Dispose()
+        } else {
+            $small = New-Object Drawing.Bitmap $bmp, ([int]($w / 2)), ([int]($h / 2))
+            $small.Save($out); $g.Dispose(); $bmp.Dispose(); $small.Dispose()
+        }
         "shot -> $out"
     } else { "game is not running; no screenshot" }
 }

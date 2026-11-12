@@ -7,7 +7,7 @@
 # With -Restore the cache copy is removed afterwards; with -KeepCache the copy
 # already in the cache is left alone (to test the game's own installer).
 param([string]$BundleDir = '', [string]$Tag = 'menu', [string]$Keys = '', [switch]$Restore,
-      [switch]$KeepRunning, [switch]$KeepCache)
+      [switch]$KeepRunning, [switch]$KeepCache, [string[]]$GameArgs = @())
 
 $root = Split-Path $PSScriptRoot -Parent
 $log = "$root\ac4\run.log"
@@ -31,7 +31,7 @@ function PressUntil($key, $pattern, $tries) {
     return (Seen $pattern)
 }
 
-& "$PSScriptRoot\drive.ps1" -Launch | Out-Null
+& "$PSScriptRoot\drive.ps1" -Launch -GameArgs $GameArgs | Out-Null
 Start-Sleep -Seconds 5
 $start = PressUntil 'enter' 'title: skipping the Xbox Live regulation check' 30
 Start-Sleep -Milliseconds 1500
