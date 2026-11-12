@@ -550,6 +550,18 @@ void CloseDialog(PPCContext& ctx, uint8_t* base) {
 
 }  // namespace
 
+void Ac4VideoMenuLeaveConfirmed(PPCContext& ctx, uint8_t* base) {
+  if (!g_open) {
+    return;
+  }
+  for (int row = 0; row < kAc4VideoRowCount; ++row) {
+    if (Settings()[row].get() != g_at_open[row]) Settings()[row].set(g_at_open[row]);
+  }
+  g_open = false;
+  REXLOG_INFO("[ac4] video options: left without keeping changes");
+  CloseDialog(ctx, base);
+}
+
 void Ac4VideoMenuSetHost(Ac4VideoHost host) {
   g_host = std::move(host);
   // Size the window as saved by VIDEO OPTIONS (the SDK's own window_width and
@@ -572,11 +584,18 @@ bool Ac4VideoMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, 
   // back first, then let the game close it.
   constexpr uint32_t kBackCommand = 0x8084;
   if (control_id == kBackCommand && g_open) {
+    // Changes were made: ask before throwing them away. The back command is
+    // answered here (the screen stays open); a yes comes back through
+    // Ac4VideoMenuLeaveConfirmed.
     for (int row = 0; row < kAc4VideoRowCount; ++row) {
-      if (Settings()[row].get() != g_at_open[row]) Settings()[row].set(g_at_open[row]);
+      if (Settings()[row].get() != g_at_open[row]) {
+        REXLOG_INFO("[ac4] video options: back pressed with changes; asking");
+        Ac4AskAbandonChanges(ctx, base);
+        return true;
+      }
     }
     g_open = false;
-    REXLOG_INFO("[ac4] video options: left without keeping changes");
+    REXLOG_INFO("[ac4] video options: left with nothing changed");
     return false;
   }
   if ((code >> 16) != kButtonPressed) {

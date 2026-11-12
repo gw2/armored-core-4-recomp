@@ -48,3 +48,6 @@ void Ac4VideoMenuSetAvailable(bool available);
 // Called from the menu command hook (sub_824DBE60). Returns true if the
 // command was for this screen and has been dealt with.
 bool Ac4VideoMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, uint32_t code);
+
+// The player confirmed leaving VIDEO OPTIONS without keeping their changes.
+void Ac4VideoMenuLeaveConfirmed(PPCContext& ctx, uint8_t* base);

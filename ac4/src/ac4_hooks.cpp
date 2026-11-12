@@ -324,13 +324,16 @@ REX_EXTERN(sub_82384198);  // play a menu sound(id)
 REX_EXTERN(sub_8235E400);  // post a prompt with literal text(text, type, tag)
 
 namespace {
-constexpr uint32_t kQuitToDesktopPromptTag = 0x66, kRestartPromptTag = 0x67;
+constexpr uint32_t kQuitToDesktopPromptTag = 0x66, kRestartPromptTag = 0x67, kAbandonPromptTag = 0x68;
 constexpr char16_t kQuitToDesktopPrompt[] =
     u"Returning to the desktop. Any unsaved game data will be lost.  \nContinue?";
 constexpr char16_t kRestartPrompt[] =
     u"Some of these changes need the game to restart to take effect.  \nAny unsaved game data will be lost.  \nRestart now?";
 uint32_t g_quit_prompt_text = 0;  // the prompts' text, in guest memory
 uint32_t g_restart_prompt_text = 0;
+uint32_t g_abandon_prompt_text = 0;
+constexpr char16_t kAbandonPrompt[] =
+    u"You have changed some settings.  \nLeaving now will abandon those changes.  \nLeave anyway?";
 
 // Posts a yes/no prompt with the given text (copied into guest memory the
 // first time, in `cache`). Returns false if there was no memory for the text.
@@ -368,6 +371,10 @@ void AskQuitToDesktop(PPCContext& ctx, uint8_t* base) {
 }
 }  // namespace
 
+void Ac4AskAbandonChanges(PPCContext& ctx, uint8_t* base) {
+  AskYesNo(ctx, base, g_abandon_prompt_text, kAbandonPrompt, sizeof(kAbandonPrompt), kAbandonPromptTag);
+}
+
 void Ac4AskRestart(PPCContext& ctx, uint8_t* base) {
   AskYesNo(ctx, base, g_restart_prompt_text, kRestartPrompt, sizeof(kRestartPrompt), kRestartPromptTag);
 }
@@ -388,6 +395,13 @@ REX_HOOK_RAW(sub_824DBE60) {
     if (ctx.r4.u32 == kAnswerYes) {
       REXLOG_INFO("[ac4] menu: QUIT TO DESKTOP confirmed");
       if (g_quit_to_desktop) g_quit_to_desktop();
+    }
+    ctx.r3.u64 = 1;
+    return;
+  }
+  if (message == kPromptAnswered && detail == kAbandonPromptTag) {
+    if (ctx.r4.u32 == kAnswerYes) {
+      Ac4VideoMenuLeaveConfirmed(ctx, base);
     }
     ctx.r3.u64 = 1;
     return;

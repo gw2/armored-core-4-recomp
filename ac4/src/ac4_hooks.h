@@ -21,6 +21,9 @@ void Ac4SetRestartHandler(std::function<void()> handler);
 // Raises the game's yes/no prompt asking whether to restart now. Call from a
 // game thread, from a handler running inside the menu system.
 void Ac4AskRestart(PPCContext& ctx, uint8_t* base);
+// Raises the yes/no prompt asking whether to leave VIDEO OPTIONS and abandon
+// the changes made on it. Answering yes calls Ac4VideoMenuLeaveConfirmed.
+void Ac4AskAbandonChanges(PPCContext& ctx, uint8_t* base);
 
 // The picture is shown 16:9 in menus and movies and at the configured width
 // in gameplay (see ac4_hooks.cpp). video_mode_width therefore changes while

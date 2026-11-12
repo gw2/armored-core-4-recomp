@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.6 – 2026-11-12
+
+Warn before abandoning changes.
+
+- Pressing B on VIDEO OPTIONS after changing a setting now asks "You have
+  changed some settings. Leaving now will abandon those changes. Leave
+  anyway?" in the game's own prompt style. OK puts every setting back and
+  leaves; CANCEL stays on the screen with the changes in place. With nothing
+  changed (or changes put back), B leaves at once.
+
 ## 0.4.5 – 2026-11-12
 
 Restart prompt.
