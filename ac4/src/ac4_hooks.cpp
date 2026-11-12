@@ -175,8 +175,8 @@ REX_HOOK_RAW(sub_8258A4D8) {
 // tools/drb_patch.py), with a control id no screen in the game uses. Menu
 // screens route button presses through sub_824DBE60(this, control id, code,
 // ...), an MFC-style OnCmdMsg that looks the id up in the screen's message
-// map and calls the handler. The game has no entry for our id, so answer it
-// here: ask the host to close, and report the command as handled.
+// map and calls the handler. The game has no entries for our ids, so they
+// are answered here and reported as handled.
 REX_EXTERN(__imp__sub_824DBE60);
 
 namespace {
@@ -187,15 +187,66 @@ void Ac4SetQuitToDesktopHandler(std::function<void()> handler) {
   g_quit_to_desktop = std::move(handler);
 }
 
+// QUIT TO DESKTOP asks first, the way QUIT TO TITLE does. The game raises
+// its own prompt with sub_8235E588(message id, 0x101, tag): a sound, then
+// sub_8235E460 posts a yes/no prompt whose text comes from the message table.
+// sub_8235E400(text, type, tag) is the same thing with the text given
+// directly, which is what we need for wording the game does not have. The
+// answer comes back through sub_824DBE60 as message 0x800E with the tag in the
+// low half of the code and the result as the id (1 = yes; "no" is simply not
+// routed anywhere). The game's own tags on this screen are 1-8 and 0x64.
+REX_EXTERN(sub_821F6198);  // operator new(size, file, line)
+REX_EXTERN(sub_82384198);  // play a menu sound(id)
+REX_EXTERN(sub_8235E400);  // post a prompt with literal text(text, type, tag)
+
+namespace {
+constexpr uint32_t kQuitToDesktopPromptTag = 0x66;
+constexpr char16_t kQuitToDesktopPrompt[] =
+    u"Returning to the desktop. Any unsaved game data will be lost.  \nContinue?";
+uint32_t g_quit_prompt_text = 0;  // the prompt's text, in guest memory
+
+void AskQuitToDesktop(PPCContext& ctx, uint8_t* base) {
+  if (!g_quit_prompt_text) {
+    ctx.r3.u64 = sizeof(kQuitToDesktopPrompt);
+    ctx.r4.u64 = 0x82030BF0;  // "...\\SystemSettingScene.cpp", for the allocator's records
+    ctx.r5.u64 = 1;
+    sub_821F6198(ctx, base);
+    g_quit_prompt_text = ctx.r3.u32;
+    if (!g_quit_prompt_text) {
+      if (g_quit_to_desktop) g_quit_to_desktop();  // no memory for a prompt: just quit
+      return;
+    }
+    uint8_t* p = base + g_quit_prompt_text;
+    for (char16_t c : kQuitToDesktopPrompt) {  // includes the terminator; big-endian
+      *p++ = uint8_t(c >> 8);
+      *p++ = uint8_t(c);
+    }
+  }
+  ctx.r3.u64 = 0x27;  // the sound QUIT TO TITLE's prompt opens with
+  sub_82384198(ctx, base);
+  ctx.r3.u64 = g_quit_prompt_text;
+  ctx.r4.u64 = 0x101;  // yes / no
+  ctx.r5.u64 = kQuitToDesktopPromptTag;
+  sub_8235E400(ctx, base);
+}
+}  // namespace
+
 REX_HOOK_RAW(sub_824DBE60) {
   // The code's high half is the message. The menu system also sends each
   // control housekeeping notifications (0x100, 0x101) when a screen opens;
   // only 0x8036, a button being pressed, is the one to act on.
-  constexpr uint32_t kButtonPressed = 0x8036;
-  if (ctx.r4.u32 == kAc4QuitToDesktopButtonId && (ctx.r5.u32 >> 16) == kButtonPressed) {
-    REXLOG_INFO("[ac4] menu: QUIT TO DESKTOP selected (code {:08X})", ctx.r5.u32);
-    if (g_quit_to_desktop) {
-      g_quit_to_desktop();
+  constexpr uint32_t kButtonPressed = 0x8036, kPromptAnswered = 0x800E, kAnswerYes = 1;
+  const uint32_t message = ctx.r5.u32 >> 16, detail = ctx.r5.u32 & 0xFFFF;
+  if (ctx.r4.u32 == kAc4QuitToDesktopButtonId && message == kButtonPressed) {
+    REXLOG_INFO("[ac4] menu: QUIT TO DESKTOP selected; asking for confirmation");
+    AskQuitToDesktop(ctx, base);
+    ctx.r3.u64 = 1;
+    return;
+  }
+  if (message == kPromptAnswered && detail == kQuitToDesktopPromptTag) {
+    if (ctx.r4.u32 == kAnswerYes) {
+      REXLOG_INFO("[ac4] menu: QUIT TO DESKTOP confirmed");
+      if (g_quit_to_desktop) g_quit_to_desktop();
     }
     ctx.r3.u64 = 1;
     return;

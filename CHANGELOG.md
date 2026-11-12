@@ -7,6 +7,8 @@
   game the same way F10 does. The row is added by patching the System menu
   layout into the cache folder at launch; the game folder is not touched.
 - QUIT GAME in the System menu is now labelled QUIT TO TITLE.
+- QUIT TO DESKTOP asks for confirmation first, with the game's own yes/no
+  prompt, like QUIT TO TITLE. F10 still quits immediately.
 - New: VIDEO OPTIONS in the System menu, under GAME OPTIONS. It opens a native
   screen (built from the game's Regulations dialog) with five settings:
   display mode, aspect ratio, render scale, anti-aliasing and vsync. Left and
