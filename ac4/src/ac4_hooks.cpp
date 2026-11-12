@@ -6,6 +6,7 @@
 // host presenter that the display is 16:9, so it pillarboxes the (stretched)
 // frame back to its real proportions, then restore the configured mode.
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -26,8 +27,19 @@ REXCVAR_DECLARE(int32_t, video_mode_height);
 
 namespace {
 
+// --- Picture shape: 16:9 everywhere except gameplay ---
+//
+// The game draws everything into a 1280x720 picture; the host decides how
+// wide to show it from video_mode_width, which it reads every frame. Menus
+// and movies were made for 16:9, so they are shown that way with bars at the
+// sides, and only gameplay uses the wider shape chosen in VIDEO OPTIONS.
+//
+// "Gameplay" means the player's HUD exists: PlayerFrontend is set up by
+// sub_823C7508 when a mission, arena match or versus round starts and
+// released by sub_823C6850 when it ends (pausing keeps it).
 std::atomic<bool> g_movie_active{false};
-std::atomic<int32_t> g_native_width{0};
+std::atomic<bool> g_in_gameplay{false};
+std::atomic<int32_t> g_gameplay_width{0};  // the configured width; 0 = not read yet
 
 // Reads a short printable guest string for logging; empty if it isn't one.
 std::string GuestString(uint8_t* base, uint32_t addr) {
@@ -45,21 +57,30 @@ std::string GuestString(uint8_t* base, uint32_t addr) {
   return out.size() >= 3 ? out : std::string{};
 }
 
+int32_t SixteenByNine() { return REXCVAR_GET(video_mode_height) * 16 / 9; }
+
+void ApplyPictureShape() {
+  if (g_gameplay_width.load() == 0) {
+    g_gameplay_width.store(REXCVAR_GET(video_mode_width));
+  }
+  const int32_t wide = g_gameplay_width.load();
+  const int32_t narrow = std::min(wide, SixteenByNine());
+  const int32_t target = g_in_gameplay.load() && !g_movie_active.load() ? wide : narrow;
+  if (REXCVAR_GET(video_mode_width) != target) {
+    REXCVAR_SET(video_mode_width, target);
+  }
+}
+
 void SetMovieMode(bool active) {
-  if (g_movie_active.exchange(active) == active) {
-    return;
+  g_movie_active.store(active);
+  ApplyPictureShape();
+}
+
+void SetGameplay(bool active, const char* why) {
+  if (g_in_gameplay.exchange(active) != active) {
+    REXLOG_INFO("[ac4] picture: {} ({})", active ? "gameplay, full width" : "menus, 16:9", why);
   }
-  if (active) {
-    int32_t width = REXCVAR_GET(video_mode_width);
-    int32_t height = REXCVAR_GET(video_mode_height);
-    g_native_width.store(width);
-    // Only narrow the display if it is wider than 16:9.
-    if (width * 9 > height * 16) {
-      REXCVAR_SET(video_mode_width, height * 16 / 9);
-    }
-  } else if (int32_t width = g_native_width.exchange(0)) {
-    REXCVAR_SET(video_mode_width, width);
-  }
+  ApplyPictureShape();
 }
 
 }  // namespace
@@ -257,6 +278,31 @@ REX_HOOK_RAW(sub_824DBE60) {
     return;
   }
   __imp__sub_824DBE60(ctx, base);
+}
+
+int Ac4GameplayWidth() {
+  ApplyPictureShape();  // makes sure the configured width has been read
+  return g_gameplay_width.load();
+}
+
+void Ac4SetGameplayWidth(int width) {
+  g_gameplay_width.store(width);
+  ApplyPictureShape();
+}
+
+void Ac4ApplyPictureShape() { ApplyPictureShape(); }
+
+REX_EXTERN(__imp__sub_823C7508);  // PlayerFrontend set-up
+REX_EXTERN(__imp__sub_823C6850);  // PlayerFrontend release (also the first thing set-up does)
+
+REX_HOOK_RAW(sub_823C7508) {
+  __imp__sub_823C7508(ctx, base);
+  SetGameplay(true, "HUD set up");
+}
+
+REX_HOOK_RAW(sub_823C6850) {
+  __imp__sub_823C6850(ctx, base);
+  SetGameplay(false, "HUD released");
 }
 
 REX_EXTERN(__imp__sub_82369E18);

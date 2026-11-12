@@ -6,6 +6,9 @@
   real menu row (the game draws and navigates it); selecting it closes the
   game the same way F10 does. The row is added by patching the System menu
   layout into the cache folder at launch; the game folder is not touched.
+- Menus are shown in 16:9 with bars at the sides, like the videos. Only
+  gameplay uses the wider picture, and ASPECT RATIO in VIDEO OPTIONS now sets
+  the shape for missions only.
 - QUIT GAME in the System menu is now labelled QUIT TO TITLE.
 - QUIT TO DESKTOP asks for confirmation first, with the game's own yes/no
   prompt, like QUIT TO TITLE. F10 still quits immediately.

@@ -13,3 +13,11 @@ inline constexpr uint32_t kAc4VideoOptionsButtonId = 0x2401;
 
 // What selecting QUIT TO DESKTOP does. Called on a game thread.
 void Ac4SetQuitToDesktopHandler(std::function<void()> handler);
+
+// The picture is shown 16:9 in menus and movies and at the configured width
+// in gameplay (see ac4_hooks.cpp). video_mode_width therefore changes while
+// the game runs; these give the configured gameplay width instead.
+int Ac4GameplayWidth();
+void Ac4SetGameplayWidth(int width);
+// Puts the right shape in place for the current state. Call once at start-up.
+void Ac4ApplyPictureShape();

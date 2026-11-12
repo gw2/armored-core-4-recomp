@@ -151,12 +151,13 @@ const std::array<Setting, kAc4VideoRowCount>& Settings() {
        },
        0},
       {{u"16:9", u"MATCH DISPLAY"},
-       u"Shape of the picture. MATCH DISPLAY fills an ultrawide screen;\n"
-       u"16:9 is the original shape, with bars at the sides.",
-       [] { return GetInt("video_mode_width") * 9 <= GetInt("video_mode_height") * 16 ? 0 : 1; },
+       u"Shape of the picture during missions. MATCH DISPLAY fills an\n"
+       u"ultrawide screen; 16:9 is the original shape. Menus and videos\n"
+       u"are always 16:9.",
+       [] { return Ac4GameplayWidth() * 9 <= GetInt("video_mode_height") * 16 ? 0 : 1; },
        [](int v) {
          const int height = GetInt("video_mode_height");
-         SetInt("video_mode_width", v == 0 ? height * 16 / 9 : DisplayShapedWidth());
+         Ac4SetGameplayWidth(v == 0 ? height * 16 / 9 : DisplayShapedWidth());
        },
        1},
       {{u"1X", u"2X", u"3X"},
@@ -189,9 +190,11 @@ const std::array<Setting, kAc4VideoRowCount>& Settings() {
 // The settings this screen owns, as they should appear in the settings file.
 std::vector<std::pair<std::string, std::string>> SettingsFileValues() {
   std::vector<std::pair<std::string, std::string>> values;
-  for (const char* key : {"fullscreen", "vsync", "video_mode_width", "resolution_scale"}) {
+  for (const char* key : {"fullscreen", "vsync", "resolution_scale"}) {
     values.emplace_back(key, rex::cvar::GetFlagByName(key));
   }
+  // Not the live value: that is 16:9 while a menu is on screen.
+  values.emplace_back("video_mode_width", std::to_string(Ac4GameplayWidth()));
   values.emplace_back("swap_post_effect", "\"" + rex::cvar::GetFlagByName("swap_post_effect") + "\"");
   return values;
 }

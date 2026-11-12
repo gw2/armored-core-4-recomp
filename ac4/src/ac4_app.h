@@ -302,6 +302,8 @@ class Ac4App : public rex::ReXApp {
     });
     // The VIDEO OPTIONS screen changes settings on a game thread; window
     // changes and the settings file are handled on the UI thread.
+    // The game starts in its menus: show them 16:9 from the first frame.
+    Ac4ApplyPictureShape();
     Ac4VideoMenuSetHost({
         [this](bool fullscreen) {
           app_context().CallInUIThread([this, fullscreen] {
