@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.1 – 2026-11-12
+
+Frame rate.
+
+- New FRAME RATE row in VIDEO OPTIONS: 60 (the original rate) up to the
+  fastest refresh rate the display supports (90, 100, 120, 144, 165, 180, 200,
+  240). It sets the SDK's `video_mode_refresh_rate`, which applies at start-up.
+  Checked at 120: the game keeps its normal speed, so a higher rate is just
+  smoother. Videos play more slowly than the rest of the game at high rates
+  (about 45 frames a second at 120).
+- VIDEO OPTIONS now has eleven rows; OK and DEFAULT moved down to make room.
+
 ## 0.4.0 – 2026-11-12
 
 Graphical enhancements begin: field of view.

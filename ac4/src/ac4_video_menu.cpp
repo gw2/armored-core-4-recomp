@@ -37,6 +37,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -362,6 +363,47 @@ std::vector<Setting> BuildSettings() {
        [](int v) { SetBool("vsync", v == 0); },
        0});
 
+  // FRAME RATE: how often the game believes the display refreshes. The game
+  // keeps its speed at any rate (checked at 120), so higher is just smoother.
+  // Offered up to the fastest rate the display supports.
+  {
+    int fastest = 60;
+#ifdef _WIN32
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    for (DWORD i = 0; EnumDisplaySettingsW(nullptr, i, &mode); ++i) {
+      fastest = std::max(fastest, int(mode.dmDisplayFrequency));
+    }
+#endif
+    auto rates = std::make_shared<std::vector<int>>(std::vector<int>{60});
+    for (int rate : {90, 100, 120, 144, 165, 180, 200, 240}) {
+      if (rate <= fastest) rates->push_back(rate);
+    }
+    const int current = GetInt("video_mode_refresh_rate");
+    if (std::find(rates->begin(), rates->end(), current) == rates->end() && current >= 24 && current <= 240) {
+      rates->push_back(current);
+      std::sort(rates->begin(), rates->end());
+    }
+    Setting s;
+    for (int rate : *rates) {
+      s.options.push_back(rate == 60 ? u"60 (ORIGINAL)" : Wide(std::to_string(rate)));
+    }
+    s.help = std::u16string(u"How many frames per second the game draws. Higher is smoother.\n"
+                            u"Videos may run slower than the rest of the game.") +
+             kNeedsRestart;
+    s.get = [rates] {
+      const int value = GetInt("video_mode_refresh_rate");
+      int best = 0;
+      for (int i = 1; i < int(rates->size()); ++i) {
+        if (std::abs((*rates)[i] - value) < std::abs((*rates)[best] - value)) best = i;
+      }
+      return best;
+    };
+    s.set = [rates](int v) { SetInt("video_mode_refresh_rate", (*rates)[std::clamp(v, 0, int(rates->size()) - 1)]); };
+    s.fallback = 0;
+    settings.push_back(std::move(s));
+  }
+
   // VARIABLE REFRESH
   settings.push_back(
       {{u"ON", u"OFF"},
@@ -405,7 +447,7 @@ std::vector<std::pair<std::string, std::string>> SettingsFileValues() {
   std::vector<std::pair<std::string, std::string>> values;
   for (const char* key : {"fullscreen", "fullscreen_exclusive", "ac4_window_width", "ac4_window_height",
                           "window_width", "window_height",
-                          "resolution_scale", "anisotropic_override", "vsync", "ac4_perf_overlay", "ac4_fov_percent",
+                          "resolution_scale", "anisotropic_override", "vsync", "video_mode_refresh_rate", "ac4_perf_overlay", "ac4_fov_percent",
                           "d3d12_allow_variable_refresh_rate_and_tearing"}) {
     values.emplace_back(key, rex::cvar::GetFlagByName(key));
   }

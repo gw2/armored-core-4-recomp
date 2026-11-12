@@ -56,7 +56,7 @@ using Bytes = std::vector<uint8_t>;
 
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 11";
+constexpr char kStamp[] = "ac4-system-menu-patch 12";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -835,7 +835,7 @@ bool AddVideoDialog(Layout& layout) {
   // y = 158, and the description box follows them.
   constexpr int kRowPitch = 38, kOriginalRowTop = 182, kFirstRowTop = 158, kOriginalBoxTop = 243;
   // The box's bottom edge moves down too, to just above the OK button.
-  constexpr int kButtonShift = 34;  // OK / DEFAULT and their frames move down too
+  constexpr int kButtonShift = 34 + 38 * (kAc4VideoRowCount - 10);  // OK / DEFAULT and their frames move down too
   constexpr int kBoxBottomShift = 59 + kButtonShift;
   const int box_shift = kFirstRowTop + kRowPitch * kAc4VideoRowCount + 8 - kOriginalBoxTop;
   int found = 0;
