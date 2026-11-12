@@ -132,7 +132,7 @@ exposed as settings.
   - ~~Ultrawide HUD and menu placement~~ (checked: fine; menus stay 16:9)
   - ~~Field-of-view control~~ (done in 0.4.0)
   - ~~Frame rate: unlocking or stabilising it~~ (done in 0.4.1: FRAME RATE row; 0.4.2: menus and videos held to 60, high rate only in missions)
-  - Better upscaling of the 720p movies
+  - ~~Better upscaling of the 720p movies~~ (dropped: small gain, and the scaler is inside the prebuilt SDK)
 - [ ] Fix or explain the "Resolve region is empty" draw errors
 - [ ] Each chosen enhancement gets a setting and a default
 
