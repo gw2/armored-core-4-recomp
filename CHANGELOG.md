@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.8 – 2026-11-12
+
+Controller kept when the window loses focus.
+
+- The SDK stops reading the controller whenever the game window is not the
+  active window. It now keeps reading it (`ac4_background_input`, on by
+  default), so the pad still works after you click another window.
+- This only works with the XInput backend, for Xbox-style pads: set
+  `input_backend = "xinput"` in `ac4.toml`. The default SDL backend also
+  clears its pads in its own focus handler, which cannot be reached from the
+  game's code, so pads on it still stop when the window loses focus. Tested
+  with an Xbox pad. The default backend is unchanged because XInput does not
+  see other kinds of pad.
+
 ## 0.4.7 – 2026-11-12
 
 CHANGE STORAGE removed from SAVE, LOAD and DELETE.

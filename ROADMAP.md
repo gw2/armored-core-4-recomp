@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.4.7** · Last updated: 2026-11-12
+**Current version: 0.4.8** · Last updated: 2026-11-12
 
 ## Version numbers
 
@@ -193,6 +193,7 @@ Small items that become 0.x.y releases as they are done.
 - [x] QUIT TO DESKTOP should ask for confirmation the same way QUIT TO TITLE does
 - [x] Fuller VIDEO OPTIONS: resolution (listed from the system), display mode, texture filtering, variable refresh. No rendering engine choice: the SDK only has Direct3D 12. Monitor selection left out for now
 - [x] Performance overlay (frame rate, detailed, SDK debug panel) selectable in VIDEO OPTIONS
+- [ ] Controller kept in the background for non-Xbox pads (needs a custom input driver; the SDL driver clears its pads when the window loses focus)
 - [ ] Hide the F-key developer overlays by default (left over from 0.3)
 - [x] Remove the storage device options (CHANGE STORAGE hints, CHANGE SCHEMATIC / PAINT DATA STORAGE in GAME OPTIONS); there is only ever one device on PC
 - [x] Show menus in 16:9 with bars at the sides, like the movies; only gameplay should fill an ultrawide display (gameplay = the player HUD exists)

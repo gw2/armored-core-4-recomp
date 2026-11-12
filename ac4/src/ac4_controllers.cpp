@@ -30,6 +30,11 @@
 
 REXCVAR_DECLARE(int32_t, ac4_regulations_timeout);
 
+REXCVAR_DEFINE_BOOL(ac4_background_input, true, "AC4",
+                    "Keep reading the controller when the game window is not the active window. "
+                    "Needs input_backend = xinput (Xbox-style pads): the SDL driver clears its pad "
+                    "when the window loses focus no matter what");
+
 REXCVAR_DEFINE_BOOL(ac4_auto_controller_db, true, "AC4",
                     "Download the community controller mapping list (gamecontrollerdb.txt) at "
                     "startup when it is missing");

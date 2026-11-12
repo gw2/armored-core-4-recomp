@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -19,7 +20,9 @@
 #include <rex/filesystem/vfs.h>
 #include <rex/logging.h>
 #include <rex/rex_app.h>
+#include <rex/input/input_system.h>
 #include <rex/ui/keybinds.h>
+#include <rex/system.h>
 
 #include <rex/input/flags.h>
 
@@ -36,6 +39,7 @@
 REXCVAR_DECLARE(std::string, user_data_root);
 REXCVAR_DECLARE(std::string, cache_root);
 REXCVAR_DECLARE(bool, ac4_list_settings);
+REXCVAR_DECLARE(bool, ac4_background_input);
 
 class Ac4App : public rex::ReXApp {
  public:
@@ -51,6 +55,31 @@ class Ac4App : public rex::ReXApp {
   // probes it before every disc read. The SDK leaves it unmounted, which works
   // (the game falls back to game:\) but logs three lines per probe. Back it
   // with a real, writable host folder so the probes get a clean answer.
+  // The SDK tells the input system to ignore the controller whenever the
+  // window has lost focus. Replace that test with one that does not look at
+  // focus, so the game keeps its controller when another window is clicked.
+  // This only helps the XInput driver (input_backend = xinput): the SDL
+  // driver also clears its pads in its own focus handler, which cannot be
+  // reached from here. (The keyboard emulation tracks focus itself, so typing
+  // elsewhere never reaches the game.) The mouse-over-overlay part of the
+  // SDK's test stays.
+  void OnPostSetup() override {
+    if (!REXCVAR_GET(ac4_background_input) || !runtime()) {
+      return;
+    }
+    if (auto* input = static_cast<rex::input::InputSystem*>(runtime()->input_system())) {
+      input->SetActiveCallback([this]() {
+        if (window() && !window()->HasFocus()) {
+          static std::atomic<bool> logged{false};
+          if (!logged.exchange(true)) {
+            REXLOG_INFO("[ac4] input: the window lost focus; the controller stays active");
+          }
+        }
+        return !imgui_drawer() || !imgui_drawer()->GetIO().WantCaptureMouse;
+      });
+    }
+  }
+
   void OnPostLoadXexImage() override {
     auto* fs = runtime()->file_system();
     std::error_code ec;
