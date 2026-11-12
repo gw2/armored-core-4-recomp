@@ -140,6 +140,7 @@ struct Setting {
 };
 
 Ac4VideoHost g_host;
+bool g_debug_overlay_on = false;
 
 constexpr char16_t kNeedsRestart[] = u"\nTakes effect the next time the game is started.";
 
@@ -348,6 +349,24 @@ std::vector<Setting> BuildSettings() {
        [](int v) { SetBool("d3d12_allow_variable_refresh_rate_and_tearing", v == 0); },
        0});
 
+  // PERFORMANCE OVERLAY: our frame-rate panel, or the SDK's F3 debug panel
+  // (DEBUG). Only one at a time, since both sit in the top-left corner. DEBUG
+  // starts off each launch; the screen remembers whether it has shown it, so
+  // pressing F3 yourself can put the two out of step.
+  settings.push_back(
+      {{u"OFF", u"FPS", u"DETAILED", u"DEBUG"},
+       u"Shows the frame rate in the top-left corner. DETAILED adds the\n"
+       u"display's frame rate and frame time. DEBUG shows the F3 panel.",
+       [] { return g_debug_overlay_on ? 3 : std::clamp(GetInt("ac4_perf_overlay"), 0, 2); },
+       [](int v) {
+         SetInt("ac4_perf_overlay", v == 3 ? 0 : v);
+         if ((v == 3) != g_debug_overlay_on) {
+           g_debug_overlay_on = v == 3;
+           if (g_host.toggle_debug_overlay) g_host.toggle_debug_overlay();
+         }
+       },
+       0});
+
   return settings;
 }
 
@@ -365,7 +384,7 @@ std::vector<std::pair<std::string, std::string>> SettingsFileValues() {
   std::vector<std::pair<std::string, std::string>> values;
   for (const char* key : {"fullscreen", "fullscreen_exclusive", "ac4_window_width", "ac4_window_height",
                           "window_width", "window_height",
-                          "resolution_scale", "anisotropic_override", "vsync",
+                          "resolution_scale", "anisotropic_override", "vsync", "ac4_perf_overlay",
                           "d3d12_allow_variable_refresh_rate_and_tearing"}) {
     values.emplace_back(key, rex::cvar::GetFlagByName(key));
   }

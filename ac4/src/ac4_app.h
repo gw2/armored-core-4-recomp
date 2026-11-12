@@ -29,6 +29,7 @@
 #include "ac4_regulations.h"
 #include "ac4_toast.h"
 #include "ac4_userdata.h"
+#include "ac4_perf_overlay.h"
 #include "ac4_video_menu.h"
 
 REXCVAR_DECLARE(std::string, user_data_root);
@@ -296,7 +297,7 @@ class Ac4App : public rex::ReXApp {
   // needed one), so give the host window a quit key and a fullscreen toggle.
   // Both are rebindable from the F4 settings overlay.
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
-    (void)drawer;
+    Ac4CreatePerfOverlay(drawer);
     rex::ui::RegisterBind("bind_quit", "F10", "Quit the game", [this] {
       if (window()) {
         window()->RequestClose();
@@ -346,6 +347,17 @@ class Ac4App : public rex::ReXApp {
             if (fullscreen) window()->SetFullscreen(false);
             window()->SetDesiredLogicalSize(w, h);
             if (fullscreen) window()->SetFullscreen(true);
+          });
+        },
+        [this] {
+          // Press the F3 key as far as the SDK's key binds can tell.
+          app_context().CallInUIThread([this] {
+            if (!window()) return;
+            const rex::ui::VirtualKey key =
+                rex::ui::ParseVirtualKey(rex::cvar::GetFlagByName("bind_debug_overlay"));
+            if (key == rex::ui::VirtualKey::kNone) return;
+            rex::ui::KeyEvent event(window(), key, 1, false, false, false, false, false);
+            rex::ui::ProcessKeyEvent(event);
           });
         },
         [this](std::vector<std::pair<std::string, std::string>> values) {

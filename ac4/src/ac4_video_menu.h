@@ -16,12 +16,13 @@
 inline constexpr char kAc4VideoDialogName[] = "VideoOption";  // dialog name in the layout
 inline constexpr uint32_t kAc4VideoDialogId = 0x389;          // the game's own end at 0x388
 inline constexpr uint32_t kAc4VideoRowButtonBase = 0x2410;    // row i's button id is base + i
-inline constexpr int kAc4VideoRowCount = 8;
+inline constexpr int kAc4VideoRowCount = 9;
 
 // Row labels, in order. The layout patch writes them into the dialog.
 inline constexpr const char16_t* kAc4VideoRowLabels[kAc4VideoRowCount] = {
     u"DISPLAY MODE",  u"RESOLUTION",        u"ASPECT RATIO", u"RENDER SCALE",
     u"ANTI-ALIASING", u"TEXTURE FILTERING", u"VSYNC",        u"VARIABLE REFRESH",
+    u"PERFORMANCE OVERLAY",
 };
 
 // What the screen needs from the host application.
@@ -32,6 +33,8 @@ struct Ac4VideoHost {
   std::function<void(bool fullscreen, bool reapply)> set_fullscreen;
   // Window size in logical pixels; 0, 0 = the default size.
   std::function<void(int width, int height)> set_window_size;
+  // Shows or hides the SDK's F3 debug overlay (a toggle).
+  std::function<void()> toggle_debug_overlay;
   // Write these `key = value` pairs to the settings file. Values are in
   // settings-file syntax (strings already quoted).
   std::function<void(std::vector<std::pair<std::string, std::string>>)> save_settings;

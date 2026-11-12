@@ -56,7 +56,7 @@ using Bytes = std::vector<uint8_t>;
 
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 7";
+constexpr char kStamp[] = "ac4-system-menu-patch 10";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -831,9 +831,9 @@ bool AddVideoDialog(Layout& layout) {
   };
 
   // The original row is 38 pixels tall with its top at y = 182 and the
-  // description box starts at y = 243. Rows are packed 40 pixels apart from
+  // description box starts at y = 243. Rows are packed 38 pixels apart (touching) from
   // y = 158, and the description box follows them.
-  constexpr int kRowPitch = 40, kOriginalRowTop = 182, kFirstRowTop = 158, kOriginalBoxTop = 243;
+  constexpr int kRowPitch = 38, kOriginalRowTop = 182, kFirstRowTop = 158, kOriginalBoxTop = 243;
   // The box's bottom edge moves down too, to just above the OK button.
   constexpr int kBoxBottomShift = 59;
   const int box_shift = kFirstRowTop + kRowPitch * kAc4VideoRowCount + 8 - kOriginalBoxTop;

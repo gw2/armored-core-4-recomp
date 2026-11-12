@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.3 – 2026-11-12
+
+Performance overlay.
+
+- New PERFORMANCE OVERLAY row in VIDEO OPTIONS: OFF, FPS, DETAILED or DEBUG.
+  FPS shows the game's own frame rate (counted from its frame swap) in the
+  top-left corner; DETAILED adds the display's frame rate and frame time;
+  DEBUG shows the SDK's F3 developer panel instead. Only one shows at a time.
+  FPS and DETAILED are remembered (`ac4_perf_overlay`); DEBUG starts off.
+- VIDEO OPTIONS rows are now packed 38 pixels apart to fit nine rows.
+
 ## 0.3.2 – 2026-11-12
 
 Storage device options removed.

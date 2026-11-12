@@ -23,7 +23,8 @@ set(AC4_SOURCES
     src/ac4_regulations.cpp
     src/ac4_controllers.cpp
     src/ac4_menu_patch.cpp
-    src/ac4_video_menu.cpp
+    src/ac4_perf_overlay.cpp
+  src/ac4_video_menu.cpp
     src/ac4_userdata.cpp
 )
 
