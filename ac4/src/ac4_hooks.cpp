@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <cstdint>
 #include <cstring>
@@ -106,6 +108,48 @@ void SetGameplay(bool active, const char* why) {
 }
 
 }  // namespace
+
+// --- Field of view ---
+//
+// sub_82205200 is the camera's SetPerspective(camera, source, fov, ...): fov
+// (radians, vertical; the horizontal view follows from the picture's shape, so
+// ultrawide already shows more at the sides) arrives in f1. The game uses
+// 60 degrees as its default. FIELD OF VIEW in VIDEO OPTIONS scales it during
+// missions only, so the garage and videos are left alone.
+REXCVAR_DEFINE_INT32(ac4_fov_percent, 100, "AC4",
+                     "Field of view during missions as a percentage of the game's own (80 to 150)");
+REX_EXTERN(__imp__sub_82205200);
+
+// The game re-applies a camera's stored field of view whenever its viewport
+// changes (sub_82360F40 passes the camera's own value back in), so scaling
+// every call would compound. Remember, per camera, the value it was last given
+// and what that was scaled from, and recognise our own output coming back.
+REX_HOOK_RAW(sub_82205200) {
+  static std::mutex mutex;
+  struct Applied {
+    double original;
+    double scaled;
+  };
+  static std::map<uint32_t, Applied> applied;
+
+  const int percent = std::clamp(REXCVAR_GET(ac4_fov_percent), 80, 150);
+  const uint32_t camera = ctx.r3.u32;
+  const double fov = ctx.f1.f64;
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (percent != 100 && g_in_gameplay.load() && !g_movie_active.load() && fov > 0.2 && fov < 2.0) {
+      auto it = applied.find(camera);
+      const double original =
+          it != applied.end() && std::abs(fov - it->second.scaled) < 1e-6 ? it->second.original : fov;
+      const double scaled = std::min(original * percent / 100.0, 2.4);
+      applied[camera] = {original, scaled};
+      ctx.f1.f64 = scaled;
+    } else {
+      applied.erase(camera);
+    }
+  }
+  __imp__sub_82205200(ctx, base);
+}
 
 // --- Title screen: skip the Xbox Live regulation check ---
 //

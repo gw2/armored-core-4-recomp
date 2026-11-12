@@ -298,6 +298,27 @@ std::vector<Setting> BuildSettings() {
     settings.push_back(std::move(s));
   }
 
+  // FIELD OF VIEW: a percentage of the game's own vertical field of view,
+  // applied during missions only (see sub_82205200 in ac4_hooks.cpp).
+  {
+    static constexpr int kPercents[] = {100, 110, 120, 130, 140};
+    Setting s;
+    s.options = {u"GAME DEFAULT", u"110%", u"120%", u"130%", u"140%"};
+    s.help = u"How much the camera sees during missions. Higher shows more\n"
+             u"around your AC, at the cost of making things look smaller.";
+    s.get = [] {
+      const int value = GetInt("ac4_fov_percent");
+      int best = 0;
+      for (int i = 1; i < 5; ++i) {
+        if (std::abs(kPercents[i] - value) < std::abs(kPercents[best] - value)) best = i;
+      }
+      return best;
+    };
+    s.set = [](int v) { SetInt("ac4_fov_percent", kPercents[std::clamp(v, 0, 4)]); };
+    s.fallback = 0;
+    settings.push_back(std::move(s));
+  }
+
   // RENDER SCALE
   settings.push_back(
       {{u"1X (720P)", u"2X (1440P)", u"3X (2160P)", u"4X (2880P)"},
@@ -384,7 +405,7 @@ std::vector<std::pair<std::string, std::string>> SettingsFileValues() {
   std::vector<std::pair<std::string, std::string>> values;
   for (const char* key : {"fullscreen", "fullscreen_exclusive", "ac4_window_width", "ac4_window_height",
                           "window_width", "window_height",
-                          "resolution_scale", "anisotropic_override", "vsync", "ac4_perf_overlay",
+                          "resolution_scale", "anisotropic_override", "vsync", "ac4_perf_overlay", "ac4_fov_percent",
                           "d3d12_allow_variable_refresh_rate_and_tearing"}) {
     values.emplace_back(key, rex::cvar::GetFlagByName(key));
   }

@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.3.3** · Last updated: 2026-11-12
+**Current version: 0.4.0** · Last updated: 2026-11-12
 
 ## Version numbers
 
@@ -28,7 +28,7 @@ different order, the next one done simply takes the next MAJOR number.
 | 0.1 | Playable base port | Done |
 | 0.2 | Saves and regulations in the user's Saved Games folder | Done |
 | 0.3 | In-game graphics and video settings (no F-key overlays) | Done, except hiding the overlays (in the minor backlog) |
-| 0.4 | Graphical enhancements | Not started |
+| 0.4 | Graphical enhancements | In progress |
 | 0.5 | Multiplayer over IP | Not started |
 | 0.6 | Modding framework | Not started (stretch) |
 | 1.0 | First complete release | — |
@@ -129,8 +129,8 @@ exposed as settings.
   - Higher internal resolution (already works through `resolution_scale`)
   - Anti-aliasing options beyond FXAA
   - Anisotropic texture filtering
-  - Ultrawide HUD and menu placement (currently positioned for 16:9 maths)
-  - Field-of-view control
+  - ~~Ultrawide HUD and menu placement~~ (checked: fine; menus stay 16:9)
+  - ~~Field-of-view control~~ (done in 0.4.0)
   - Frame rate: unlocking or stabilising it, if the game logic allows
   - Better upscaling of the 720p movies
 - [ ] Fix or explain the "Resolve region is empty" draw errors

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 – 2026-11-12
+
+Graphical enhancements begin: field of view.
+
+- New FIELD OF VIEW row in VIDEO OPTIONS: GAME DEFAULT, 110%, 120%, 130% or
+  140% of the game's own vertical field of view, applied during missions only
+  (`ac4_fov_percent`). The garage and videos are unchanged.
+- The game re-applies a camera's field of view whenever its viewport changes,
+  so each camera's original value is remembered and scaled once; lock-on
+  markers stay on their targets at every setting.
+- Checked: ultrawide gameplay needed no HUD changes. The 3D view widens
+  correctly and the HUD and lock-on markers sit where they should.
+- VIDEO OPTIONS now has ten rows; OK and DEFAULT moved down to make room.
+
 ## 0.3.3 – 2026-11-12
 
 Performance overlay.

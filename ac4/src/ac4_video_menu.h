@@ -16,11 +16,11 @@
 inline constexpr char kAc4VideoDialogName[] = "VideoOption";  // dialog name in the layout
 inline constexpr uint32_t kAc4VideoDialogId = 0x389;          // the game's own end at 0x388
 inline constexpr uint32_t kAc4VideoRowButtonBase = 0x2410;    // row i's button id is base + i
-inline constexpr int kAc4VideoRowCount = 9;
+inline constexpr int kAc4VideoRowCount = 10;
 
 // Row labels, in order. The layout patch writes them into the dialog.
 inline constexpr const char16_t* kAc4VideoRowLabels[kAc4VideoRowCount] = {
-    u"DISPLAY MODE",  u"RESOLUTION",        u"ASPECT RATIO", u"RENDER SCALE",
+    u"DISPLAY MODE",  u"RESOLUTION",        u"ASPECT RATIO", u"FIELD OF VIEW", u"RENDER SCALE",
     u"ANTI-ALIASING", u"TEXTURE FILTERING", u"VSYNC",        u"VARIABLE REFRESH",
     u"PERFORMANCE OVERLAY",
 };
