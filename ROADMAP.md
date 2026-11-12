@@ -127,7 +127,7 @@ exposed as settings.
 
 - [ ] Decide which of these are in scope:
   - Higher internal resolution (already works through `resolution_scale`)
-  - Anti-aliasing options beyond FXAA
+  - ~~Anti-aliasing options beyond FXAA~~ (dropped: the prebuilt SDK only has FXAA and the game's MSAA; FidelityFX CAS/FSR is compiled out, and a custom pass would mean patching the presenter)
   - Anisotropic texture filtering
   - ~~Ultrawide HUD and menu placement~~ (checked: fine; menus stay 16:9)
   - ~~Field-of-view control~~ (done in 0.4.0)
