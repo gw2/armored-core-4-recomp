@@ -197,7 +197,59 @@ Small items that become 0.x.y releases as they are done.
 - [x] Remove the storage device options (CHANGE STORAGE hints, CHANGE SCHEMATIC / PAINT DATA STORAGE in GAME OPTIONS); there is only ever one device on PC
 - [x] Show menus in 16:9 with bars at the sides, like the movies; only gameplay should fill an ultrawide display (gameplay = the player HUD exists)
 - [ ] Investigate the graphics errors logged each session (`Resolve region is empty`, `PM4_DRAW_INDX_2 ... Failed in backend`); no visible effect seen so far
+- [ ] Investigate enemies disappearing at a distance (shelved, see "Notes: distant enemies disappearing" below)
 - [ ] Re-test the entries removed from `ac4_functions.toml` if a "missing function" crash appears
+
+## Notes: distant enemies disappearing
+
+Reported on 2026-11-12 in the first mission (FIRST STRIKE, mission id `m160`,
+objective "Defeat Main Enemy", destroy 2 enemy Normals): enemy helicopters pop
+out of view (they do not fade) as the player backs away, sooner than expected.
+Investigated and shelved. Not yet known whether the original console does the
+same.
+
+Ruled out:
+
+- Far clip plane: multiplying every camera's far plane by 4 (log confirmed it
+  applied to the main camera and the others) changed nothing.
+- Fog or haze: they pop, they do not blend into the sky.
+- Mission script (`m160.lua`, in `bind/us/world/m160_event.000`): it only
+  watches the helicopter group so it can say "helicopters destroyed"; nothing
+  hides or removes enemies by distance.
+- Helicopter AI (`airesource/script/m160/160_heri.lua`): targeting radius 700,
+  attacks within 300, keeps about 500 from the target, has a "return region".
+  Nothing despawns it.
+- Graphics errors: no failed draws in the log that session. The enemy-model
+  `.xml` files the log reports as missing are optional and expected.
+- General AI / radar / mission parameter files: no draw-distance value found.
+
+Observed with a call-count trace (about 2,360 functions in the entity, enemy,
+behaviour and model code, counted per second, with an F6 marker):
+
+- The three helicopters were created about 11 to 14 seconds into the mission.
+  No entity destructor ran afterwards, so they are probably hidden or
+  deactivated, not deleted.
+- A per-enemy parameter-lookup function fell from 2 calls per frame to 1 at
+  about the time a helicopter vanished, which fits one enemy no longer being
+  processed. The F6 presses and the trace events did not line up well enough
+  to name the function that decides it.
+- The hooks on the mission scripts' `SetEventProperty` calls logged nothing.
+
+Useful facts for next time:
+
+- Mission ids are not in story order. Mission titles and their order are in
+  `lang/us/param/missioninfo.bin`; the mission text for an id is in
+  `lang/us/text/mission/mNNN.fmg`. `m000` is a transport-vehicle mission,
+  `m010` the fleet-landing one, `m020` the sniper one.
+- Mission event scripts are in the `mNNN_event.000` bundles (extract with
+  `tools/menu_bundle.py extract game/bind/us/world mNNN_event <dir>`); they are
+  Shift-JIS Lua.
+- The camera is set up by `sub_82205200` (field of view in f1, far plane in f3).
+- Likely places to look: entity activation or draw gating in the entity manager
+  (`World/Entity/EntityManager.cpp`, code near `0x82290000`-`0x822A4000`) and
+  per-model draw culling (`Model/AcModel.cpp`, `HgModel.cpp`, code near
+  `0x82454000`). A better trace would record which entities are drawn each
+  frame, not just call counts.
 
 ## After 1.0
 
