@@ -28,7 +28,7 @@ different order, the next one done simply takes the next MAJOR number.
 | 0.1 | Playable base port | Done |
 | 0.2 | Saves and regulations in the user's Saved Games folder | Done |
 | 0.3 | In-game graphics and video settings (no F-key overlays) | Done, except hiding the overlays (in the minor backlog) |
-| 0.4 | Graphical enhancements | In progress |
+| 0.4 | Graphical enhancements | Done |
 | 0.5 | Multiplayer over IP | Not started |
 | 0.6 | Modding framework | Not started (stretch) |
 | 1.0 | First complete release | — |
@@ -125,7 +125,7 @@ Goal: the game looks better than the original where that can be done safely.
 The list is a menu of candidates, to be narrowed once 0.3 shows what can be
 exposed as settings.
 
-- [ ] Decide which of these are in scope:
+- [x] Decide which of these are in scope:
   - Higher internal resolution (already works through `resolution_scale`)
   - ~~Anti-aliasing options beyond FXAA~~ (dropped: the prebuilt SDK only has FXAA and the game's MSAA; FidelityFX CAS/FSR is compiled out, and a custom pass would mean patching the presenter)
   - Anisotropic texture filtering
@@ -133,8 +133,8 @@ exposed as settings.
   - ~~Field-of-view control~~ (done in 0.4.0)
   - ~~Frame rate: unlocking or stabilising it~~ (done in 0.4.1: FRAME RATE row; 0.4.2: menus and videos held to 60, high rate only in missions)
   - ~~Better upscaling of the 720p movies~~ (dropped: small gain, and the scaler is inside the prebuilt SDK)
-- [ ] Fix or explain the "Resolve region is empty" draw errors
-- [ ] Each chosen enhancement gets a setting and a default
+- [x] Fix or explain the "Resolve region is empty" draw errors (explained, see the backlog entry)
+- [x] Each chosen enhancement gets a setting and a default
 
 Feasibility: mixed. Resolution, filtering and AA are mostly host-side and
 cheap. HUD placement, FOV and frame rate mean changing game code and need
@@ -196,7 +196,7 @@ Small items that become 0.x.y releases as they are done.
 - [ ] Hide the F-key developer overlays by default (left over from 0.3)
 - [x] Remove the storage device options (CHANGE STORAGE hints, CHANGE SCHEMATIC / PAINT DATA STORAGE in GAME OPTIONS); there is only ever one device on PC
 - [x] Show menus in 16:9 with bars at the sides, like the movies; only gameplay should fill an ultrawide display (gameplay = the player HUD exists)
-- [ ] Investigate the graphics errors logged each session (`Resolve region is empty`, `PM4_DRAW_INDX_2 ... Failed in backend`); no visible effect seen so far
+- [x] Investigate the graphics errors (`Resolve region is empty`, `PM4_DRAW_INDX_2 ... Failed in backend`): they are rare, not logged every session. The only record is two pairs 84 ms apart in one session on 2026-11-11 (a 3-vertex rectangle-list draw in an EDRAM copy mode with an empty resolve region), during a mission, before the picture-shape changes of 0.3. None in the logs I could check since (several sessions on 2026-11-12, including missions). No visible effect was ever seen. If they come back, compare the log time with `[ac4] picture:` lines: the picture width changes when a mission starts or ends, which is the likely trigger
 - [ ] Investigate enemies disappearing at a distance (shelved, see "Notes: distant enemies disappearing" below)
 - [ ] Re-test the entries removed from `ac4_functions.toml` if a "missing function" crash appears
 
