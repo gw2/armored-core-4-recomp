@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.4.1** · Last updated: 2026-11-12
+**Current version: 0.4.2** · Last updated: 2026-11-12
 
 ## Version numbers
 
@@ -131,7 +131,7 @@ exposed as settings.
   - Anisotropic texture filtering
   - ~~Ultrawide HUD and menu placement~~ (checked: fine; menus stay 16:9)
   - ~~Field-of-view control~~ (done in 0.4.0)
-  - ~~Frame rate: unlocking or stabilising it~~ (done in 0.4.1: FRAME RATE row; videos run slower at high rates, to look at)
+  - ~~Frame rate: unlocking or stabilising it~~ (done in 0.4.1: FRAME RATE row; 0.4.2: menus and videos held to 60, high rate only in missions)
   - Better upscaling of the 720p movies
 - [ ] Fix or explain the "Resolve region is empty" draw errors
 - [ ] Each chosen enhancement gets a setting and a default

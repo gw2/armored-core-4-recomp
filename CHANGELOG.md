@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.2 – 2026-11-12
+
+Frame rate only in missions.
+
+- A higher FRAME RATE now applies only during missions. Menus and videos are
+  held to 60 frames a second, which also stops videos dropping well below 60
+  at high rates. The SDK reads the refresh rate once at start-up, so the game
+  runs at the chosen rate and is paced down to 60 outside missions by waiting
+  between frames in its swap routine.
+
 ## 0.4.1 – 2026-11-12
 
 Frame rate.

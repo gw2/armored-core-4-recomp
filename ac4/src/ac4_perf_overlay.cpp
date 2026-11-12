@@ -8,6 +8,8 @@
 
 #include <imgui.h>
 
+#include "ac4_hooks.h"
+
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/ppc.h>
@@ -77,6 +79,7 @@ class PerfOverlay : public rex::ui::ImGuiDialog {
 REX_EXTERN(__imp__sub_825A2B78);
 
 REX_HOOK_RAW(sub_825A2B78) {
+  Ac4PaceFrame();
   g_guest_swaps.fetch_add(1, std::memory_order_relaxed);
   __imp__sub_825A2B78(ctx, base);
 }

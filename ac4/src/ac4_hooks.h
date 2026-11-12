@@ -21,3 +21,6 @@ int Ac4GameplayWidth();
 void Ac4SetGameplayWidth(int width);
 // Puts the right shape in place for the current state. Call once at start-up.
 void Ac4ApplyPictureShape();
+// Called once per frame by the game's swap routine; holds menus and videos to
+// 60 frames a second when a higher FRAME RATE is chosen.
+void Ac4PaceFrame();

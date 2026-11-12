@@ -29,6 +29,7 @@
 
 REXCVAR_DECLARE(int32_t, video_mode_width);
 REXCVAR_DECLARE(int32_t, video_mode_height);
+REXCVAR_DECLARE(double, video_mode_refresh_rate);
 
 namespace {
 
@@ -390,6 +391,34 @@ void Ac4SetGameplayWidth(int width) {
 }
 
 void Ac4ApplyPictureShape() { ApplyPictureShape(); }
+
+// The SDK reads the refresh rate once at start-up, so the game cannot be told
+// to switch between 60 and the chosen rate while it runs. Instead the game
+// runs at the chosen rate and is held to 60 outside missions by making it wait
+// between frames (menus and videos were made for 60, and videos fall well
+// below 60 when asked for more).
+void Ac4PaceFrame() {
+  static std::chrono::steady_clock::time_point next{};
+  const bool fast = REXCVAR_GET(video_mode_refresh_rate) > 61.0;
+  if (!fast || (g_in_gameplay.load() && !g_movie_active.load())) {
+    next = {};
+    return;
+  }
+  using clock = std::chrono::steady_clock;
+  const auto interval = std::chrono::microseconds(16667);
+  const auto now = clock::now();
+  if (next == clock::time_point{} || now - next > interval * 4) {
+    next = now;  // first frame, or far behind: do not try to catch up
+  }
+  next += interval;
+  // Sleep most of the wait, then spin for the last millisecond.
+  const auto spin_from = next - std::chrono::milliseconds(1);
+  if (clock::now() < spin_from) {
+    std::this_thread::sleep_until(spin_from);
+  }
+  while (clock::now() < next) {
+  }
+}
 
 REX_EXTERN(__imp__sub_823C7508);  // PlayerFrontend set-up
 REX_EXTERN(__imp__sub_823C6850);  // PlayerFrontend release (also the first thing set-up does)
