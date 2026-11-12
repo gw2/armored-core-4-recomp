@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.5 – 2026-11-12
+
+Restart prompt.
+
+- Pressing OK in VIDEO OPTIONS after changing RENDER SCALE, ANTI-ALIASING or
+  FRAME RATE (the settings the game only reads at start-up) now asks "Some of
+  these changes need the game to restart to take effect. Any unsaved game data
+  will be lost. Restart now?" in the game's own prompt style. OK closes the
+  game and starts it again a few seconds later with the same arguments;
+  CANCEL keeps the saved settings for the next launch.
+- The settings are compared with what the game started with, so cancelling
+  and pressing OK again asks again, and changing a live setting never asks.
+
 ## 0.4.4 – 2026-11-12
 
 VIDEO OPTIONS text fixes.

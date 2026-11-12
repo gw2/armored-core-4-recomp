@@ -27,6 +27,7 @@
 #include "ac4_hooks.h"
 #include "ac4_menu_patch.h"
 #include "ac4_regulations.h"
+#include "ac4_relaunch.h"
 #include "ac4_toast.h"
 #include "ac4_userdata.h"
 #include "ac4_perf_overlay.h"
@@ -371,6 +372,15 @@ class Ac4App : public rex::ReXApp {
     Ac4SetQuitToDesktopHandler([this] {
       app_context().CallInUIThread([this] {
         if (window()) {
+          window()->RequestClose();
+        }
+      });
+    });
+    // Changing a setting the game only reads at start-up offers a restart:
+    // start the game again, then close this copy.
+    Ac4SetRestartHandler([this] {
+      app_context().CallInUIThread([this] {
+        if (Ac4RelaunchSelf() && window()) {
           window()->RequestClose();
         }
       });

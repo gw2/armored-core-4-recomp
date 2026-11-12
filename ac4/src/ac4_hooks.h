@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <functional>
 
+#include <rex/ppc.h>
+
 // Control ids of the buttons added to the System menu layout (see
 // ac4_menu_patch.cpp). The game's own buttons there are 0x2328-0x2331 and
 // 0x2346.
@@ -13,6 +15,12 @@ inline constexpr uint32_t kAc4VideoOptionsButtonId = 0x2401;
 
 // What selecting QUIT TO DESKTOP does. Called on a game thread.
 void Ac4SetQuitToDesktopHandler(std::function<void()> handler);
+
+// What answering YES to "restart the game now?" does (see Ac4AskRestart).
+void Ac4SetRestartHandler(std::function<void()> handler);
+// Raises the game's yes/no prompt asking whether to restart now. Call from a
+// game thread, from a handler running inside the menu system.
+void Ac4AskRestart(PPCContext& ctx, uint8_t* base);
 
 // The picture is shown 16:9 in menus and movies and at the configured width
 // in gameplay (see ac4_hooks.cpp). video_mode_width therefore changes while

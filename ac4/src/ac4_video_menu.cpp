@@ -134,6 +134,7 @@ struct Setting {
   std::function<int()> get;
   std::function<void(int)> set;
   int fallback;  // what DEFAULT selects
+  bool needs_restart = false;  // the game only reads it at start-up
   // For a choice that means "work it out for me": which option that is, and
   // what it currently works out to, shown in place of the option's own text.
   int automatic = -1;
@@ -328,6 +329,7 @@ std::vector<Setting> BuildSettings() {
        [] { return std::clamp(GetInt("resolution_scale"), 1, 4) - 1; },
        [](int v) { SetInt("resolution_scale", v + 1); },
        0});
+  settings.back().needs_restart = true;
 
   // ANTI-ALIASING
   settings.push_back(
@@ -339,6 +341,7 @@ std::vector<Setting> BuildSettings() {
        },
        [](int v) { Set("swap_post_effect", v == 1 ? "fxaa" : v == 2 ? "fxaa_extreme" : "none"); },
        0});
+  settings.back().needs_restart = true;
 
   // TEXTURE FILTERING: anisotropic_override is -1 (the game's own choice),
   // 0 (off), or 2..5 for 2x..16x.
@@ -399,6 +402,7 @@ std::vector<Setting> BuildSettings() {
     };
     s.set = [rates](int v) { SetInt("video_mode_refresh_rate", (*rates)[std::clamp(v, 0, int(rates->size()) - 1)]); };
     s.fallback = 0;
+    s.needs_restart = true;
     settings.push_back(std::move(s));
   }
 
@@ -483,6 +487,18 @@ uint32_t g_scene = 0;
 uint32_t g_dialog = 0;
 bool g_open = false;
 std::vector<int> g_at_open;
+// The values the game started with, for the settings that only apply after a
+// restart; filled the first time the screen opens.
+std::vector<int> g_at_start;
+
+// Has a setting that needs a restart been changed from what the game is running with?
+bool RestartNeeded() {
+  const auto& settings = Settings();
+  for (size_t i = 0; i < settings.size() && i < g_at_start.size(); ++i) {
+    if (settings[i].needs_restart && settings[i].get() != g_at_start[i]) return true;
+  }
+  return false;
+}
 
 // Calls a guest function with up to five arguments and returns r3.
 template <typename Fn>
@@ -575,6 +591,7 @@ bool Ac4VideoMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, 
     for (const Setting& s : Settings()) {
       g_at_open.push_back(s.get());
     }
+    if (g_at_start.empty()) g_at_start = g_at_open;
     Call(sub_824A6C08, ctx, base, g_dialog, kAc4VideoRowButtonBase);
     ShowValues(ctx, base);
     ShowHelp(ctx, base);
@@ -592,6 +609,10 @@ bool Ac4VideoMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, 
       g_open = false;
       REXLOG_INFO("[ac4] video options: settings kept and saved");
       CloseDialog(ctx, base);
+      if (RestartNeeded()) {
+        REXLOG_INFO("[ac4] video options: a setting needs a restart; asking");
+        Ac4AskRestart(ctx, base);
+      }
       break;
     case kDefaultButton:
       for (const Setting& s : Settings()) {

@@ -302,7 +302,10 @@ REX_EXTERN(__imp__sub_824DBE60);
 
 namespace {
 std::function<void()> g_quit_to_desktop;
+std::function<void()> g_restart;
 }  // namespace
+
+void Ac4SetRestartHandler(std::function<void()> handler) { g_restart = std::move(handler); }
 
 void Ac4SetQuitToDesktopHandler(std::function<void()> handler) {
   g_quit_to_desktop = std::move(handler);
@@ -321,36 +324,53 @@ REX_EXTERN(sub_82384198);  // play a menu sound(id)
 REX_EXTERN(sub_8235E400);  // post a prompt with literal text(text, type, tag)
 
 namespace {
-constexpr uint32_t kQuitToDesktopPromptTag = 0x66;
+constexpr uint32_t kQuitToDesktopPromptTag = 0x66, kRestartPromptTag = 0x67;
 constexpr char16_t kQuitToDesktopPrompt[] =
     u"Returning to the desktop. Any unsaved game data will be lost.  \nContinue?";
-uint32_t g_quit_prompt_text = 0;  // the prompt's text, in guest memory
+constexpr char16_t kRestartPrompt[] =
+    u"Some of these changes need the game to restart to take effect.  \nAny unsaved game data will be lost.  \nRestart now?";
+uint32_t g_quit_prompt_text = 0;  // the prompts' text, in guest memory
+uint32_t g_restart_prompt_text = 0;
 
-void AskQuitToDesktop(PPCContext& ctx, uint8_t* base) {
-  if (!g_quit_prompt_text) {
-    ctx.r3.u64 = sizeof(kQuitToDesktopPrompt);
-    ctx.r4.u64 = 0x82030BF0;  // "...\\SystemSettingScene.cpp", for the allocator's records
+// Posts a yes/no prompt with the given text (copied into guest memory the
+// first time, in `cache`). Returns false if there was no memory for the text.
+bool AskYesNo(PPCContext& ctx, uint8_t* base, uint32_t& cache, const char16_t* text, size_t bytes,
+              uint32_t tag) {
+  if (!cache) {
+    ctx.r3.u64 = bytes;
+    ctx.r4.u64 = 0x82030BF0;  // the SystemSettingScene.cpp path, for the allocator's records
     ctx.r5.u64 = 1;
     sub_821F6198(ctx, base);
-    g_quit_prompt_text = ctx.r3.u32;
-    if (!g_quit_prompt_text) {
-      if (g_quit_to_desktop) g_quit_to_desktop();  // no memory for a prompt: just quit
-      return;
+    cache = ctx.r3.u32;
+    if (!cache) {
+      return false;
     }
-    uint8_t* p = base + g_quit_prompt_text;
-    for (char16_t c : kQuitToDesktopPrompt) {  // includes the terminator; big-endian
-      *p++ = uint8_t(c >> 8);
-      *p++ = uint8_t(c);
+    uint8_t* p = base + cache;
+    for (size_t i = 0; i < bytes / 2; ++i) {  // includes the terminator; big-endian
+      *p++ = uint8_t(text[i] >> 8);
+      *p++ = uint8_t(text[i]);
     }
   }
   ctx.r3.u64 = 0x27;  // the sound QUIT TO TITLE's prompt opens with
   sub_82384198(ctx, base);
-  ctx.r3.u64 = g_quit_prompt_text;
+  ctx.r3.u64 = cache;
   ctx.r4.u64 = 0x101;  // yes / no
-  ctx.r5.u64 = kQuitToDesktopPromptTag;
+  ctx.r5.u64 = tag;
   sub_8235E400(ctx, base);
+  return true;
+}
+
+void AskQuitToDesktop(PPCContext& ctx, uint8_t* base) {
+  if (!AskYesNo(ctx, base, g_quit_prompt_text, kQuitToDesktopPrompt, sizeof(kQuitToDesktopPrompt),
+                kQuitToDesktopPromptTag)) {
+    if (g_quit_to_desktop) g_quit_to_desktop();  // no memory for a prompt: just quit
+  }
 }
 }  // namespace
+
+void Ac4AskRestart(PPCContext& ctx, uint8_t* base) {
+  AskYesNo(ctx, base, g_restart_prompt_text, kRestartPrompt, sizeof(kRestartPrompt), kRestartPromptTag);
+}
 
 REX_HOOK_RAW(sub_824DBE60) {
   // The code's high half is the message. The menu system also sends each
@@ -368,6 +388,14 @@ REX_HOOK_RAW(sub_824DBE60) {
     if (ctx.r4.u32 == kAnswerYes) {
       REXLOG_INFO("[ac4] menu: QUIT TO DESKTOP confirmed");
       if (g_quit_to_desktop) g_quit_to_desktop();
+    }
+    ctx.r3.u64 = 1;
+    return;
+  }
+  if (message == kPromptAnswered && detail == kRestartPromptTag) {
+    if (ctx.r4.u32 == kAnswerYes) {
+      REXLOG_INFO("[ac4] menu: restart confirmed");
+      if (g_restart) g_restart();
     }
     ctx.r3.u64 = 1;
     return;
