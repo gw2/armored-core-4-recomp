@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.96 – 2026-11-13
+
+Players 2 to 4 on by default.
+
+- `ac4_local_profiles` is now on by default: START from a pad in any slot starts the game, and
+  each slot has its own save profile (player 1's folder is unchanged; the others use
+  `B13EBABEBABEBABF`, `...BAC0`, `...BAC1` next to it). Set `ac4_local_profiles = false` in
+  `ac4.toml` to go back to one profile.
+- Tested with virtual pads: player 2 started a new game from the title screen (first-run
+  settings, pilot name, schematic choice, opening movie, first mission load, mission menu),
+  saved to No. 1, and LOAD GAME then shows that save for player 2 and your save for player 1.
+  Player 1's folder was not touched. The multiplayer menu opens and loads a player's own save.
+- Not yet tested: player 4 on screen, and SPLIT-SCREEN (the multiplayer menu did not react to
+  the pad, with the setting off as well).
+
 ## 0.4.95 – 2026-11-13
 
 Players 2 to 4: sign-in and separate save profiles (off by default, `ac4_local_profiles`).

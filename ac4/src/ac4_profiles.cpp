@@ -22,7 +22,7 @@
 REXCVAR_DEFINE_BOOL(ac4_log_users, false, "AC4",
                     "Log which player numbers the game asks the sign-in, save-data and input calls about (testing)");
 
-REXCVAR_DEFINE_BOOL(ac4_local_profiles, false, "AC4",
+REXCVAR_DEFINE_BOOL(ac4_local_profiles, true, "AC4",
                     "Players 2 to 4 count as signed in (the SDK only signs in player 1), so START from a pad in "
                     "any slot starts the game instead of asking to sign in");
 
