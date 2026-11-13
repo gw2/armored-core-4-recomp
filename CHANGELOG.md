@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.4.91 – 2026-11-13
+
+Keyboard and mouse in CONTROL OPTIONS, and a KEYBOARD CONFIGURATION screen.
+
+- **INPUT DEVICE** (new row on CONTROL OPTIONS): CONTROLLER, KEYBOARD or
+  KEY + CON. KEYBOARD uses the keyboard and mouse only and ignores pads, live
+  and with no restart (a device assignment that feeds player 1 from the
+  keyboard emulation alone, switched by `ac4_keyboard_only`). KEY + CON uses
+  everything together. The mouse aims whenever the keyboard is on.
+- **MOUSE SPEED** (new slider): 0.25x to 5x; it only changes while the keyboard
+  is on. OK saves `mnk_mode`, `mnk_mouse`, `mnk_sensitivity` and
+  `ac4_keyboard_only` to `ac4.toml`; B drops the changes and DEFAULT goes back to
+  CONTROLLER.
+- **KEYBOARD CONFIGURATION** (new button beside CONTROLLER CONFIGURATION): a
+  screen built on the game's own KEY CONFIGURATION layout, for the keyboard keys
+  of the emulated pad. Groups MOVE, CAMERA, BUTTONS, TRIGGERS, D-PAD and
+  SYSTEM, changed with LB and RB; each group shows only the rows it has. Enter
+  (Start) changes the key under the cursor (press the new key, Esc cancels),
+  OK saves the `keybind_*` settings, DEFAULT restores the standard keys and B
+  leaves without keeping changes. The keyboard works inside this screen even
+  when INPUT DEVICE is CONTROLLER, and goes back to the setting when it closes.
+- KEY CONFIGURATION is now called CONTROLLER CONFIGURATION, on the button and in
+  the game's own screen title.
+- Fixed: leaving the keyboard screen no longer switches CONTROL OPTIONS off (the
+  game repeats a command, and the repeats of the back command reached the
+  screen underneath).
+- Test tools: the scripts now drive the game with a virtual Xbox pad
+  (ViGEmBus, installed with `winget install ViGEm.ViGEmBus`, plus the
+  Nefarius.ViGEm.Client DLL in `work\vigem`), so they no longer take the keyboard
+  focus. They navigate by a measured map of the menus (`tools\menu_map.ps1`,
+  measured with `tools\menu_crawl.ps1`) and wait for log lines instead of fixed
+  times. A real controller in slot 0 has to be switched off while they run.
+
 ## 0.4.8 – 2026-11-12
 
 Controller kept when the window loses focus.

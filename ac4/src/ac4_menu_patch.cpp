@@ -48,6 +48,8 @@
 #include <rex/logging.h>
 
 #include "ac4_hooks.h"
+#include "ac4_control_menu.h"
+#include "ac4_keys_menu.h"
 #include "ac4_video_menu.h"
 
 namespace {
@@ -56,7 +58,7 @@ using Bytes = std::vector<uint8_t>;
 
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 14";
+constexpr char kStamp[] = "ac4-system-menu-patch 27";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -952,6 +954,361 @@ bool AddVideoDialog(Layout& layout) {
   return true;
 }
 
+// CONTROL OPTIONS ("GameOption" in the layout): two rows, INPUT DEVICE (a copy
+// of the WEAPON AUTO-SWITCH selector) and MOUSE SENSITIVITY (a copy of the
+// VIBRATION slider), below WEAPON AUTO-SWITCH. Each copy is moved down and
+// given a new button id; the OK and DEFAULT buttons move down to make room
+// and their up links point at the new last row. ac4_control_menu.cpp sets
+// the values and handles left and right.
+bool AddControlRows(Layout& layout) {
+  Object* dialog = layout.Dialog(u"GameOption");
+  if (!dialog) {
+    return false;
+  }
+  std::vector<Object>& objects = dialog->objects;
+  auto find = [&](std::u16string_view name) {
+    for (size_t i = 0; i < objects.size(); ++i) {
+      if (layout.String(objects[i].name) == name) return int(i);
+    }
+    return -1;
+  };
+  auto move = [](Object& o, int by) {
+    if (o.shape.size() < 8) return;
+    Put16(o.shape, 2, uint16_t(int(Be16(o.shape, 2)) + by));
+    Put16(o.shape, 6, uint16_t(int(Be16(o.shape, 6)) + by));
+  };
+
+  // OK and DEFAULT, their frames, labels and decorations, down by 14.
+  constexpr int kButtonShift = 14;
+  for (const char16_t* name : {u"OK", u"DEFAULT", u"formspr10", u"formspr12", u"obj10", u"obj12", u"piece17", u"piece19"}) {
+    const int i = find(name);
+    if (i < 0) return false;
+    move(objects[i], kButtonShift);
+  }
+  // Their up links (word 2 of the button's parameters) were the last row,
+  // WEAPON AUTO-SWITCH (0x2336).
+  for (const char16_t* name : {u"OK", u"DEFAULT"}) {
+    Object& o = objects[find(name)];
+    if (o.ctrl.size() < 12 || Be32(o.ctrl, 8) != 0x2336) return false;
+    Put32(o.ctrl, 8, kAc4ControlRowButtonBase + kAc4ControlRowCount - 1);
+  }
+
+  struct Part {
+    const char16_t* source;
+    const char16_t* suffix;
+  };
+  // INPUT DEVICE copies the WEAPON AUTO-SWITCH selector row.
+  static constexpr Part kSelectorParts[] = {{u"formspr6", u"Frame"},        {u"AutoWeapon", u"Button"},
+                                            {u"AutoWeaponOnOff", u"Value"}, {u"obj9", u"Label"},
+                                            {u"piece10", u"Left"},          {u"piece13", u"Right"},
+                                            {u"piece7", u"Deco"}};
+  // MOUSE SENSITIVITY copies the VIBRATION slider row.
+  static constexpr Part kSliderParts[] = {{u"formspr2", u"Frame"},          {u"VOICE", u"Button"},
+                                          {u"obj2", u"Min"},                {u"obj3", u"Max"},
+                                          {u"Vibration_Bar", u"Bar"},       {u"Vibration_Frame", u"BarFrame"},
+                                          {u"obj13", u"Label"},             {u"piece2", u"Left"},
+                                          {u"piece1", u"Right"},            {u"piece14", u"Deco"}};
+  static constexpr const char16_t* kPrefix[kAc4ControlRowCount] = {u"InputDevice", u"MouseSens"};
+  static constexpr int kTops[kAc4ControlRowCount] = {532, 578};
+  static constexpr int kSourceTops[kAc4ControlRowCount] = {479, 282};  // WEAPON AUTO-SWITCH, VIBRATION
+  const int template_button = find(u"AutoWeapon");
+  if (template_button < 0 || Be16(objects[template_button].shape, 2) != kSourceTops[0]) return false;
+  const int slider_button = find(u"VOICE");
+  if (slider_button < 0 || Be16(objects[slider_button].shape, 2) != kSourceTops[1]) return false;
+
+  for (int row = 0; row < kAc4ControlRowCount; ++row) {
+    const Part* parts = row == 0 ? kSelectorParts : kSliderParts;
+    const size_t count = row == 0 ? std::size(kSelectorParts) : std::size(kSliderParts);
+    for (size_t p = 0; p < count; ++p) {
+      const Part& part = parts[p];
+      const int at = find(part.source);
+      if (at < 0) return false;
+      Object o = objects[at];
+      const std::u16string source_name = layout.String(o.name);
+      const std::u16string name = std::u16string(kPrefix[row]) + part.suffix;
+      o.name = layout.AddString(name);
+      move(o, kTops[row] - kSourceTops[row]);
+      if (std::u16string_view(part.suffix) == u"Button") {
+        if (o.ctrl.size() < 4) return false;
+        Put32(o.ctrl, 0, kAc4ControlRowButtonBase + uint32_t(row));
+      } else if (std::u16string_view(part.suffix) == u"Label") {
+        // A message-table text (36 bytes, flag set) becomes a literal with our
+        // wording; a literal already (32 bytes) just points at our string.
+        if (o.shape.size() == 36 && o.shape[0x17] == 1) {
+          o.shape[0x17] = 0;
+          o.shape.resize(32);
+        } else if (o.shape.size() != 32) {
+          return false;
+        }
+        Put32(o.shape, 28, layout.AddString(kAc4ControlRowLabels[row]));
+      }
+      if (std::u16string_view(part.suffix) != u"Button") {
+        // Fade in with the rest of the screen; a missing entry only means it
+        // appears at once.
+        layout.CloneScenarioObject(u"Start_GameOption", source_name, o.name);
+      }
+      objects.insert(objects.begin() + at + 1, std::move(o));
+    }
+  }
+
+  // A button right of KEY CONFIGURATION that opens KEYBOARD CONFIGURATION: a copy of
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// KEYBOARD CONFIGURATION: a copy of the game's own KEY CONFIGURATION screen
+// ---------------------------------------------------------------------------
+
+// The game's KEY CONFIGURATION dialog ("KeyAssign") is kept whole: title, the
+// framed list area, the help box under it, OK and DEFAULT. Its list control and
+// the controller picture have nothing to show for a keyboard, so those objects
+// are moved off screen (they stay in the dialog so the animations that name
+// them keep working). The list is filled with our own rows, built from the
+// selector row of the Regulations screen and fitted into the list area, and the
+// key group selector (MOVE, CAMERA, ...) is such a row too, in the place of the
+// game's "< MOVE >" box.
+bool AddKeysDialog(Layout& layout) {
+  const Object* source = layout.Dialog(u"KeyAssign");
+  const Object* regulation = layout.Dialog(u"Regulation");
+  if (!source || !regulation) {
+    return false;
+  }
+  Object dialog = *source;
+  dialog.name = layout.AddString(u"KeyboardConfig");
+
+  auto name_of = [&](const Object& o) { return layout.String(o.name); };
+  auto make_literal = [&](Object& o, std::u16string_view text) {
+    o.shape[0x17] = 0;
+    o.shape.resize(32);
+    Put32(o.shape, 28, layout.AddString(text));
+  };
+
+  // What stays where it is; every other object is hidden.
+  static constexpr const char16_t* kKept[] = {u"LineText", u"obj1",    u"obj4",      u"formspr10", u"formspr12",
+                                              u"obj15",    u"obj17",   u"piece17",   u"piece19",   u"piece3",
+                                              u"OK",       u"DEFAULT", u"Type",      u"obj7",      u"piece20",   u"Cursor",
+                                              u"obj3",     u"obj8",    u"object1",   u"object2",   u"object3",
+                                              u"Category", u"R_Cursor", u"L_Cursor"};
+  auto kept = [&](const std::u16string& name) {
+    for (const char16_t* k : kKept) {
+      if (name == k) return true;
+    }
+    return false;
+  };
+  const Object* static_source = nullptr;  // a plain Static control, for the list
+  for (const Object& o : dialog.objects) {
+    if (name_of(o) == u"obj4") static_source = &o;
+  }
+  if (!static_source) return false;
+  const uint32_t static_type = static_source->ctrl_type;
+  const Bytes static_ctrl = static_source->ctrl;
+
+  int found = 0;
+  for (Object& o : dialog.objects) {
+    const std::u16string name = name_of(o);
+    if (o.shape.size() < 8) return false;
+    if (name == u"List") {
+      o.ctrl_type = static_type;  // the game's list class is not behind this dialog
+      o.ctrl = static_ctrl;
+    }
+    if (name == u"OK" || name == u"DEFAULT") {
+      // The game's list code moves focus up from these two; here the dialog's own link
+      // settings (as on the Regulations and VIDEO OPTIONS screens) let Up reach the rows.
+      for (const Object& r : regulation->objects) {
+        if (layout.String(r.name) == name && r.ctrl.size() == o.ctrl.size() && o.ctrl.size() >= 28) {
+          std::copy(r.ctrl.begin() + 4, r.ctrl.begin() + 24, o.ctrl.begin() + 4);
+        }
+      }
+    }
+    if (name == u"obj7") {  // the title
+      if (o.shape.size() == 36 && o.shape[0x17] == 1) {
+        make_literal(o, u"KEYBOARD CONFIGURATION");
+      } else if (o.shape.size() == 32) {  // already plain text (the original was renamed first)
+        Put32(o.shape, 28, layout.AddString(u"KEYBOARD CONFIGURATION"));
+      } else {
+        return false;
+      }
+      ++found;
+    }
+    if (name == u"Type" || name == u"LineText") ++found;
+    if (!kept(name)) {
+      Put16(o.shape, 0, uint16_t(int(Be16(o.shape, 0)) + 3000));
+      Put16(o.shape, 4, uint16_t(int(Be16(o.shape, 4)) + 3000));
+    }
+  }
+  if (found != 3) return false;
+
+  // The rows: copies of the Regulations selector row.
+  static constexpr const char16_t* kRowParts[] = {u"formspr7", u"REGULATION", u"obj1", u"piece21", u"piece22", u"name"};
+  auto find_part = [&](std::u16string_view part) -> const Object* {
+    for (const Object& o : regulation->objects) {
+      if (layout.String(o.name) == part) return &o;
+    }
+    return nullptr;
+  };
+  int min_x = 0x7FFF, max_x = 0;
+  for (const char16_t* part : kRowParts) {
+    const Object* o = find_part(part);
+    if (!o || o->shape.size() < 8) return false;
+    min_x = std::min<int>(min_x, Be16(o->shape, 0));
+    max_x = std::max<int>(max_x, Be16(o->shape, 4));
+  }
+  const Object* item = layout.Dialog(u"KeyAssignListItem");
+  const Object* action_source = nullptr;  // the game's own action name text
+  if (item) {
+    for (const Object& o : item->objects) {
+      if (layout.String(o.name) == u"Action") action_source = &o;
+    }
+  }
+  if (!action_source || action_source->shape.size() != 32) return false;
+
+  constexpr int kOriginalRowTop = 182, kRowHeight = 38;
+  constexpr int kListLeft = 106, kListWidth = 581;   // the list area (obj1's frame)
+  constexpr int kFirstTop = 210, kPitch = 50;        // inside it
+  (void)kRowHeight;
+  // Row 0 is the key group (the game's "< MOVE >" box, which is not a row you can focus).
+  for (int row = 1; row < kAc4KeysRowCount; ++row) {
+    const int left = kListLeft;
+    const int width = kListWidth;
+    const int top = kFirstTop + kPitch * (row - 1);
+    auto map_x = [&](int x) { return left + (x - min_x) * width / (max_x - min_x); };
+    for (const char16_t* part : kRowParts) {
+      const Object* src = find_part(part);
+      std::u16string part_name = part;
+      if (part_name == u"piece21" || part_name == u"piece22") continue;  // no arrows: keys are set with Enter
+      Object o = *src;
+      const int dy = top - kOriginalRowTop;
+      const int x1 = Be16(o.shape, 0), x2 = Be16(o.shape, 4);
+      const bool sprite = part_name == u"piece21" || part_name == u"piece22";
+      const int nx1 = map_x(x1);
+      const int nx2 = sprite ? nx1 + (x2 - x1) : map_x(x2);
+      Put16(o.shape, 0, uint16_t(nx1));
+      Put16(o.shape, 4, uint16_t(nx2));
+      Put16(o.shape, 2, uint16_t(int(Be16(o.shape, 2)) + dy));
+      Put16(o.shape, 6, uint16_t(int(Be16(o.shape, 6)) + dy));
+      if (part_name == u"REGULATION") {
+        if (o.ctrl.size() < 4 || Be32(o.ctrl, 0) != 0x232D) return false;
+        Put32(o.ctrl, 0, kAc4KeysRowButtonBase + uint32_t(row));
+      }
+      std::u16string new_name = part_name;
+      if (part_name == u"obj1") {
+        // A label set from code: the same kind of text as the value ("name"), so
+        // it can be changed by name, laid out where the Regulations label sits.
+        Object label = *action_source;
+        Put16(label.shape, 0, uint16_t(left + 12));
+        Put16(label.shape, 2, Be16(o.shape, 2) + 3);
+        Put16(label.shape, 4, uint16_t(left + 12 + 300));
+        Put16(label.shape, 6, Be16(o.shape, 6) - 1);
+        o = label;
+        new_name = u"KeyLabel";
+      } else if (part_name == u"name") {
+        new_name = u"KeyValue";
+      } else {
+        new_name += u"_k";
+      }
+      new_name.push_back(char16_t(u'0' + row));
+      o.name = layout.AddString(new_name);
+      dialog.objects.push_back(std::move(o));
+    }
+  }
+  // The right panel lists the controls, one text object per line (a text holds one line).
+  for (int line = 0; line < 5; ++line) {
+    Object hint = *action_source;
+    const int top = 216 + 44 * line;
+    Put16(hint.shape, 0, 722);
+    Put16(hint.shape, 2, uint16_t(top));
+    Put16(hint.shape, 4, 1170);
+    Put16(hint.shape, 6, uint16_t(top + 36));
+    std::u16string hint_name = u"KeyHint";
+    hint_name.push_back(char16_t(u'0' + line));
+    hint.name = layout.AddString(hint_name);
+    dialog.objects.push_back(std::move(hint));
+  }
+  // The focus cursor must come after the rows (it is drawn in object order).
+  for (size_t i = 0; i < dialog.objects.size(); ++i) {
+    if (name_of(dialog.objects[i]) == u"Cursor") {
+      Object cursor = std::move(dialog.objects[i]);
+      dialog.objects.erase(dialog.objects.begin() + i);
+      dialog.objects.push_back(std::move(cursor));
+      break;
+    }
+  }
+  layout.Dialogs().push_back(std::move(dialog));
+  return true;
+}
+
+// A KEYBOARD KEYS button on CONTROL OPTIONS, right of KEY CONFIGURATION: copies
+// of that button's frame, button and label.
+bool AddKeysButton(Layout& layout) {
+  Object* dialog = layout.Dialog(u"GameOption");
+  if (!dialog) return false;
+  struct Part {
+    const char16_t* source;
+    const char16_t* copy;
+  };
+  static constexpr Part kParts[] = {{u"object2", u"KeysFrame"}, {u"KeyAssign", u"KeysButton"}, {u"object3", u"KeysLabel"}};
+  constexpr int kDx = 745, kWider = 110;  // right edge at x = 1168, level with the VIBRATION and MOUSE SPEED bars
+  for (const Part& part : kParts) {
+    int at = -1;
+    for (size_t i = 0; i < dialog->objects.size(); ++i) {
+      if (layout.String(dialog->objects[i].name) == part.source) at = int(i);
+    }
+    if (at < 0) return false;
+    Object o = dialog->objects[at];
+    const std::u16string source_name = layout.String(o.name);
+    o.name = layout.AddString(part.copy);
+    if (o.shape.size() < 8) return false;
+    // KEYBOARD CONFIGURATION is as long as CONTROLLER CONFIGURATION: the button and its frame are as wide
+    // as that one, ending at the same right edge as before.
+    const std::u16string copy = part.copy;
+    const bool wide = copy == u"KeysButton" || copy == u"KeysFrame";
+    Put16(o.shape, 0, uint16_t(int(Be16(o.shape, 0)) + kDx - kWider));
+    Put16(o.shape, 4, uint16_t(int(Be16(o.shape, 4)) + kDx - (wide ? 0 : kWider)));
+    if (copy == u"KeysButton") {
+      if (o.ctrl.size() < 4) return false;
+      Put32(o.ctrl, 0, kAc4KeysOpenButtonId);
+    } else {
+      if (copy == u"KeysLabel") {
+        if (o.shape.size() != 36 || o.shape[0x17] != 1) return false;
+        o.shape[0x17] = 0;
+        o.shape.resize(32);
+        Put32(o.shape, 28, layout.AddString(u"KEYBOARD CONFIGURATION"));
+      }
+      layout.CloneScenarioObject(u"Start_GameOption", source_name, o.name);
+    }
+    dialog->objects.insert(dialog->objects.begin() + at + 1, std::move(o));
+  }
+  // The original button reads CONTROLLER CONFIGURATION, to go with KEYBOARD CONFIGURATION. The text
+  // is longer, so the button and its frame grow to the right, and the VIEW ONLY tag moves along.
+  constexpr int kGrow = 110;
+  for (Object& o : dialog->objects) {
+    const std::u16string name = layout.String(o.name);
+    if (o.shape.size() < 8) continue;
+    if (name == u"KeyAssign" || name == u"object2") {
+      Put16(o.shape, 4, uint16_t(int(Be16(o.shape, 4)) + kGrow));
+    } else if (name == u"ConfirmOnly") {
+      Put16(o.shape, 0, uint16_t(int(Be16(o.shape, 0)) + kGrow));
+      Put16(o.shape, 4, uint16_t(int(Be16(o.shape, 4)) + kGrow));
+    } else if (name == u"object3") {
+      if (o.shape.size() != 36 || o.shape[0x17] != 1) return false;
+      o.shape[0x17] = 0;
+      o.shape.resize(32);
+      Put32(o.shape, 28, layout.AddString(u"CONTROLLER CONFIGURATION"));
+    }
+  }
+  // The game's own screen has the same name in its title.
+  if (Object* key_assign = layout.Dialog(u"KeyAssign")) {
+    for (Object& o : key_assign->objects) {
+      if (layout.String(o.name) == u"obj7" && o.shape.size() == 36 && o.shape[0x17] == 1) {
+        o.shape[0x17] = 0;
+        o.shape.resize(32);
+        Put32(o.shape, 28, layout.AddString(u"CONTROLLER CONFIGURATION"));
+      }
+    }
+  }
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Storage device options
 // ---------------------------------------------------------------------------
@@ -1199,7 +1556,8 @@ bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
   // loses its storage device buttons.
   const bool system_menu = InstallBundle(
       game_root, title_cache, "systemsetting", [](Layout& layout) {
-        return PatchSystemMenu(layout) && AddVideoDialog(layout) && RemoveStorageRows(layout);
+        return PatchSystemMenu(layout) && AddVideoDialog(layout) && RemoveStorageRows(layout) &&
+               AddControlRows(layout) && AddKeysButton(layout) && AddKeysDialog(layout);
       });
   // SAVE GAME, LOAD GAME and DELETE GAME lose their CHANGE STORAGE hint. If
   // this one fails the game simply keeps its own copy.

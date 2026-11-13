@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.4.8** · Last updated: 2026-11-12
+**Current version: 0.4.91** · Last updated: 2026-11-13
 
 ## Version numbers
 
@@ -194,6 +194,8 @@ Small items that become 0.x.y releases as they are done.
 - [x] Fuller VIDEO OPTIONS: resolution (listed from the system), display mode, texture filtering, variable refresh. No rendering engine choice: the SDK only has Direct3D 12. Monitor selection left out for now
 - [x] Performance overlay (frame rate, detailed, SDK debug panel) selectable in VIDEO OPTIONS
 - [ ] Controller kept in the background for non-Xbox pads (needs a custom input driver; the SDL driver clears its pads when the window loses focus)
+- [ ] Player 2 bug: a controller in any slot but the first is treated as not signed in. Pressing START on it at the title screen asks "You will need to sign in to save game data... continue without signing in?". Found while testing with a second pad (it landed in slot 1). To do next, now that the 0.4.91 menu work is done. Possible fix: the SDK has a `SharedAssignment` (every pad feeds player 1, players 2 and up report not connected); our `Ac4DeviceAssignment` in ac4_controllers.cpp already wraps the default assignment and could use it instead (or only for pads in slots 1 and up), so any pad works as the signed-in player. Check the game only reads player 1 first.
+- [ ] Players 3 and 4: find out whether the game uses them at all (it is probably single-player apart from Live lobbies, which only ever read player 1). The SDK maps pad number N to player N for four players; a pad in slot 2 or 3 gets the same not-signed-in treatment as player 2. Check which user indexes the game polls (XamInputGetState calls) and whether a fourth pad does anything.
 - [ ] Hide the F-key developer overlays by default (left over from 0.3)
 - [x] Remove the storage device options (CHANGE STORAGE hints, CHANGE SCHEMATIC / PAINT DATA STORAGE in GAME OPTIONS); there is only ever one device on PC
 - [x] Show menus in 16:9 with bars at the sides, like the movies; only gameplay should fill an ultrawide display (gameplay = the player HUD exists)

@@ -7,7 +7,10 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
+#include <mutex>
+#include <string>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -22,12 +25,15 @@
 #include <rex/rex_app.h>
 #include <rex/input/input_system.h>
 #include <rex/ui/keybinds.h>
+#include <rex/ui/virtual_key.h>
+#include <rex/ui/window_listener.h>
 #include <rex/system.h>
 
 #include <rex/input/flags.h>
 
 #include "ac4_controllers.h"
 #include "ac4_hooks.h"
+#include "ac4_keys_menu.h"
 #include "ac4_menu_patch.h"
 #include "ac4_regulations.h"
 #include "ac4_relaunch.h"
@@ -40,6 +46,53 @@ REXCVAR_DECLARE(std::string, user_data_root);
 REXCVAR_DECLARE(std::string, cache_root);
 REXCVAR_DECLARE(bool, ac4_list_settings);
 REXCVAR_DECLARE(bool, ac4_background_input);
+REXCVAR_DECLARE(bool, ac4_keyboard_only);
+
+// Asks the window for the next key the player presses, for the KEYBOARD
+// CONFIGURATION screen. While a request is waiting, key presses are consumed
+// (so they do nothing else); modifier keys alone are skipped so that a
+// combination like Shift+Up can be captured, and Esc cancels.
+class Ac4KeyCapture : public rex::ui::WindowInputListener {
+ public:
+  void Request(std::function<void(std::string)> done) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    done_ = std::move(done);
+  }
+  void Cancel() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    done_ = nullptr;
+  }
+  void OnKeyDown(rex::ui::KeyEvent& e) override {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!done_) return;
+    }
+    e.set_handled(true);
+    if (e.prev_state()) return;  // auto-repeat
+    using VK = rex::ui::VirtualKey;
+    const VK vk = e.virtual_key();
+    if (vk == VK::kShift || vk == VK::kControl || vk == VK::kMenu) return;
+    std::string name;
+    if (vk != VK::kEscape) {
+      name = rex::ui::VirtualKeyToString(vk);
+      if (name.empty()) return;  // not a key the SDK can name
+      if (e.is_alt_pressed()) name = "Alt+" + name;
+      if (e.is_ctrl_pressed()) name = "Ctrl+" + name;
+      if (e.is_shift_pressed()) name = "Shift+" + name;
+    }
+    std::function<void(std::string)> done;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      done = std::move(done_);
+      done_ = nullptr;
+    }
+    if (done) done(name);
+  }
+
+ private:
+  std::mutex mutex_;
+  std::function<void(std::string)> done_;
+};
 
 class Ac4App : public rex::ReXApp {
  public:
@@ -64,6 +117,13 @@ class Ac4App : public rex::ReXApp {
   // elsewhere never reaches the game.) The mouse-over-overlay part of the
   // SDK's test stays.
   void OnPostSetup() override {
+    // Our device assignment (the default, plus the keyboard-only switch).
+    if (runtime()) {
+      if (auto* input = static_cast<rex::input::InputSystem*>(runtime()->input_system())) {
+        input->SetDeviceAssignment(Ac4MakeDeviceAssignment());
+        Ac4SetKeyboardOnly(REXCVAR_GET(ac4_keyboard_only));
+      }
+    }
     if (!REXCVAR_GET(ac4_background_input) || !runtime()) {
       return;
     }
@@ -92,7 +152,9 @@ class Ac4App : public rex::ReXApp {
       // before the folder is mounted: the device lists its files once, when
       // it is set up, and a file added later is invisible to the game (which
       // then copies its own bundle over it).
-      Ac4VideoMenuSetAvailable(Ac4InstallSystemMenuPatch(game_data_root(), cache_dir));
+      const bool menus = Ac4InstallSystemMenuPatch(game_data_root(), cache_dir);
+      Ac4VideoMenuSetAvailable(menus);
+      Ac4KeysMenuSetAvailable(menus);
 
       constexpr const char* kCacheMount = "\\Device\\Ac4Cache";
       auto device =
@@ -407,6 +469,16 @@ class Ac4App : public rex::ReXApp {
     });
     // Changing a setting the game only reads at start-up offers a restart:
     // start the game again, then close this copy.
+    window()->AddInputListener(&key_capture_, 1000);
+    Ac4KeysMenuSetHost({
+        [this](std::function<void(std::string)> done) { key_capture_.Request(std::move(done)); },
+        [this] { key_capture_.Cancel(); },
+        [this](std::vector<std::pair<std::string, std::string>> values) {
+          if (!Ac4UpdateConfigValues(settings_file_, values)) {
+            REXLOG_WARN("[ac4] settings: could not write {}", settings_file_.string());
+          }
+        },
+    });
     Ac4SetRestartHandler([this] {
       app_context().CallInUIThread([this] {
         if (Ac4RelaunchSelf() && window()) {
@@ -423,6 +495,7 @@ class Ac4App : public rex::ReXApp {
 
  private:
   std::thread regulation_worker_;
+  Ac4KeyCapture key_capture_;
   bool config_repaired_ = false;
   std::filesystem::path settings_file_;  // where the VIDEO OPTIONS screen saves
 };

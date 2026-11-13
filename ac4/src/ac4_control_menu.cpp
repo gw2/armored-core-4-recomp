@@ -1,0 +1,335 @@
+// Armored Core 4 - keyboard and mouse rows on the CONTROL OPTIONS screen.
+//
+// The SDK can read the keyboard (and mouse) as a controller: `mnk_mode` turns
+// that on, `mnk_mouse` lets the mouse drive the right stick, `mnk_sensitivity`
+// scales it. Two rows added to the game's CONTROL OPTIONS dialog change them:
+//
+//   INPUT DEVICE       CONTROLLER / KEYBOARD / KEY + MOUSE
+//   MOUSE SENSITIVITY  a slider, 0.25X ... 5X
+//
+// Changes are held until OK, which applies them and writes them to ac4.toml;
+// the back command drops them; DEFAULT selects the standard ones. (Applying
+// them as they are stepped would let a keyboard-only player switch the
+// keyboard off and be left with nothing to press.) The game's own
+// handler for the dialog (sub_823B1C18) does everything else (moving between
+// rows, its own settings), so we only look at left and right on our rows.
+
+#include "ac4_control_menu.h"
+#include "ac4_keys_menu.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <rex/cvar.h>
+#include <rex/hook.h>
+#include <rex/logging.h>
+#include <rex/ppc.h>
+
+#include "ac4_controllers.h"
+#include "ac4_video_menu.h"
+
+REX_EXTERN(sub_821F6198);  // operator new(size, file, line)
+REX_EXTERN(sub_824A7458);  // dialog: set text(dialog, name, text)
+REXCVAR_DECLARE(bool, ac4_keyboard_only);
+
+REX_EXTERN(sub_824A6C08);  // dialog: focus control(dialog, id)
+REX_EXTERN(sub_82384198);  // play a menu sound(id)
+REX_EXTERN(sub_823AFC68);  // slider: fill a bar to a fraction of its frame(dialog, bar, frame, f1)
+REX_EXTERN(__imp__sub_823B1C18);  // the CONTROL OPTIONS dialog's message handler
+
+namespace {
+
+struct Setting {
+  std::vector<std::u16string> options;
+  std::function<int()> get;
+  std::function<void(int)> set;
+  int fallback;
+};
+
+bool GetBool(const char* name) { return rex::cvar::GetFlagByName(name) == "true"; }
+void SetBool(const char* name, bool v) { rex::cvar::SetFlagByName(name, v ? "true" : "false"); }
+
+double GetNumber(const char* name, double fallback) {
+  try {
+    return std::stod(rex::cvar::GetFlagByName(name));
+  } catch (...) {
+    return fallback;
+  }
+}
+
+constexpr double kSensitivities[] = {0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0};
+constexpr int kSensitivityCount = int(sizeof(kSensitivities) / sizeof(kSensitivities[0]));
+
+std::vector<Setting> BuildSettings() {
+  std::vector<Setting> settings;
+  // INPUT DEVICE
+  // CONTROLLER: the pad only. KEYBOARD: keyboard and mouse only, pads ignored. KEY + CON:
+  // keyboard, mouse and pad together. The mouse aims whenever the keyboard is on.
+  settings.push_back({{u"CONTROLLER", u"KEYBOARD", u"KEY + CON"},
+                      [] {
+                        if (!GetBool("mnk_mode")) return 0;
+                        return GetBool("ac4_keyboard_only") ? 1 : 2;
+                      },
+                      [](int v) {
+                        SetBool("mnk_mode", v != 0);
+                        SetBool("mnk_mouse", v != 0);
+                        SetBool("ac4_keyboard_only", v == 1);
+                        Ac4SetKeyboardOnly(v == 1);
+                      },
+                      0});
+  // MOUSE SENSITIVITY
+  Setting sens;
+  for (double s : kSensitivities) {
+    char text[16];
+    std::snprintf(text, sizeof(text), "%gX", s);  // the game's font has no percent sign
+    sens.options.emplace_back(text, text + std::strlen(text));
+  }
+  sens.get = [] {
+    const double value = GetNumber("mnk_sensitivity", 1.0);
+    int best = 0;
+    for (int i = 1; i < kSensitivityCount; ++i) {
+      if (std::abs(kSensitivities[i] - value) < std::abs(kSensitivities[best] - value)) best = i;
+    }
+    return best;
+  };
+  sens.set = [](int v) {
+    char text[32];
+    std::snprintf(text, sizeof(text), "%g", kSensitivities[std::clamp(v, 0, kSensitivityCount - 1)]);
+    rex::cvar::SetFlagByName("mnk_sensitivity", text);
+  };
+  sens.fallback = 3;
+  settings.push_back(std::move(sens));
+  return settings;
+}
+
+// The settings file lines for the current values.
+std::vector<std::pair<std::string, std::string>> FileValues() {
+  const int device = BuildSettings()[0].get();
+  char sens[32];
+  std::snprintf(sens, sizeof(sens), "%g", kSensitivities[BuildSettings()[1].get()]);
+  return {{"mnk_mode", device != 0 ? "true" : "false"},
+          {"ac4_keyboard_only", device == 1 ? "true" : "false"},
+          {"mnk_mouse", device != 0 ? "true" : "false"},
+          {"mnk_sensitivity", sens}};
+}
+
+// --- guest memory helpers -----------------------------------------------------
+
+uint32_t Load32(uint8_t* base, uint32_t addr) {
+  const uint8_t* p = base + addr;
+  return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | uint32_t(p[3]);
+}
+
+void StoreWide(uint8_t* base, uint32_t addr, std::u16string_view text) {
+  uint8_t* p = base + addr;
+  for (char16_t c : text) {
+    *p++ = uint8_t(c >> 8);
+    *p++ = uint8_t(c);
+  }
+  *p++ = 0;
+  *p = 0;
+}
+
+void StoreAscii(uint8_t* base, uint32_t addr, const char* text) {
+  uint8_t* p = base + addr;
+  while (*text) *p++ = uint8_t(*text++);
+  *p = 0;
+}
+
+template <typename Fn>
+uint32_t Call(Fn fn, PPCContext& ctx, uint8_t* base, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0) {
+  ctx.r3.u64 = a;
+  ctx.r4.u64 = b;
+  ctx.r5.u64 = c;
+  fn(ctx, base);
+  return ctx.r3.u32;
+}
+
+// --- state ------------------------------------------------------------------------
+
+constexpr uint32_t kSourceFile = 0x82030BF0;  // "...\\SystemSettingScene.cpp", for the allocator
+constexpr uint32_t kScratchSize = 0x200;
+constexpr uint32_t kScratchNames = 0x000;  // the value objects' names, 0x40 apart
+constexpr uint32_t kScratchText = 0x100;   // text being set
+
+uint32_t g_scratch = 0;
+uint32_t g_dialog = 0;
+bool g_open = false;
+std::vector<int> g_pending;  // the value of each row on screen, not yet applied
+
+std::vector<Setting>& Settings() {
+  static std::vector<Setting> settings = BuildSettings();
+  return settings;
+}
+
+void ShowValues(PPCContext& ctx, uint8_t* base) {
+  if (!g_scratch) return;
+  const uint32_t device_name = g_scratch + kScratchNames, bar_name = g_scratch + kScratchNames + 0x40,
+                 frame_name = g_scratch + kScratchNames + 0x80;
+  // INPUT DEVICE: the option's text.
+  {
+    const Setting& s = Settings()[0];
+    const int value = std::clamp(g_pending[0], 0, int(s.options.size()) - 1);
+    StoreWide(base, g_scratch + kScratchText, s.options[value]);
+    Call(sub_824A7458, ctx, base, g_dialog, device_name, g_scratch + kScratchText);
+  }
+  // MOUSE SENSITIVITY: the bar fills a fraction of its frame, the way the
+  // game draws VIBRATION.
+  {
+    const Setting& s = Settings()[1];
+    const int steps = int(s.options.size());
+    ctx.f1.f64 = double(std::clamp(g_pending[1], 0, steps - 1)) / double(std::max(1, steps - 1));
+    Call(sub_823AFC68, ctx, base, g_dialog, bar_name, frame_name);
+  }
+}
+
+// Which of our rows has the focus, or -1. The dialog keeps its focused
+// control at +0x68 and the control's id at +4.
+int FocusedRow(uint8_t* base) {
+  const uint32_t control = Load32(base, g_dialog + 0x68);
+  if (!control) return -1;
+  const uint32_t id = Load32(base, control + 4);
+  return id >= kAc4ControlRowButtonBase && id < kAc4ControlRowButtonBase + kAc4ControlRowCount
+             ? int(id - kAc4ControlRowButtonBase)
+             : -1;
+}
+
+}  // namespace
+
+void Ac4ControlMenuOnDialogOpen(PPCContext& ctx, uint8_t* base, uint32_t dialog) {
+  if (dialog < 0x1000 || Load32(base, dialog) != kAc4ControlDialogVtable) {
+    return;
+  }
+  const uint64_t result = ctx.r3.u64;
+  if (!g_scratch) {
+    g_scratch = Call(sub_821F6198, ctx, base, kScratchSize, kSourceFile, 1);
+    if (g_scratch) {
+      StoreWide(base, g_scratch + kScratchNames, kAc4ControlDeviceValueName);
+      // The slider function looks its objects up with plain (ASCII) names.
+      StoreAscii(base, g_scratch + kScratchNames + 0x40, "MouseSensBar");
+      StoreAscii(base, g_scratch + kScratchNames + 0x80, "MouseSensBarFrame");
+    }
+  }
+  if (g_scratch) {
+    g_dialog = dialog;
+    g_open = true;
+    g_pending.clear();
+    for (const Setting& s : Settings()) g_pending.push_back(s.get());
+    ShowValues(ctx, base);
+    REXLOG_INFO("[ac4] control options: opened (dialog {:08X})", dialog);
+  }
+  ctx.r3.u64 = result;
+}
+
+void Ac4ControlMenuReset() {
+  g_open = false;
+  g_dialog = 0;
+}
+
+void Ac4ControlMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, uint32_t code) {
+  if (!g_open) {
+    return;
+  }
+  // The caller still needs its own arguments afterwards.
+  const uint64_t r3 = ctx.r3.u64, r4 = ctx.r4.u64, r5 = ctx.r5.u64, lr = ctx.lr;
+  struct Restore {
+    PPCContext& ctx;
+    uint64_t r3, r4, r5, lr;
+    ~Restore() {
+      ctx.r3.u64 = r3;
+      ctx.r4.u64 = r4;
+      ctx.r5.u64 = r5;
+      ctx.lr = lr;
+    }
+  } restore{ctx, r3, r4, r5, lr};
+  constexpr uint32_t kBackCommand = 0x8084, kButtonPressed = 0x8036, kOkButton = 0x232F,
+                     kDefaultButton = 0x2331;
+  if (control_id == kBackCommand) {
+    if (Ac4KeysMenuBusy()) return;  // that is the keyboard screen's back command (or its repeats)
+    g_open = false;  // the pending values are simply dropped
+    REXLOG_INFO("[ac4] control options: left without keeping changes");
+    return;
+  }
+  if ((code >> 16) != kButtonPressed || (code & 0xFFFF) != kAc4ControlDialogId) {
+    return;
+  }
+  if (control_id == kOkButton) {
+    for (int row = 0; row < kAc4ControlRowCount; ++row) Settings()[row].set(g_pending[row]);
+    Ac4SaveSettings(FileValues());
+    g_open = false;
+    REXLOG_INFO("[ac4] control options: settings kept and saved");
+  } else if (control_id == kDefaultButton) {
+    for (int row = 0; row < kAc4ControlRowCount; ++row) g_pending[row] = Settings()[row].fallback;
+    ShowValues(ctx, base);
+  }
+}
+
+// The dialog's message handler: left and right on one of our rows steps its
+// value; everything else (including moving the focus) is the game's.
+REX_HOOK_RAW(sub_823B1C18) {
+  if (Ac4KeysMenuHopFocus(ctx, base)) {
+    return;
+  }
+  if (g_open && ctx.r3.u32 == g_dialog) {
+    const uint64_t lr = ctx.lr;
+    constexpr uint32_t kKeyMessage = 0x180;
+    constexpr uint32_t kKeyLeft = 0x5812, kKeyRight = 0x5813, kStickRight = 0x5822, kStickLeft = 0x5823;
+    const uint32_t message = ctx.r4.u32;
+    const uint32_t type = Load32(base, message), key = Load32(base, message + 4);
+    const int row = FocusedRow(base);
+    // KEYBOARD KEYS sits to the right of KEY CONFIGURATION; the game only
+    // moves focus up and down, so left and right hop between the two here.
+    if (type == kKeyMessage) {
+      const uint32_t focused = Load32(base, g_dialog + 0x68);
+      const uint32_t id = focused ? Load32(base, focused + 4) : 0;
+      constexpr uint32_t kKeyAssignId = 0x2337;
+      const bool to_right = key == kKeyRight || key == kStickRight;
+      const bool to_left = key == kKeyLeft || key == kStickLeft;
+      uint32_t target = 0;
+      if (id == kKeyAssignId && to_right) target = kAc4KeysOpenButtonId;
+      if (id == kAc4KeysOpenButtonId && to_left) target = kKeyAssignId;
+      if (target) {
+        Call(sub_824A6C08, ctx, base, g_dialog, target);
+        Call(sub_82384198, ctx, base, 5);
+        ctx.r3.u64 = 1;
+        return;
+      }
+    }
+    if (type == kKeyMessage && row >= 0) {
+      const bool left = key == kKeyLeft || key == kStickLeft;
+      const bool right = key == kKeyRight || key == kStickRight;
+      // Ignore presses for a moment after a change: a stall reads as the
+      // direction being held and would repeat it (see the VIDEO OPTIONS screen).
+      using clock = std::chrono::steady_clock;
+      static clock::time_point ignore_until{};
+      if ((left || right) && clock::now() >= ignore_until) {
+        ignore_until = clock::now() + std::chrono::milliseconds(250);
+        if (row == 1 && g_pending[0] == 0) {  // MOUSE SPEED: no mouse without the keyboard
+          ctx.r3.u64 = g_dialog;
+          ctx.r4.u64 = message;
+          ctx.lr = lr;
+          return;
+        }
+        const Setting& s = Settings()[row];
+        const int count = int(s.options.size());
+        // A slider stops at its ends; a selector wraps round.
+        const int next = g_pending[row] + (right ? 1 : -1);
+        g_pending[row] = row == 1 ? std::clamp(next, 0, count - 1) : (next % count + count) % count;
+        Call(sub_82384198, ctx, base, 5);
+        ShowValues(ctx, base);
+        ctx.r3.u64 = g_dialog;
+        ctx.r4.u64 = message;
+        ctx.lr = lr;
+      }
+    }
+  }
+  __imp__sub_823B1C18(ctx, base);
+}

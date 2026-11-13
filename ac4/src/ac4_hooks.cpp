@@ -25,6 +25,8 @@
 #include <rex/ppc.h>
 
 #include "ac4_hooks.h"
+#include "ac4_control_menu.h"
+#include "ac4_keys_menu.h"
 #include "ac4_video_menu.h"
 
 REXCVAR_DECLARE(int32_t, video_mode_width);
@@ -423,6 +425,15 @@ REX_HOOK_RAW(sub_824DBE60) {
     ctx.r3.u64 = 1;
     return;
   }
+  // The KEYBOARD CONFIGURATION screen: applies a captured key, opens, and handles
+  // OK, DEFAULT and back.
+  Ac4KeysMenuTick(ctx, base);
+  if (Ac4KeysMenuOnCommand(ctx, base, ctx.r4.u32, ctx.r5.u32)) {
+    ctx.r3.u64 = 1;
+    return;
+  }
+  // OK, DEFAULT and back on CONTROL OPTIONS (never consumed).
+  Ac4ControlMenuOnCommand(ctx, base, ctx.r4.u32, ctx.r5.u32);
   // The VIDEO OPTIONS button and the buttons of the screen it opens.
   if (Ac4VideoMenuOnCommand(ctx, base, ctx.r4.u32, ctx.r5.u32)) {
     ctx.r3.u64 = 1;
@@ -562,15 +573,18 @@ void Ac4ResetDialogTracking() {
   std::lock_guard<std::mutex> lock(g_dialog_mutex);
   g_dialog_stacks.clear();
   g_save_load_open.store(0);
+  Ac4ControlMenuReset();
 }
 
 REX_HOOK_RAW(sub_823800E0) {
+  const uint32_t opened = ctx.r4.u32;
   {
     std::lock_guard<std::mutex> lock(g_dialog_mutex);
     g_dialog_stacks[ctx.r3.u32].push_back(ctx.r4.u32);
     if (IsSaveLoadDialog(base, ctx.r4.u32)) g_save_load_open.fetch_add(1);
   }
   __imp__sub_823800E0(ctx, base);
+  Ac4ControlMenuOnDialogOpen(ctx, base, opened);
 }
 
 REX_HOOK_RAW(sub_82380180) {

@@ -49,6 +49,7 @@
 #include <rex/ui/window.h>
 
 #include "ac4_hooks.h"
+#include "ac4_keys_menu.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -573,6 +574,10 @@ void Ac4VideoMenuSetHost(Ac4VideoHost host) {
 }
 void Ac4VideoMenuSetAvailable(bool available) { g_available = available; }
 
+void Ac4SaveSettings(std::vector<std::pair<std::string, std::string>> values) {
+  if (g_host.save_settings) g_host.save_settings(std::move(values));
+}
+
 bool Ac4VideoMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, uint32_t code) {
   constexpr uint32_t kButtonPressed = 0x8036;
   if (!g_dialog) {
@@ -679,6 +684,7 @@ REX_HOOK_RAW(sub_82349DF0) {
                   scene);
     }
   }
+  Ac4KeysMenuOnSceneSetup(ctx, base, scene);
   ctx.r3.u64 = result;
 }
 
@@ -687,6 +693,11 @@ REX_HOOK_RAW(sub_82348940) {
   const uint32_t scene = ctx.r3.u32;
   __imp__sub_82348940(ctx, base);
   Ac4ResetDialogTracking();
+  {
+    const uint64_t r3 = ctx.r3.u64;
+    Ac4KeysMenuOnSceneTeardown(ctx, base, scene);
+    ctx.r3.u64 = r3;
+  }
   if (g_dialog && scene == g_scene) {
     const uint64_t result = ctx.r3.u64;
     Call(sub_822F6B50, ctx, base, g_dialog, 1);
@@ -701,6 +712,9 @@ REX_HOOK_RAW(sub_82348940) {
 // is the game's code; for our dialog, left / right change the focused row's
 // value and everything else goes to the base handler.
 REX_HOOK_RAW(sub_82349A58) {
+  if (Ac4KeysMenuHandleMessage(ctx, base)) {
+    return;
+  }
   if (!g_dialog || ctx.r3.u32 != g_dialog) {
     __imp__sub_82349A58(ctx, base);
     return;

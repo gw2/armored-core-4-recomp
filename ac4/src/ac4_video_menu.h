@@ -26,6 +26,10 @@ inline constexpr const char16_t* kAc4VideoRowLabels[kAc4VideoRowCount] = {
 };
 
 // What the screen needs from the host application.
+// Writes `key = value` pairs to the settings file through the host. Other
+// screens that have settings of their own use it too.
+void Ac4SaveSettings(std::vector<std::pair<std::string, std::string>> values);
+
 struct Ac4VideoHost {
   // Both may be called on a game thread.
   // Enter or leave fullscreen; `reapply` re-enters it if already there, so a

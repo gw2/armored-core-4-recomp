@@ -12,12 +12,15 @@
 #include "ac4_controllers.h"
 
 #include <algorithm>
+#include <atomic>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include <rex/cvar.h>
+#include <rex/input/device_assignment.h>
 #include <rex/logging.h>
 
 #include "ac4_regulations.h"
@@ -35,6 +38,10 @@ REXCVAR_DEFINE_BOOL(ac4_background_input, true, "AC4",
                     "Needs input_backend = xinput (Xbox-style pads): the SDL driver clears its pad "
                     "when the window loses focus no matter what");
 
+REXCVAR_DEFINE_BOOL(ac4_keyboard_only, false, "AC4",
+                    "Ignore controllers: only the keyboard and mouse control the game (needs mnk_mode). "
+                    "Set by CONTROL OPTIONS > INPUT DEVICE > KEYBOARD");
+
 REXCVAR_DEFINE_BOOL(ac4_auto_controller_db, true, "AC4",
                     "Download the community controller mapping list (gamecontrollerdb.txt) at "
                     "startup when it is missing");
@@ -45,6 +52,31 @@ REXCVAR_DEFINE_STRING(
     "AC4", "Where to download the controller mapping list from");
 
 namespace {
+
+std::atomic<bool> g_keyboard_only{false};
+
+class Ac4DeviceAssignment final : public rex::input::DeviceAssignment {
+ public:
+  void OnDevicesChanged(const std::vector<rex::input::DeviceInfo>& devices) override {
+    slots_.OnDevicesChanged(devices);
+    synthetic_.clear();
+    for (const auto& device : devices) {
+      if (device.synthetic) synthetic_.push_back(device.id);
+    }
+  }
+  void DevicesForUser(uint32_t user_index, std::vector<rex::input::DeviceId>& out) const override {
+    if (!g_keyboard_only.load(std::memory_order_relaxed)) {
+      slots_.DevicesForUser(user_index, out);
+      return;
+    }
+    out.clear();
+    if (user_index == 0) out = synthetic_;
+  }
+
+ private:
+  rex::input::SlotAssignment slots_;
+  std::vector<rex::input::DeviceId> synthetic_;  // the keyboard and mouse (and the stand-in device)
+};
 
 // The list is a few hundred kilobytes of text.
 constexpr uintmax_t kMinSize = 50 * 1024;
@@ -118,3 +150,9 @@ bool Ac4EnsureControllerDb(const std::filesystem::path& db_file) {
               "launch).");
   return true;
 }
+
+std::unique_ptr<rex::input::DeviceAssignment> Ac4MakeDeviceAssignment() {
+  return std::make_unique<Ac4DeviceAssignment>();
+}
+
+void Ac4SetKeyboardOnly(bool on) { g_keyboard_only.store(on, std::memory_order_relaxed); }

@@ -3,6 +3,11 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
+
+namespace rex::input {
+class DeviceAssignment;
+}
 
 // Where the mapping list is kept: <user_root>/gamecontrollerdb.txt.
 inline std::filesystem::path Ac4ControllerDbPath(const std::filesystem::path& user_root) {
@@ -14,6 +19,13 @@ inline std::filesystem::path Ac4ControllerDbPath(const std::filesystem::path& us
 // pad, and the real pad becomes player 2: not signed in, no saves. Tell SDL to
 // leave vJoy alone. Must run before input starts.
 void Ac4IgnoreVirtualControllers();
+
+// Which devices feed which player. Same as the SDK's default (device N feeds player N, the
+// keyboard feeds player 1), but with a switch: while it is on, only the keyboard and mouse
+// feed player 1 and pads are ignored (INPUT DEVICE: KEYBOARD). Install once at start-up;
+// the switch can be flipped any time.
+std::unique_ptr<rex::input::DeviceAssignment> Ac4MakeDeviceAssignment();
+void Ac4SetKeyboardOnly(bool on);
 
 // True if the list should be fetched: automatic download is on and the file
 // is not there yet. Local check only.
