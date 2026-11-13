@@ -234,6 +234,14 @@ void Ac4ControlMenuReset() {
   g_dialog = 0;
 }
 
+namespace {
+// The game's own CONTROLLER CONFIGURATION screen opens on top of this one. Its back (and OK) commands
+// pass through here too, and say nothing about which screen they belong to, so a trip into it is
+// tracked: the next back command, and the repeats the game sends of it, are that screen's.
+bool g_in_sub_screen = false;
+std::chrono::steady_clock::time_point g_sub_busy_until{};
+}  // namespace
+
 void Ac4ControlMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, uint32_t code) {
   if (!g_open) {
     return;
@@ -252,7 +260,25 @@ void Ac4ControlMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id
   } restore{ctx, r3, r4, r5, lr};
   constexpr uint32_t kBackCommand = 0x8084, kButtonPressed = 0x8036, kOkButton = 0x232F,
                      kDefaultButton = 0x2331;
+  constexpr uint32_t kKeyAssignButton = 0x2337;
+  if (control_id == kKeyAssignButton && (code >> 16) == kButtonPressed && (code & 0xFFFF) == kAc4ControlDialogId) {
+    g_in_sub_screen = true;  // CONTROLLER CONFIGURATION was opened
+    return;
+  }
+  // OK or DEFAULT of another screen (not this dialog's): that screen is closing.
+  if ((control_id == kOkButton || control_id == kDefaultButton) && (code >> 16) == kButtonPressed &&
+      (code & 0xFFFF) != kAc4ControlDialogId) {
+    if (g_in_sub_screen) g_sub_busy_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1200);
+    g_in_sub_screen = false;
+    return;
+  }
   if (control_id == kBackCommand) {
+    if (g_in_sub_screen) {  // the sub-screen's back: not ours
+      g_in_sub_screen = false;
+      g_sub_busy_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1200);
+      return;
+    }
+    if (std::chrono::steady_clock::now() < g_sub_busy_until) return;  // repeats of that back command
     if (Ac4KeysMenuBusy()) return;  // that is the keyboard screen's back command (or its repeats)
     g_open = false;  // the pending values are simply dropped
     REXLOG_INFO("[ac4] control options: left without keeping changes");

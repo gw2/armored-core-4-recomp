@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.92 – 2026-11-13
+
+CONTROL OPTIONS no longer goes dead after a trip into CONTROLLER CONFIGURATION.
+
+- Fixed: after opening the game's own CONTROLLER CONFIGURATION screen and backing
+  out, INPUT DEVICE and MOUSE SPEED could no longer be saved. The game sends a back
+  command (and several repeats of it) with nothing to say which screen it belongs to,
+  and CONTROL OPTIONS took the other screen's back command as its own and shut itself
+  off. A trip into that screen is now tracked, so its back command, its OK or DEFAULT,
+  and the repeats are not taken for CONTROL OPTIONS' own. (0.4.91 had fixed the same
+  thing for the KEYBOARD CONFIGURATION screen only.)
+- New test `tools\screen_test.ps1`: goes into each screen we added items to and back
+  out, then checks that the keyboard screen still opens and that CONTROL OPTIONS still
+  saves a change to INPUT DEVICE (read from the game log and `ac4.toml`, not by eye).
+  Covers the keyboard and controller configuration screens, the key guide popup,
+  GAME OPTIONS, REGULATIONS, SAVE, LOAD, DELETE, VIDEO OPTIONS (back, abandon, OK)
+  and the two quit prompts. All 17 trips pass. The settings file is put back
+  afterwards. Needs the virtual pad (see 0.4.91), so a real controller in slot 0
+  must be switched off.
+
 ## 0.4.91 – 2026-11-13
 
 Keyboard and mouse in CONTROL OPTIONS, and a KEYBOARD CONFIGURATION screen.
