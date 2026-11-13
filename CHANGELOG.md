@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.95 – 2026-11-13
+
+Players 2 to 4: sign-in and separate save profiles (off by default, `ac4_local_profiles`).
+
+- The game treats the first pad to press START as player 1 but keeps using that pad's Xbox
+  slot (1 to 4) for the profile and saves. The SDK only has a profile for player 1, so START
+  from a pad in any other slot asked to sign in and never reached the menu (tested with
+  virtual pads in slots 2, 3 and 4).
+- New setting `ac4_local_profiles` (default off while it is tested): players 2 to 4 count as
+  signed in, so START from any pad starts the game, and each of them gets their own save
+  profile. The save-data calls (create, enumerate, delete, get creator) see the asking
+  player's profile ID for the length of the call: player 1 keeps the SDK's
+  (`B13EBABEBABEBABE`), the others get the next numbers, so their saves live in their own
+  folders next to player 1's under `Saved Games\Armored Core 4`.
+- Checked: with it on, player 1 still sees its save on LOAD GAME and players 2 and 3 see
+  none (the game's first-run "Select game settings" screen). Not yet tested: creating and
+  loading a save as player 2, player 4 on screen, and the multiplayer menu.
+- New `ac4_log_users` logs which player numbers the game asks the sign-in, save-data and
+  input calls about (testing).
+
 ## 0.4.94 – 2026-11-13
 
 A keyboard layout made for this game, and Mouse Look off by default.

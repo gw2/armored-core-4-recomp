@@ -602,9 +602,13 @@ REX_HOOK_RAW(sub_82380180) {
 
 // sub_8258A5F8(user, state): XamInputGetState. wButtons is a big-endian word
 // at offset 4 of the state; X is 0x4000.
+void Ac4LogUser(const char* call, uint32_t user, uint64_t result);
+
 REX_HOOK_RAW(sub_8258A5F8) {
   const uint32_t state = ctx.r4.u32;
+  const uint32_t user = ctx.r3.u32;
   __imp__sub_8258A5F8(ctx, base);
+  Ac4LogUser("InputGetState", user, ctx.r3.u64);
   if (state && g_save_load_open.load() > 0 && REXCVAR_GET(ac4_block_change_storage)) {
     base[state + 4] &= uint8_t(~0x40);
   }

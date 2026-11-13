@@ -27,6 +27,7 @@ set(AC4_SOURCES
     src/ac4_menu_patch.cpp
     src/ac4_mouse_look.cpp
     src/ac4_perf_overlay.cpp
+    src/ac4_profiles.cpp
     src/ac4_relaunch.cpp
   src/ac4_video_menu.cpp
     src/ac4_userdata.cpp
