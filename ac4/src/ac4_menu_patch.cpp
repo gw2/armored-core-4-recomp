@@ -58,7 +58,7 @@ using Bytes = std::vector<uint8_t>;
 
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 27";
+constexpr char kStamp[] = "ac4-system-menu-patch 28";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -1164,7 +1164,7 @@ bool AddKeysDialog(Layout& layout) {
 
   constexpr int kOriginalRowTop = 182, kRowHeight = 38;
   constexpr int kListLeft = 106, kListWidth = 581;   // the list area (obj1's frame)
-  constexpr int kFirstTop = 210, kPitch = 50;        // inside it
+  constexpr int kFirstTop = 210, kPitch = 44;        // inside it
   (void)kRowHeight;
   // Row 0 is the key group (the game's "< MOVE >" box, which is not a row you can focus).
   for (int row = 1; row < kAc4KeysRowCount; ++row) {

@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.4.93 – 2026-11-13
+
+Mouse look done properly, and the keyboard screen shows the keyboard's own keys.
+
+- **Our own mouse device** (`ac4_mouse_look.cpp`). The SDK turned the mouse into the right
+  stick with one formula (movement x sensitivity x 200, each axis cut off on its own).
+  Three things were wrong with that: the movement per poll depends on the frame rate;
+  small movements fell inside the game's stick dead zone and did nothing, which is why
+  even the top speed felt very slow; and a fast flick lost its angle. The new device
+  measures the movement against time (the same speed at 60 and 120 fps), adds the dead
+  zone back onto any movement, and cuts the stick vector off as a circle, so the angle
+  survives a hard flick. The SDK still handles the keys, the mouse capture and the
+  cursor; its own mouse stick is switched off (`mnk_sensitivity` is forced to 0).
+  Verified by injecting mouse movement and logging the stick values (`ac4_log_mouse`).
+- **MOUSE SPEED** (CONTROL OPTIONS) is now the horizontal speed, saved as
+  `ac4_mouse_speed` (default 12x): 1x to 60x, and a new MAX step, where any movement
+  turns at full speed at the angle the mouse moved. The old `mnk_sensitivity` setting is
+  no longer used.
+- **MOUSE group** on KEYBOARD CONFIGURATION: VERTICAL SPEED (0.5X to 3X of horizontal,
+  `ac4_mouse_vertical`) and DEAD ZONE FIX (OFF, LOW, MEDIUM, HIGH, `ac4_mouse_deadzone`;
+  MEDIUM is 0.27 of the stick range, a guess at the game's dead zone to be tuned).
+- **MOUSE LOOK** (CAMERA group, new first row): turns mouse aiming on or off. While on,
+  the four right stick direction rows show MOUSE and cannot be changed, and OK saves them
+  as unassigned; Right Stick Press stays mappable. Turning it off gives back the
+  standard keys. The mouse only aims when INPUT DEVICE is KEYBOARD or KEY + CON and
+  MOUSE LOOK is on (`ac4_mouse_look`, default on). MOUSE SPEED does nothing while it is off.
+- The right panel of KEYBOARD CONFIGURATION lists the keyboard keys that do each thing
+  (ENTER, ESC, the two group keys, the two navigation keys, the A key), read from your
+  current bindings, instead of controller buttons.
+- Fixed: pressing X on the keyboard screen began a key change. X is bound to Start by
+  default; while the screen is open Enter is now the only Start key (restored on leaving,
+  and OK no longer undoes a Start key you changed).
+- `tools\screen_test.ps1` now sets INPUT DEVICE to CONTROLLER itself before it starts.
+- Decision (ROADMAP): the mouse stays a stick. Setting the camera directly would skip the
+  turn limit that depends on the AC's parts, which is unfair.
+
 ## 0.4.92 – 2026-11-13
 
 CONTROL OPTIONS no longer goes dead after a trip into CONTROLLER CONFIGURATION.

@@ -55,6 +55,8 @@ struct Setting {
 };
 
 bool GetBool(const char* name) { return rex::cvar::GetFlagByName(name) == "true"; }
+// MOUSE LOOK (KEYBOARD CONFIGURATION, CAMERA group): whether the mouse aims when the keyboard is on.
+bool MouseLookOn() { return rex::cvar::GetFlagByName("ac4_mouse_look") != "false"; }
 void SetBool(const char* name, bool v) { rex::cvar::SetFlagByName(name, v ? "true" : "false"); }
 
 double GetNumber(const char* name, double fallback) {
@@ -65,7 +67,9 @@ double GetNumber(const char* name, double fallback) {
   }
 }
 
-constexpr double kSensitivities[] = {0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0};
+// The speed of our own mouse look (ac4_mouse_look.cpp): the movement of each frame x this x 200 (of 32767).
+// The last step is MAX: any movement turns at full speed, at the angle the mouse moved.
+constexpr double kSensitivities[] = {1.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 45.0, 60.0, 1000.0};
 constexpr int kSensitivityCount = int(sizeof(kSensitivities) / sizeof(kSensitivities[0]));
 
 std::vector<Setting> BuildSettings() {
@@ -80,7 +84,7 @@ std::vector<Setting> BuildSettings() {
                       },
                       [](int v) {
                         SetBool("mnk_mode", v != 0);
-                        SetBool("mnk_mouse", v != 0);
+                        SetBool("mnk_mouse", v != 0 && MouseLookOn());
                         SetBool("ac4_keyboard_only", v == 1);
                         Ac4SetKeyboardOnly(v == 1);
                       },
@@ -93,7 +97,7 @@ std::vector<Setting> BuildSettings() {
     sens.options.emplace_back(text, text + std::strlen(text));
   }
   sens.get = [] {
-    const double value = GetNumber("mnk_sensitivity", 1.0);
+    const double value = GetNumber("ac4_mouse_speed", 12.0);
     int best = 0;
     for (int i = 1; i < kSensitivityCount; ++i) {
       if (std::abs(kSensitivities[i] - value) < std::abs(kSensitivities[best] - value)) best = i;
@@ -103,9 +107,9 @@ std::vector<Setting> BuildSettings() {
   sens.set = [](int v) {
     char text[32];
     std::snprintf(text, sizeof(text), "%g", kSensitivities[std::clamp(v, 0, kSensitivityCount - 1)]);
-    rex::cvar::SetFlagByName("mnk_sensitivity", text);
+    rex::cvar::SetFlagByName("ac4_mouse_speed", text);
   };
-  sens.fallback = 3;
+  sens.fallback = 5;  // 12x
   settings.push_back(std::move(sens));
   return settings;
 }
@@ -117,8 +121,8 @@ std::vector<std::pair<std::string, std::string>> FileValues() {
   std::snprintf(sens, sizeof(sens), "%g", kSensitivities[BuildSettings()[1].get()]);
   return {{"mnk_mode", device != 0 ? "true" : "false"},
           {"ac4_keyboard_only", device == 1 ? "true" : "false"},
-          {"mnk_mouse", device != 0 ? "true" : "false"},
-          {"mnk_sensitivity", sens}};
+          {"mnk_mouse", device != 0 && MouseLookOn() ? "true" : "false"},
+          {"ac4_mouse_speed", sens}};
 }
 
 // --- guest memory helpers -----------------------------------------------------
@@ -338,7 +342,7 @@ REX_HOOK_RAW(sub_823B1C18) {
       static clock::time_point ignore_until{};
       if ((left || right) && clock::now() >= ignore_until) {
         ignore_until = clock::now() + std::chrono::milliseconds(250);
-        if (row == 1 && g_pending[0] == 0) {  // MOUSE SPEED: no mouse without the keyboard
+        if (row == 1 && (g_pending[0] == 0 || !MouseLookOn())) {  // MOUSE SPEED: no mouse without the keyboard or Mouse Look
           ctx.r3.u64 = g_dialog;
           ctx.r4.u64 = message;
           ctx.lr = lr;

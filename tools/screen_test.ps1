@@ -15,6 +15,13 @@ $root = Split-Path $PSScriptRoot -Parent
 $log = "$root\ac4\run.log"
 $toml = Join-Path $env:USERPROFILE 'Saved Games\Armored Core 4\ac4.toml'
 Copy-Item $toml "$root\work\ac4.toml.before_screen_test" -Force
+# The scenarios start from INPUT DEVICE = CONTROLLER whatever the settings file says (they are put back at the end).
+$text = Get-Content $toml -Raw
+foreach ($line in 'mnk_mode = false', 'mnk_mouse = false', 'ac4_keyboard_only = false') {
+    $key = $line.Split(' ')[0]
+    if ($text -match "(?m)^$key\s*=") { $text = $text -replace "(?m)^$key\s*=.*$", $line } else { $text = $text.TrimEnd() + "`r`n$line`r`n" }
+}
+Set-Content -Path $toml -Value $text -NoNewline
 
 function Count($pattern) { @(Select-String -Path $log -Pattern $pattern -SimpleMatch -ErrorAction SilentlyContinue).Count }
 function TomlValue($key) {

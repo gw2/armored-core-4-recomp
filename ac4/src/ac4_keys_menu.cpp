@@ -48,6 +48,10 @@ REX_EXTERN(sub_82384198);  // play a menu sound(id)
 REX_EXTERN(sub_824A6FE0);  // dialog: find an object by name (ASCII)(dialog, name) -> object
 REX_EXTERN(sub_824A7B60);  // object: show (non-zero) or hide (0)(object, flag)
 
+REXCVAR_DEFINE_BOOL(ac4_mouse_look, true, "AC4",
+                    "The mouse aims the camera (needs the keyboard on, see INPUT DEVICE). While it is on the right "
+                    "stick keys are unassigned. Set on the KEYBOARD CONFIGURATION screen, CAMERA group");
+
 namespace {
 
 // --- what can be bound ----------------------------------------------------------------
@@ -56,7 +60,13 @@ struct KeyInput {
   const char* label;
   const char* cvar;
   const char* standard;  // the SDK's default
+  bool mouse_look_toggle = false;      // not a key: the MOUSE LOOK on/off row
+  bool locked_by_mouse_look = false;   // a right stick direction: unused while the mouse aims
+  int setting = 0;                     // 1 VERTICAL SPEED, 2 DEAD ZONE FIX: a choice, not a key
 };
+
+// Rows that hold a key (the others are switches and choices).
+bool IsKey(const KeyInput& k) { return !k.mouse_look_toggle && k.setting == 0; }
 
 struct Group {
   const char16_t* name;
@@ -72,10 +82,11 @@ const std::vector<Group>& Groups() {
         {"Left Stick Right", "keybind_lstick_right", "D"},
         {"Left Stick Press", "keybind_lstick_press", "F"}}},
       {u"CAMERA",
-       {{"Right Stick Up", "keybind_rstick_up", "Up"},
-        {"Right Stick Down", "keybind_rstick_down", "Down"},
-        {"Right Stick Left", "keybind_rstick_left", "Left"},
-        {"Right Stick Right", "keybind_rstick_right", "Right"},
+       {{"Mouse Look", nullptr, nullptr, true, false},
+        {"Right Stick Up", "keybind_rstick_up", "Up", false, true},
+        {"Right Stick Down", "keybind_rstick_down", "Down", false, true},
+        {"Right Stick Left", "keybind_rstick_left", "Left", false, true},
+        {"Right Stick Right", "keybind_rstick_right", "Right", false, true},
         {"Right Stick Press", "keybind_rstick_press", "K"}}},
       {u"BUTTONS",
        {{"A Button", "keybind_a", "Semicolon,Space"},
@@ -94,6 +105,8 @@ const std::vector<Group>& Groups() {
         {"D-Pad Right", "keybind_dpad_right", "Shift+Right"}}},
       {u"START",
        {{"Start", "keybind_start", "X,Return"}, {"Back", "keybind_back", "Z,Tab"}}},
+      {u"MOUSE",
+       {{"Vertical Speed", nullptr, nullptr, false, false, 1}, {"Dead Zone Fix", nullptr, nullptr, false, false, 2}}},
   };
   return groups;
 }
@@ -102,7 +115,8 @@ const std::vector<Group>& Groups() {
 std::vector<const KeyInput*> AllInputs() {
   std::vector<const KeyInput*> all;
   for (const Group& g : Groups())
-    for (const KeyInput& k : g.inputs) all.push_back(&k);
+    for (const KeyInput& k : g.inputs)
+      if (IsKey(k)) all.push_back(&k);
   return all;
 }
 
@@ -199,8 +213,75 @@ uint32_t SetText(PPCContext& ctx, uint8_t* base, uint32_t object_name, std::u16s
 // Index into the all-inputs list of group g's i-th input.
 int FlatIndex(int group, int i) {
   int n = 0;
-  for (int g = 0; g < group; ++g) n += int(Groups()[g].inputs.size());
-  return n + i;
+  for (int g = 0; g < group; ++g)
+    for (const KeyInput& k : Groups()[g].inputs)
+      if (IsKey(k)) ++n;
+  const auto& inputs = Groups()[group].inputs;
+  for (int j = 0; j < i; ++j)
+    if (IsKey(inputs[j])) ++n;
+  return n;
+}
+
+bool g_mouse_look = true;  // MOUSE LOOK as shown on the screen (kept with OK)
+
+// The two choices of the MOUSE group: what each can be, and what it writes (a number in a setting).
+struct ChoiceDef {
+  const char* cvar;
+  std::vector<std::u16string> names;
+  std::vector<double> values;
+  int standard;
+};
+const ChoiceDef& Choice(int setting) {
+  static const ChoiceDef defs[3] = {
+      {nullptr, {}, {}, 0},
+      {"ac4_mouse_vertical", {u"0.5X", u"0.75X", u"1X", u"1.25X", u"1.5X", u"2X", u"3X"}, {0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0}, 2},
+      {"ac4_mouse_deadzone", {u"OFF", u"LOW", u"MEDIUM", u"HIGH"}, {0.0, 0.15, 0.27, 0.4}, 2},
+  };
+  return defs[setting];
+}
+int g_choice[3] = {0, 2, 2};  // the chosen entry of each
+
+int NearestChoice(int setting, double value) {
+  const ChoiceDef& d = Choice(setting);
+  int best = 0;
+  for (size_t i = 1; i < d.values.size(); ++i)
+    if (std::abs(d.values[i] - value) < std::abs(d.values[best] - value)) best = int(i);
+  return best;
+}
+
+void CycleChoice(int setting, int direction) {
+  const int n = int(Choice(setting).values.size());
+  g_choice[setting] = ((g_choice[setting] + direction) % n + n) % n;
+}
+
+std::string Number(double v) {
+  char text[32];
+  std::snprintf(text, sizeof(text), "%g", v);
+  return text;
+}
+
+// Whether input `k` can be changed now: the right stick directions are not while the mouse aims.
+bool Locked(const KeyInput& k) { return g_mouse_look && k.locked_by_mouse_look; }
+
+// A key name as the hint list shows it: the preferred key of the binding if it has it, else the first.
+std::u16string HintKey(const char* cvar, const char* prefer) {
+  const std::string value = rex::cvar::GetFlagByName(cvar);
+  std::string pick, first;
+  size_t at = 0;
+  while (at <= value.size()) {
+    const size_t comma = value.find(',', at);
+    std::string key = value.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+    if (first.empty()) first = key;
+    if (prefer && key == prefer) pick = key;
+    if (comma == std::string::npos) break;
+    at = comma + 1;
+  }
+  if (pick.empty()) pick = first;
+  for (char& c : pick) c = char(std::toupper(static_cast<unsigned char>(c)));
+  if (pick == "RETURN") pick = "ENTER";
+  if (pick == "ESCAPE") pick = "ESC";
+  if (pick.empty()) pick = "-";
+  return std::u16string(pick.begin(), pick.end());
 }
 
 int g_help_row = -2;  // the row whose help text is showing
@@ -217,7 +298,17 @@ void ShowHelp(PPCContext& ctx, uint8_t* base) {
     text = kHelpCapturing;
   } else if (row >= 1 && row - 1 < int(Groups()[g_group].inputs.size())) {
     const KeyInput& k = Groups()[g_group].inputs[row - 1];
-    text = std::u16string(k.label, k.label + std::strlen(k.label)) + u": the key for this input.\nEnter changes it (Esc cancels).";
+    if (k.mouse_look_toggle) {
+      text = u"Mouse Look: the mouse aims the camera.\nWhile on, the right stick keys are unassigned.";
+    } else if (k.setting == 1) {
+      text = u"Vertical Speed: how fast the camera tilts\ncompared with how fast it turns. 1X is equal.";
+    } else if (k.setting == 2) {
+      text = u"Dead Zone Fix: makes slow movements count.\nRaise it if they do nothing, lower it if it creeps.";
+    } else if (Locked(k)) {
+      text = std::u16string(k.label, k.label + std::strlen(k.label)) + u": not used while Mouse Look is on.\nTurn Mouse Look off to set it.";
+    } else {
+      text = std::u16string(k.label, k.label + std::strlen(k.label)) + u": the key for this input.\nEnter changes it (Esc cancels).";
+    }
   } else {
     text = kHelp;
   }
@@ -248,13 +339,24 @@ void ShowAll(PPCContext& ctx, uint8_t* base) {
                      : std::u16string());
     if (row == 1) REXLOG_INFO("[ac4] keyboard keys: label row 1 set -> {:08X}", label_result);
     std::u16string value;
-    if (used) value = g_capturing == row ? u"PRESS A KEY" : Display(g_pending[FlatIndex(g_group, i)]);
+    if (used) {
+      const KeyInput& k = group.inputs[i];
+      if (k.mouse_look_toggle) value = g_mouse_look ? u"ON" : u"OFF";
+      else if (k.setting) value = Choice(k.setting).names[g_choice[k.setting]];
+      else if (Locked(k)) value = u"MOUSE";
+      else value = g_capturing == row ? u"PRESS A KEY" : Display(g_pending[FlatIndex(g_group, i)]);
+    }
     SetText(ctx, base, g_scratch + kScratchValueNames + uint32_t(row) * 0x20, value);
   }
   SetText(ctx, base, g_scratch + kScratchTypeName, u"KEYBOARD");
-  static constexpr const char16_t* kHintLines[5] = {u"ENTER   Change the key", u"ESC   Cancel a change", u"LB / RB   Change group",
-                                                    u"UP / DOWN   Choose input", u"OK   Keep the keys"};
-  for (int line = 0; line < 5; ++line) SetText(ctx, base, g_scratch + kScratchHintNames + uint32_t(line) * 0x20, kHintLines[line]);
+  // The keyboard keys that do these things now (the keys bound to the pad buttons the screen answers to).
+  const std::u16string hints[5] = {
+      HintKey("keybind_start", "Return") + u"   Change the key",
+      u"ESC   Cancel a change",
+      HintKey("keybind_left_shoulder", nullptr) + u" / " + HintKey("keybind_right_shoulder", nullptr) + u"   Change group",
+      HintKey("keybind_lstick_up", nullptr) + u" / " + HintKey("keybind_lstick_down", nullptr) + u"   Choose input",
+      HintKey("keybind_a", "Space") + u"   Press OK or DEFAULT"};
+  for (int line = 0; line < 5; ++line) SetText(ctx, base, g_scratch + kScratchHintNames + uint32_t(line) * 0x20, hints[line]);
   ShowHelp(ctx, base);
 }
 
@@ -270,6 +372,25 @@ int FocusedRow(uint8_t* base) {
 void LoadPending() {
   g_pending.clear();
   for (const KeyInput* k : AllInputs()) g_pending.push_back(rex::cvar::GetFlagByName(k->cvar));
+  g_mouse_look = rex::cvar::GetFlagByName("ac4_mouse_look") != "false";
+  for (int s = 1; s <= 2; ++s) {
+    try {
+      g_choice[s] = NearestChoice(s, std::stod(rex::cvar::GetFlagByName(Choice(s).cvar)));
+    } catch (...) {
+      g_choice[s] = Choice(s).standard;
+    }
+  }
+}
+
+// Turns MOUSE LOOK on or off. Turning it off gives back the standard key to a right stick direction that was
+// left unassigned.
+void ToggleMouseLook() {
+  g_mouse_look = !g_mouse_look;
+  if (g_mouse_look) return;
+  const auto all = AllInputs();
+  for (size_t i = 0; i < all.size(); ++i) {
+    if (all[i]->locked_by_mouse_look && g_pending[i].empty()) g_pending[i] = all[i]->standard;
+  }
 }
 
 void CloseDialog(PPCContext& ctx, uint8_t* base) {
@@ -330,17 +451,21 @@ void Ac4KeysMenuOnSceneSetup(PPCContext& ctx, uint8_t* base, uint32_t scene) {
 
 namespace {
 // While this screen is open the keyboard works even if INPUT DEVICE is set to CONTROLLER (Enter,
-// the arrow keys and so on drive the menu, so a key can be changed without a pad). The setting
-// goes back to what it was when the screen closes. Safe to call twice.
+// the arrow keys and so on drive the menu, so a key can be changed without a pad), and Enter is the
+// only key that counts as Start: by default X is bound to Start as well, and pressing it here would
+// begin a key change. Both go back to what they were when the screen closes. Safe to call twice.
 void ForceKeyboard(bool on) {
   static bool forced = false;
-  static std::string previous = "false";
+  static std::string previous = "false", previous_start = "X,Return";
   if (on && !forced) {
     previous = rex::cvar::GetFlagByName("mnk_mode");
+    previous_start = rex::cvar::GetFlagByName("keybind_start");
     rex::cvar::SetFlagByName("mnk_mode", "true");
+    rex::cvar::SetFlagByName("keybind_start", "Return");
     forced = true;
   } else if (!on && forced) {
     rex::cvar::SetFlagByName("mnk_mode", previous);
+    rex::cvar::SetFlagByName("keybind_start", previous_start);
     forced = false;
   }
 }
@@ -386,8 +511,17 @@ bool Ac4KeysMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, u
   if (control_id == 0x8000 && code == 0) {
     using clock = std::chrono::steady_clock;
     const int row = FocusedRow(base);
-    if (g_capturing < 0 && clock::now() >= g_ignore_until && row >= 1 && row - 1 < int(Groups()[g_group].inputs.size()) &&
-        g_host.capture_key) {
+    const bool on_input = row >= 1 && row - 1 < int(Groups()[g_group].inputs.size());
+    if (g_capturing < 0 && clock::now() >= g_ignore_until && on_input &&
+        (Groups()[g_group].inputs[row - 1].mouse_look_toggle || Groups()[g_group].inputs[row - 1].setting != 0)) {
+      g_ignore_until = clock::now() + std::chrono::milliseconds(300);
+      const KeyInput& in = Groups()[g_group].inputs[row - 1];
+      if (in.mouse_look_toggle) ToggleMouseLook(); else CycleChoice(in.setting, 1);
+      Call(sub_82384198, ctx, base, 5);
+      ShowAll(ctx, base);
+    } else if (g_capturing < 0 && clock::now() >= g_ignore_until && on_input && Locked(Groups()[g_group].inputs[row - 1])) {
+      g_ignore_until = clock::now() + std::chrono::milliseconds(300);  // not used while the mouse aims: nothing to change
+    } else if (g_capturing < 0 && clock::now() >= g_ignore_until && on_input && g_host.capture_key) {
       g_ignore_until = clock::now() + std::chrono::milliseconds(300);
       g_capturing = row;
       g_host.capture_key([](std::string name) {
@@ -413,15 +547,29 @@ bool Ac4KeysMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, u
   }
   if ((code >> 16) != kButtonPressed || (code & 0xFFFF) != kAc4KeysDialogId) return false;
   if (control_id == kOkButton) {
+    g_open = false;
+    ForceKeyboard(false);  // back to the INPUT DEVICE and Start key settings before the new keys are applied
     std::vector<std::pair<std::string, std::string>> file;
     const auto all = AllInputs();
     for (size_t i = 0; i < all.size(); ++i) {
-      rex::cvar::SetFlagByName(all[i]->cvar, g_pending[i]);
-      file.emplace_back(all[i]->cvar, "\"" + g_pending[i] + "\"");
+      // While the mouse aims, the right stick directions are unassigned.
+      const std::string value = g_mouse_look && all[i]->locked_by_mouse_look ? std::string() : g_pending[i];
+      rex::cvar::SetFlagByName(all[i]->cvar, value);
+      file.emplace_back(all[i]->cvar, "\"" + value + "\"");
+    }
+    const std::string look = g_mouse_look ? "true" : "false";
+    rex::cvar::SetFlagByName("ac4_mouse_look", look);
+    file.emplace_back("ac4_mouse_look", look);
+    // The mouse only aims when the keyboard is on.
+    const std::string mouse = (g_mouse_look && rex::cvar::GetFlagByName("mnk_mode") == "true") ? "true" : "false";
+    rex::cvar::SetFlagByName("mnk_mouse", mouse);
+    file.emplace_back("mnk_mouse", mouse);
+    for (int s = 1; s <= 2; ++s) {
+      const std::string value = Number(Choice(s).values[g_choice[s]]);
+      rex::cvar::SetFlagByName(Choice(s).cvar, value);
+      file.emplace_back(Choice(s).cvar, value);
     }
     if (g_host.save_settings) g_host.save_settings(std::move(file));
-    g_open = false;
-    ForceKeyboard(false);
     REXLOG_INFO("[ac4] keyboard keys: keys kept and saved");
     CloseDialog(ctx, base);
     return true;
@@ -429,6 +577,8 @@ bool Ac4KeysMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, u
   if (control_id == kDefaultButton) {
     const auto all = AllInputs();
     for (size_t i = 0; i < all.size(); ++i) g_pending[i] = all[i]->standard;
+    g_mouse_look = true;
+    for (int s = 1; s <= 2; ++s) g_choice[s] = Choice(s).standard;
     ShowAll(ctx, base);
     return true;
   }
@@ -477,6 +627,19 @@ bool Ac4KeysMenuHandleMessage(PPCContext& ctx, uint8_t* base) {
         Call(sub_82384198, ctx, base, 5);
         ShowAll(ctx, base);
       }
+    } else if ((left || right) && row >= 1 && row - 1 < int(Groups()[g_group].inputs.size()) &&
+               (Groups()[g_group].inputs[row - 1].mouse_look_toggle || Groups()[g_group].inputs[row - 1].setting != 0)) {
+      static clock::time_point settle{};  // a switch or choice: left and right change it
+      if (clock::now() >= settle) {
+        settle = clock::now() + std::chrono::milliseconds(250);
+        const KeyInput& in = Groups()[g_group].inputs[row - 1];
+        if (in.mouse_look_toggle) ToggleMouseLook(); else CycleChoice(in.setting, right ? 1 : -1);
+        Call(sub_82384198, ctx, base, 5);
+        ShowAll(ctx, base);
+      }
+      ctx.r3.u64 = 0;
+      ctx.lr = lr;
+      return true;
     } else if (row >= 1 && key == kKeyA) {
       ctx.r3.u64 = 0;  // A does nothing on a key row here: Enter changes the key
       ctx.lr = lr;
@@ -506,7 +669,8 @@ void Ac4KeysMenuTick(PPCContext& ctx, uint8_t* base) {
   const uint64_t r3 = ctx.r3.u64, r4 = ctx.r4.u64, r5 = ctx.r5.u64, lr = ctx.lr;
   if (!key->empty() && g_dialog) {
     const int i = g_capturing - 1;
-    if (i >= 0 && i < int(Groups()[g_group].inputs.size())) g_pending[FlatIndex(g_group, i)] = *key;
+    if (i >= 0 && i < int(Groups()[g_group].inputs.size()) && !Groups()[g_group].inputs[i].mouse_look_toggle)
+      g_pending[FlatIndex(g_group, i)] = *key;
   }
   g_capturing = -1;
   g_ignore_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);

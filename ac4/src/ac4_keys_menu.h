@@ -16,12 +16,12 @@
 inline constexpr char kAc4KeysDialogName[] = "KeyboardConfig";
 inline constexpr uint32_t kAc4KeysDialogId = 0x38A;      // after VIDEO OPTIONS' 0x389
 inline constexpr uint32_t kAc4KeysRowButtonBase = 0x2440;  // row i's button id is base + i
-inline constexpr int kAc4KeysRowCount = 6;
+inline constexpr int kAc4KeysRowCount = 7;  // the group, then up to six inputs
 // The button on CONTROL OPTIONS that opens the screen.
 inline constexpr uint32_t kAc4KeysOpenButtonId = 0x2432;
 
 // Initial row labels; rows 1 to 5 are rewritten from code for each group.
-inline constexpr const char16_t* kAc4KeysRowLabels[kAc4KeysRowCount] = {u"KEY GROUP", u"", u"", u"", u"", u""};
+inline constexpr const char16_t* kAc4KeysRowLabels[kAc4KeysRowCount] = {u"KEY GROUP", u"", u"", u"", u"", u"", u""};
 
 // What the screen needs from the host application.
 struct Ac4KeysHost {

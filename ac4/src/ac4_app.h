@@ -34,6 +34,7 @@
 #include "ac4_controllers.h"
 #include "ac4_hooks.h"
 #include "ac4_keys_menu.h"
+#include "ac4_mouse_look.h"
 #include "ac4_menu_patch.h"
 #include "ac4_regulations.h"
 #include "ac4_relaunch.h"
@@ -121,6 +122,7 @@ class Ac4App : public rex::ReXApp {
     if (runtime()) {
       if (auto* input = static_cast<rex::input::InputSystem*>(runtime()->input_system())) {
         input->SetDeviceAssignment(Ac4MakeDeviceAssignment());
+        Ac4InstallMouseLook(input, window());
         Ac4SetKeyboardOnly(REXCVAR_GET(ac4_keyboard_only));
       }
     }

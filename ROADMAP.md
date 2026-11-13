@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.4.92** · Last updated: 2026-11-13
+**Current version: 0.4.93** · Last updated: 2026-11-13
 
 ## Version numbers
 
@@ -196,6 +196,8 @@ Small items that become 0.x.y releases as they are done.
 - [ ] Controller kept in the background for non-Xbox pads (needs a custom input driver; the SDL driver clears its pads when the window loses focus)
 - [ ] Player 2 bug: a controller in any slot but the first is treated as not signed in. Pressing START on it at the title screen asks "You will need to sign in to save game data... continue without signing in?". Found while testing with a second pad (it landed in slot 1). To do next, now that the 0.4.91 menu work is done. Possible fix: the SDK has a `SharedAssignment` (every pad feeds player 1, players 2 and up report not connected); our `Ac4DeviceAssignment` in ac4_controllers.cpp already wraps the default assignment and could use it instead (or only for pads in slots 1 and up), so any pad works as the signed-in player. Check the game only reads player 1 first.
 - [ ] Players 3 and 4: find out whether the game uses them at all (it is probably single-player apart from Live lobbies, which only ever read player 1). The SDK maps pad number N to player N for four players; a pad in slot 2 or 3 gets the same not-signed-in treatment as player 2. Check which user indexes the game polls (XamInputGetState calls) and whether a fourth pad does anything.
+- [ ] Mouse-navigable menus: move the highlight with the mouse, click to press, wheel or click on arrows to change values, drag sliders. Probably possible. The menus are driven by pad messages and every control has a rectangle in the layout (the same rectangles our patch edits), the game already has a call that puts the focus on a control by its id (`sub_824A6C08`) and a command for a button press (0x8036), and the SDK window reports mouse position and clicks. The work: turn the window position into layout coordinates (the menus are a 1280x720 area centred in the window, so ultrawide and resolution changes matter), find the control under the mouse on each screen (needs each dialog's list of buttons and their rects, including ours), and send focus, press and left/right messages. Sliders and selectors need a message for each step or a direct value set. Needs a decision on the cursor (show the system one over the menus only). Do after 0.4.9x settles.
+- [x] ~~Mouse aims the camera directly (not through the stick)~~ (decided against: how fast the AC turns depends on its parts, so a mouse that sets the camera itself would skip that limit and out-turn a controller on the same build, which is unfair, most of all in versus. The mouse therefore stays a stick: full stick is the fastest turn the build allows. Done as far as it goes in 0.4.93: true angle, separate vertical speed, dead zone fix, MAX step)
 - [ ] Hide the F-key developer overlays by default (left over from 0.3)
 - [x] Remove the storage device options (CHANGE STORAGE hints, CHANGE SCHEMATIC / PAINT DATA STORAGE in GAME OPTIONS); there is only ever one device on PC
 - [x] Show menus in 16:9 with bars at the sides, like the movies; only gameplay should fill an ultrawide display (gameplay = the player HUD exists)
