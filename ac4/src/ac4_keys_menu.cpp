@@ -48,7 +48,7 @@ REX_EXTERN(sub_82384198);  // play a menu sound(id)
 REX_EXTERN(sub_824A6FE0);  // dialog: find an object by name (ASCII)(dialog, name) -> object
 REX_EXTERN(sub_824A7B60);  // object: show (non-zero) or hide (0)(object, flag)
 
-REXCVAR_DEFINE_BOOL(ac4_mouse_look, true, "AC4",
+REXCVAR_DEFINE_BOOL(ac4_mouse_look, false, "AC4",
                     "The mouse aims the camera (needs the keyboard on, see INPUT DEVICE). While it is on the right "
                     "stick keys are unassigned. Set on the KEYBOARD CONFIGURATION screen, CAMERA group");
 
@@ -80,36 +80,55 @@ const std::vector<Group>& Groups() {
         {"Left Stick Down", "keybind_lstick_down", "S"},
         {"Left Stick Left", "keybind_lstick_left", "A"},
         {"Left Stick Right", "keybind_lstick_right", "D"},
-        {"Left Stick Press", "keybind_lstick_press", "F"}}},
+        {"L3: Lock On Target", "keybind_lstick_press", "F"}}},
       {u"CAMERA",
        {{"Mouse Look", nullptr, nullptr, true, false},
         {"Right Stick Up", "keybind_rstick_up", "Up", false, true},
         {"Right Stick Down", "keybind_rstick_down", "Down", false, true},
         {"Right Stick Left", "keybind_rstick_left", "Left", false, true},
         {"Right Stick Right", "keybind_rstick_right", "Right", false, true},
-        {"Right Stick Press", "keybind_rstick_press", "K"}}},
+        {"R3: Reset View", "keybind_rstick_press", "V,MMB"}}},
       {u"BUTTONS",
-       {{"A Button", "keybind_a", "Semicolon,Space"},
-        {"B Button", "keybind_b", "Quote,Backspace"},
-        {"X Button", "keybind_x", "L"},
-        {"Y Button", "keybind_y", "P"}}},
+       {{"A: Right Weapon", "keybind_a", "RMB,Return"},
+        {"B: Shoulder Weapon", "keybind_b", "R,Backspace"},
+        {"X: Left Weapon", "keybind_x", "LMB"},
+        {"Y: Over Boost", "keybind_y", "X"}}},
       {u"TRIGGERS",
-       {{"Left Trigger", "keybind_left_trigger", "Q,I"},
-        {"Right Trigger", "keybind_right_trigger", "E,O"},
-        {"Left Bumper", "keybind_left_shoulder", "1"},
-        {"Right Bumper", "keybind_right_shoulder", "3"}}},
+       {{"LT: Boost", "keybind_left_trigger", "Space"},
+        {"RT: Quick Boost", "keybind_right_trigger", "C"},
+        {"LB: Switch Left Wpn", "keybind_left_shoulder", "Q"},
+        {"RB: Switch Right Wpn", "keybind_right_shoulder", "E"}}},
       {u"D-PAD",
-       {{"D-Pad Up", "keybind_dpad_up", "Shift+Up"},
-        {"D-Pad Down", "keybind_dpad_down", "Shift+Down"},
-        {"D-Pad Left", "keybind_dpad_left", "Shift+Left"},
-        {"D-Pad Right", "keybind_dpad_right", "Shift+Right"}}},
+       {{"D-Pad Up", "keybind_dpad_up", "Up"},
+        {"D-Pad Down", "keybind_dpad_down", "Down"},
+        {"D-Pad Left", "keybind_dpad_left", "Left"},
+        {"D-Pad Right", "keybind_dpad_right", "Right"}}},
       {u"START",
-       {{"Start", "keybind_start", "X,Return"}, {"Back", "keybind_back", "Z,Tab"}}},
+       {{"Start: Pause", "keybind_start", "Escape,P"}, {"Back", "keybind_back", "Tab"}}},
       {u"MOUSE",
        {{"Vertical Speed", nullptr, nullptr, false, false, 1}, {"Dead Zone Fix", nullptr, nullptr, false, false, 2}}},
   };
   return groups;
 }
+
+// The SDK's own defaults for the keys we set standards for.
+const char* SdkDefault(const std::string& cvar) {
+  static const std::vector<std::pair<const char*, const char*>> table = {
+      {"keybind_a", "Semicolon,Space"}, {"keybind_b", "Quote,Backspace"}, {"keybind_x", "L"}, {"keybind_y", "P"},
+      {"keybind_left_trigger", "Q,I"}, {"keybind_right_trigger", "E,O"}, {"keybind_left_shoulder", "1"},
+      {"keybind_right_shoulder", "3"}, {"keybind_lstick_up", "W"}, {"keybind_lstick_down", "S"},
+      {"keybind_lstick_left", "A"}, {"keybind_lstick_right", "D"}, {"keybind_lstick_press", "F"},
+      {"keybind_rstick_up", "Up"}, {"keybind_rstick_down", "Down"}, {"keybind_rstick_left", "Left"},
+      {"keybind_rstick_right", "Right"}, {"keybind_rstick_press", "K"}, {"keybind_dpad_up", "Shift+Up"},
+      {"keybind_dpad_down", "Shift+Down"}, {"keybind_dpad_left", "Shift+Left"}, {"keybind_dpad_right", "Shift+Right"},
+      {"keybind_back", "Z,Tab"}, {"keybind_start", "X,Return"}};
+  for (const auto& [name, value] : table)
+    if (cvar == name) return value;
+  return nullptr;
+}
+
+std::string g_configured_start;     // the Start key as configured (before the title screen's extra Enter)
+bool g_start_has_extra_enter = false;
 
 // All inputs in one list, for the pending values.
 std::vector<const KeyInput*> AllInputs() {
@@ -122,12 +141,25 @@ std::vector<const KeyInput*> AllInputs() {
 
 // The text shown for a key list ("Semicolon,Space" -> "SEMICOLON +1").
 std::u16string Display(const std::string& keys) {
-  const size_t comma = keys.find(',');
-  std::string first = keys.substr(0, comma);
-  for (char& c : first) c = char(std::toupper(static_cast<unsigned char>(c)));
-  if (first.empty()) first = "NONE";
-  if (comma != std::string::npos) first += " +" + std::to_string(std::count(keys.begin(), keys.end(), ',')) ;
-  return std::u16string(first.begin(), first.end());
+  // Every key bound to the input, shortened where the screen is narrow: "RMB / ENTER".
+  std::string out;
+  size_t at = 0;
+  while (at <= keys.size()) {
+    const size_t comma = keys.find(',', at);
+    std::string key = keys.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+    while (!key.empty() && key.front() == ' ') key.erase(key.begin());
+    for (char& c : key) c = char(std::toupper(static_cast<unsigned char>(c)));
+    if (key == "RETURN") key = "ENTER";
+    else if (key == "ESCAPE") key = "ESC";
+    else if (key == "BACKSPACE") key = "BKSP";
+    else if (key == "SEMICOLON") key = ";";
+    else if (key == "QUOTE") key = "'";
+    if (!key.empty()) out += (out.empty() ? "" : " / ") + key;
+    if (comma == std::string::npos) break;
+    at = comma + 1;
+  }
+  if (out.empty()) out = "NONE";
+  return std::u16string(out.begin(), out.end());
 }
 
 // --- guest memory helpers -------------------------------------------------------------
@@ -222,7 +254,7 @@ int FlatIndex(int group, int i) {
   return n;
 }
 
-bool g_mouse_look = true;  // MOUSE LOOK as shown on the screen (kept with OK)
+bool g_mouse_look = false;  // MOUSE LOOK as shown on the screen (kept with OK)
 
 // The two choices of the MOUSE group: what each can be, and what it writes (a number in a setting).
 struct ChoiceDef {
@@ -351,11 +383,11 @@ void ShowAll(PPCContext& ctx, uint8_t* base) {
   SetText(ctx, base, g_scratch + kScratchTypeName, u"KEYBOARD");
   // The keyboard keys that do these things now (the keys bound to the pad buttons the screen answers to).
   const std::u16string hints[5] = {
-      HintKey("keybind_start", "Return") + u"   Change the key",
+      u"ENTER   Change the key",
       u"ESC   Cancel a change",
       HintKey("keybind_left_shoulder", nullptr) + u" / " + HintKey("keybind_right_shoulder", nullptr) + u"   Change group",
       HintKey("keybind_lstick_up", nullptr) + u" / " + HintKey("keybind_lstick_down", nullptr) + u"   Choose input",
-      HintKey("keybind_a", "Space") + u"   Press OK or DEFAULT"};
+      HintKey("keybind_a", "Return") + u"   Press OK or DEFAULT"};
   for (int line = 0; line < 5; ++line) SetText(ctx, base, g_scratch + kScratchHintNames + uint32_t(line) * 0x20, hints[line]);
   ShowHelp(ctx, base);
 }
@@ -372,7 +404,7 @@ int FocusedRow(uint8_t* base) {
 void LoadPending() {
   g_pending.clear();
   for (const KeyInput* k : AllInputs()) g_pending.push_back(rex::cvar::GetFlagByName(k->cvar));
-  g_mouse_look = rex::cvar::GetFlagByName("ac4_mouse_look") != "false";
+  g_mouse_look = rex::cvar::GetFlagByName("ac4_mouse_look") == "true";
   for (int s = 1; s <= 2; ++s) {
     try {
       g_choice[s] = NearestChoice(s, std::stod(rex::cvar::GetFlagByName(Choice(s).cvar)));
@@ -401,6 +433,28 @@ void CloseDialog(PPCContext& ctx, uint8_t* base) {
 
 void Ac4KeysMenuSetHost(Ac4KeysHost host) { g_host = std::move(host); }
 void Ac4KeysMenuSetAvailable(bool available) { g_available = available; }
+
+void Ac4KeysApplyDefaultBindings() {
+  // A key still set to the SDK's own default gets this port's standard (the layout on the screen, made for
+  // this game). One that has been changed, or saved with other keys, is left alone.
+  for (const KeyInput* k : AllInputs()) {
+    const char* sdk = SdkDefault(k->cvar);
+    if (sdk && rex::cvar::GetFlagByName(k->cvar) == sdk) rex::cvar::SetFlagByName(k->cvar, k->standard);
+  }
+  // The title screen wants Start and A does nothing there, so Enter counts as Start until the title screen has
+  // been passed; after that Enter is Confirm (A) like in any menu.
+  g_configured_start = rex::cvar::GetFlagByName("keybind_start");
+  if (g_configured_start.find("Return") == std::string::npos) {
+    rex::cvar::SetFlagByName("keybind_start", g_configured_start + ",Return");
+    g_start_has_extra_enter = true;
+  }
+}
+
+void Ac4KeysTitlePassed() {
+  if (!g_start_has_extra_enter) return;
+  rex::cvar::SetFlagByName("keybind_start", g_configured_start);
+  g_start_has_extra_enter = false;
+}
 
 void Ac4KeysMenuOnSceneSetup(PPCContext& ctx, uint8_t* base, uint32_t scene) {
   if (!g_available) return;
@@ -577,7 +631,7 @@ bool Ac4KeysMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, u
   if (control_id == kDefaultButton) {
     const auto all = AllInputs();
     for (size_t i = 0; i < all.size(); ++i) g_pending[i] = all[i]->standard;
-    g_mouse_look = true;
+    g_mouse_look = false;  // the default is off
     for (int s = 1; s <= 2; ++s) g_choice[s] = Choice(s).standard;
     ShowAll(ctx, base);
     return true;

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.94 – 2026-11-13
+
+A keyboard layout made for this game, and Mouse Look off by default.
+
+- **New standard keys**, named after the game's own action on each pad button (CUSTOM A):
+  WASD move; F lock on (L3); V or middle mouse reset view (R3); right mouse right weapon
+  (A, also Enter); left mouse left weapon (X); R or Backspace shoulder weapon (B); X over
+  boost (Y); Space boost (LT); C quick boost (RT); Q and E switch left and right weapon
+  (LB, RB); arrow keys D-pad; Esc or P pause (Start); Tab Back. A key still on the SDK's
+  own default gets the new standard at start-up; one you changed is left alone. DEFAULT on
+  the keyboard screen restores them.
+- Enter counts as Start until the title screen has been passed, then is Confirm.
+- The key column lists every key bound to an input ("RMB / ENTER") instead of "RMB +1".
+- Rows are labelled with the game's action ("A: Right Weapon").
+- **Mouse Look is off by default** (`ac4_mouse_look`); the arrow keys aim until it is turned on.
+
 ## 0.4.93 – 2026-11-13
 
 Mouse look done properly, and the keyboard screen shows the keyboard's own keys.

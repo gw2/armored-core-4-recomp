@@ -36,6 +36,12 @@ struct Ac4KeysHost {
 };
 void Ac4KeysMenuSetHost(Ac4KeysHost host);
 
+// Sets the standard keys (the layout on the KEYBOARD CONFIGURATION screen) for every key still on the SDK's own
+// default, and lets Enter count as Start until the title screen has been passed. Call once at start-up.
+void Ac4KeysApplyDefaultBindings();
+// The title screen has been passed: Enter is Confirm from now on, not Start.
+void Ac4KeysTitlePassed();
+
 // Whether the patched layout (with the dialog in it) was installed.
 void Ac4KeysMenuSetAvailable(bool available);
 

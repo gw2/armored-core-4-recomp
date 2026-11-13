@@ -56,7 +56,7 @@ struct Setting {
 
 bool GetBool(const char* name) { return rex::cvar::GetFlagByName(name) == "true"; }
 // MOUSE LOOK (KEYBOARD CONFIGURATION, CAMERA group): whether the mouse aims when the keyboard is on.
-bool MouseLookOn() { return rex::cvar::GetFlagByName("ac4_mouse_look") != "false"; }
+bool MouseLookOn() { return rex::cvar::GetFlagByName("ac4_mouse_look") == "true"; }
 void SetBool(const char* name, bool v) { rex::cvar::SetFlagByName(name, v ? "true" : "false"); }
 
 double GetNumber(const char* name, double fallback) {

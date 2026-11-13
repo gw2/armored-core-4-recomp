@@ -118,6 +118,7 @@ class Ac4App : public rex::ReXApp {
   // elsewhere never reaches the game.) The mouse-over-overlay part of the
   // SDK's test stays.
   void OnPostSetup() override {
+    Ac4KeysApplyDefaultBindings();
     // Our device assignment (the default, plus the keyboard-only switch).
     if (runtime()) {
       if (auto* input = static_cast<rex::input::InputSystem*>(runtime()->input_system())) {

@@ -194,6 +194,7 @@ REX_HOOK_RAW(sub_8235D268) {
     std::memcpy(base + manager + kAcceptedFlagOffset, one_be, sizeof(one_be));
   }
   REXLOG_INFO("[ac4] title: skipping the Xbox Live regulation check (manager {:08X})", manager);
+  Ac4KeysTitlePassed();
   ctx.r4.u64 = 8;
   sub_8235C930(ctx, base);
 }
