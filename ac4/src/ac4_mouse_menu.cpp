@@ -238,59 +238,26 @@ bool ControlRect(const uint8_t* base, uint32_t c, float& l, float& t, float& r, 
   return false;
 }
 
-// A list whose scroll state is held while the pointer selects rows (see Ac4MouseMenuTick).
-struct ListPin {
-  bool active = false;
-  uint32_t control = 0, expected = 0;
-  uint8_t saved[0x400] = {};  // the list control's words (its scroll state lives in them)
-};
-ListPin pin;
-void PinList(const uint8_t* base, uint32_t control) {
-  pin.active = true;
-  pin.control = control;
-  std::memcpy(pin.saved, base + control, sizeof(pin.saved));
-}
-// The game feeds the list's first-row cell its rectangle every frame (sub_824A4190(cell, rect), a plain copy of four
-// words), shifted a little whenever the selected row is the first or last visible one. While the pointer has the
-// list pinned the cell gets the unshifted grid, so selecting an edge row doesn't make the whole list jump.
-REX_EXTERN(__imp__sub_824A4190);
-REX_HOOK_RAW(sub_824A4190) {
-  // Any row-sized rectangle going into one of the pinned list's cells snaps to the row grid (rows 167 apart from
-  // y 147): the shift is a few pixels, so the nearest grid line is the unshifted position. Which cell holds which row
-  // changes as the list scrolls, so this does not depend on the cell.
-  if (pin.active && PlausibleGuestPointer(pin.control) && ctx.r4.u32 && ctx.r3.u32 >= pin.control &&
-      ctx.r3.u32 < pin.control + 0x400) {
-    const uint32_t r = ctx.r4.u32;
-    const float l = LoadFloat(base, r), t = LoadFloat(base, r + 4), rt = LoadFloat(base, r + 8), b = LoadFloat(base, r + 12);
-    if (rt - l > 1000.0f && b - t > 150.0f && b - t < 185.0f) {
-      const float k = std::round((t - 147.0f) / 167.0f);
-      const float snapped = 147.0f + k * 167.0f;
-      if (std::abs(t - snapped) < 20.0f) {
-        const float nt = snapped, nb = snapped + (b - t);
-        uint32_t wt, wb;
-        std::memcpy(&wt, &nt, 4);
-        std::memcpy(&wb, &nb, 4);
-        Store32(base, r + 4, wt);
-        Store32(base, r + 12, wb);
-      }
-    }
-  }
-  __imp__sub_824A4190(ctx, base);
-}
-
-// Every tick: put the list's scroll words back (all but the selected row), unless something else (the pad) has moved
-// the selection, which ends the pin.
-void KeepListPinned(uint8_t* base) {
-  if (!pin.active) return;
-  if (!PlausibleGuestPointer(pin.control) || Load32(base, pin.control + 0x34) != pin.expected) {
-    pin.active = false;
-    return;
-  }
-  // Only the words that scrolling changes (found by comparing the list before and after a scroll): the first visible
-  // row and the scroll position. Rewriting everything fought the game's own per-frame animation and made the list
-  // flicker.
-  for (uint32_t o : {0x40u, 0x74u})
-    for (uint32_t k = 0; k < 4; ++k) base[pin.control + o + k] = pin.saved[o + k];
+// The game keeps a scrolling list's selected row centred: sub_823891A8(list) answers which row should be first
+// (selected - window / 2, clamped), and the per-frame update tweens the view towards it, so every press of Up or Down
+// scrolls the list. Here the list only scrolls when the selection leaves the rows shown: the answer stays the row
+// already first, unless the selection is above it (then it is the selected row) or below the last shown (then it is
+// the row that puts the selection at the bottom). The pad, the wheel and the mouse all get this, and the mouse can
+// set the selected row directly with nothing to scroll.
+// The list object here is the control + 0x30: +4 selected row, +8 rows shown, +12 rows in all, +16 first row shown.
+REX_EXTERN(__imp__sub_823891A8);
+REX_HOOK_RAW(sub_823891A8) {
+  const uint32_t self = ctx.r3.u32;
+  __imp__sub_823891A8(ctx, base);
+  if (!PlausibleGuestPointer(self)) return;
+  const int32_t selected = int32_t(Load32(base, self + 4)), window = int32_t(Load32(base, self + 8)),
+                total = int32_t(Load32(base, self + 12)), first = int32_t(Load32(base, self + 16));
+  if (window <= 0 || total <= 0 || window > 64 || total > 100000 || selected < 0 || selected >= total || first < 0) return;
+  int32_t target = first;
+  if (selected < first) target = selected;
+  else if (selected > first + window - 1) target = selected - window + 1;
+  const int32_t last_first = std::max(total - window, 0);
+  ctx.r3.u64 = uint64_t(uint32_t(std::clamp(target, 0, last_first)));
 }
 
 // The control under (x, y) in menu space: the last one in the dialog's array wins, as the one drawn on top.
@@ -304,9 +271,13 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
     if (!PlausibleGuestPointer(c)) continue;
     ListGeometry g;
     if ((base[c + 0x14] & 0x40) && ListOf(base, c, g)) {
-      if (x >= g.left && x <= g.right && y >= g.top && y < g.top + g.rows * g.pitch) {
-        const int row = int((y - g.top) / g.pitch);
-        out = {c, Load32(base, c + 4), g.left, g.top + row * g.pitch, g.right, g.top + (row + 1) * g.pitch, true, row};
+      // The rectangle is that of row 0 of the whole list, at 147 - 167 * (first row shown) once scrolled (and sliding
+      // while it scrolls), so a position maps to an absolute row and the first row shown is taken off.
+      const int first = int(Load32(base, c + 0x40));
+      const int index = int(std::floor((y - g.top) / g.pitch));
+      const int row = index - first;
+      if (x >= g.left && x <= g.right && row >= 0 && row < int(g.rows)) {
+        out = {c, Load32(base, c + 4), g.left, g.top + index * g.pitch, g.right, g.top + (index + 1) * g.pitch, true, row};
         return true;
       }
       continue;
@@ -423,7 +394,6 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
   } restore{ctx, r3, r4, r5, r6, lr};
 
-  KeepListPinned(base);  // first, so everything below sees the list as it is pinned
   const auto [w, h] = g_window_size();
   if (w == 0 || h == 0) return;
   const float scale = std::min(float(w) / kMenuWidth, float(h) / kMenuHeight);
@@ -511,31 +481,22 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (over && hit.list) {
     const int selected = int(Load32(base, hit.control + 0x34)), top = int(Load32(base, hit.control + 0x40));
     list_move = top + hit.row - selected;
-    // The pointer sets the selected row (+0x34) directly and pins the rest of the list's state (its scroll position
-    // and animation), because the game recenters the list when a row at the edge of the window is selected and
-    // that would slide other rows under the pointer. The pin ends when the wheel or the pad moves the selection,
-    // and the game scrolls as usual again.
+    // The pointer sets the selected row (+0x34) directly. The list only scrolls when the selection leaves the rows
+    // shown (see sub_823891A8 above), so selecting any shown row, edge rows included, moves nothing.
     if (want_hover && list_move != 0) {
       want_hover = false;
-      if (!pin.active || pin.control != hit.control) PinList(base, hit.control);
       Store32(base, hit.control + 0x34, uint32_t(top + hit.row));
-      pin.expected = uint32_t(top + hit.row);
       if (log) REXLOG_INFO("[ac4] mouse menu: list row {} (selected {}, first {}) set directly", hit.row, selected, top);
     } else if (list_move == 0) {
       want_hover = false;
     }
     if (left_clicks) {
       ClearPendingKeys();
-      if (list_move != 0) {
-        if (!pin.active || pin.control != hit.control) PinList(base, hit.control);
-        Store32(base, hit.control + 0x34, uint32_t(top + hit.row));
-        pin.expected = uint32_t(top + hit.row);
-      }
+      if (list_move != 0) Store32(base, hit.control + 0x34, uint32_t(top + hit.row));
       if (log) REXLOG_INFO("[ac4] mouse menu: click on list row {}", hit.row);
       SendKey(ctx, base, dialog, kKeyConfirm);
     }
   }
-  if (wheel != 0) pin.active = false;
 
   // Hover and click both select the control under the pointer.
   if (over && !hit.list && hit.id != kTabId && (moved || left_clicks) && hit.id != focused_id) {

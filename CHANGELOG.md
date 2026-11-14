@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.98f – 2026-11-14
+
+- Scrolling lists (save slots, schematics, ...) now scroll only when the selection moves past the rows shown, for
+  the pad, the wheel and the mouse (the game kept the selected row centred, so every press scrolled). A hook on the
+  game's "which row should be first" calculation (sub_823891A8) does this.
+- With that, the mouse just sets the selected row: hover and click select any shown row with no scrolling, and
+  sweeping the pointer across the rows no longer moves the list. The earlier pinning and rectangle snapping are gone.
+- The pointer maps to the rows as drawn in a scrolled list (the list's first cell is row 0 of the whole list, so the
+  first row shown is taken off).
+
 ## 0.4.98e – 2026-11-14
 
 - Save-slot lists (LOAD/SAVE/DELETE GAME): the wheel scrolls them and stops when you stop (no backlog of presses).
