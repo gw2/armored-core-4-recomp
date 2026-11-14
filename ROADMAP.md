@@ -142,14 +142,25 @@ research per item.
 
 ## 0.5 – Multiplayer over IP
 
-Goal: two or more players on the port can play versus matches by entering an
-IP address or joining over LAN, with no Xbox Live.
+Goal: two or more players on the port can play versus matches without Xbox Live.
+Plan (decided 2026-11-14):
+
+- **0.4.99: mouse-navigable menus** (see the minor backlog). If it turns out not to be possible, move on to 0.5.0.
+- **0.5.0: SYSTEM LINK working between two copies of the game** running on the same PC or on a LAN. The
+  game already has a SYSTEM LINK path (the console version found another console over Ethernet): its
+  screen opens since 0.4.98 (ENTER MATCH finds no sessions, CREATE MATCH opens the rules screen), so the
+  work is to make a created match visible to a second copy and to run a match.
+- **0.5.1: connect by IP address, and possibly peer-to-peer matchmaking** (a way to find matches without
+  being on the same LAN).
 
 - [ ] Research: what the game's online mode needs from Xbox Live (sign-in, sessions, matchmaking, NAT, voice) and what the SDK already provides for networking
-- [ ] Research: whether the game has any LAN/system-link path, or is Live-only
-- [ ] Stand in for the Live services the lobby depends on (profile sign-in, session create/join, the "latest regulations" gate)
-- [ ] Direct connection by IP address, then LAN discovery if practical
+- [x] Research: whether the game has any LAN/system-link path, or is Live-only (it has one: MULTIPLAYER > SYSTEM LINK > ENTER MATCH / CREATE MATCH; split-screen also exists)
+- [ ] 0.5.0: two copies on one PC see each other's created match (system link discovery: the SDK's sockets, broadcast, XNet key/address calls)
+- [ ] 0.5.0: join the match and reach the lobby, then play a full match between two copies
 - [ ] Both players forced onto the same regulation version
+- [ ] 0.5.1: direct connection by IP address
+- [ ] 0.5.1: possibly peer-to-peer matchmaking (finding matches over the internet, NAT traversal)
+- [ ] Stand in for the Live services the lobby depends on if they turn out to be needed (profile sign-in, "latest regulations" gate)
 - [ ] Test a full match between two PCs
 
 Feasibility: the riskiest milestone. The game's netcode was written for Xbox
@@ -198,7 +209,7 @@ Small items that become 0.x.y releases as they are done.
 - [ ] Players 3 and 4: find out whether the game uses them at all (it is probably single-player apart from Live lobbies, which only ever read player 1). The SDK maps pad number N to player N for four players; a pad in slot 2 or 3 gets the same not-signed-in treatment as player 2. Check which user indexes the game polls (XamInputGetState calls) and whether a fourth pad does anything.
 - [x] ~~SYSTEM LINK freezes the game~~ (fixed in 0.4.98: the SDK's WSAEventSelect stub left sockets blocking; see CHANGELOG)
 - [ ] Split-screen: Player 2's own data. Found 2026-11-14 (virtual pads, tracing with `ac4_log_users`): in SPLIT-SCREEN the second pad's START is accepted (the game finds a user for that controller), then it asks "Load 1P data?"; neither answer opens any save file, and Player 02's SCHEMATICS list shows only the default TYPE-HOGIRE, same as Player 01's, so Player 2 seems to fall back to Player 1's data. Not known whether the real game would show different mechs for a signed-in Player 2 (the default mech appears for everyone, so the AC shown does not prove which save loaded). The prompt is shown when a flag at +0x31D4 of the split-screen object (setup `sub_82319A00`, per-frame `sub_82318C40`, prompt `sub_82318238`) is 0; what YES does was not found. To resume: test with two profiles that have different custom ACs, and trace what the answer handler does. Test helpers used: virtual pads in `work/p2.ps1` (not committed).
-- [ ] Mouse-navigable menus: move the highlight with the mouse, click to press, wheel or click on arrows to change values, drag sliders. Probably possible. The menus are driven by pad messages and every control has a rectangle in the layout (the same rectangles our patch edits), the game already has a call that puts the focus on a control by its id (`sub_824A6C08`) and a command for a button press (0x8036), and the SDK window reports mouse position and clicks. The work: turn the window position into layout coordinates (the menus are a 1280x720 area centred in the window, so ultrawide and resolution changes matter), find the control under the mouse on each screen (needs each dialog's list of buttons and their rects, including ours), and send focus, press and left/right messages. Sliders and selectors need a message for each step or a direct value set. Needs a decision on the cursor (show the system one over the menus only). Do after 0.4.9x settles.
+- [x] Mouse-navigable menus (0.4.99; slot lists and slider dragging still to do): move the highlight with the mouse, click to press, wheel or click on arrows to change values, drag sliders. Probably possible. The menus are driven by pad messages and every control has a rectangle in the layout (the same rectangles our patch edits), the game already has a call that puts the focus on a control by its id (`sub_824A6C08`) and a command for a button press (0x8036), and the SDK window reports mouse position and clicks. The work: turn the window position into layout coordinates (the menus are a 1280x720 area centred in the window, so ultrawide and resolution changes matter), find the control under the mouse on each screen (needs each dialog's list of buttons and their rects, including ours), and send focus, press and left/right messages. Sliders and selectors need a message for each step or a direct value set. Needs a decision on the cursor (show the system one over the menus only). Do after 0.4.9x settles.
 - [x] ~~Mouse aims the camera directly (not through the stick)~~ (decided against: how fast the AC turns depends on its parts, so a mouse that sets the camera itself would skip that limit and out-turn a controller on the same build, which is unfair, most of all in versus. The mouse therefore stays a stick: full stick is the fastest turn the build allows. Done as far as it goes in 0.4.93: true angle, separate vertical speed, dead zone fix, MAX step)
 - [ ] Hide the F-key developer overlays by default (left over from 0.3)
 - [x] Remove the storage device options (CHANGE STORAGE hints, CHANGE SCHEMATIC / PAINT DATA STORAGE in GAME OPTIONS); there is only ever one device on PC

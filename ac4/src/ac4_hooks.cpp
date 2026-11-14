@@ -27,6 +27,7 @@
 #include "ac4_hooks.h"
 #include "ac4_control_menu.h"
 #include "ac4_keys_menu.h"
+#include "ac4_mouse_menu.h"
 #include "ac4_video_menu.h"
 
 REXCVAR_DECLARE(int32_t, video_mode_width);
@@ -426,6 +427,7 @@ REX_HOOK_RAW(sub_824DBE60) {
     ctx.r3.u64 = 1;
     return;
   }
+  Ac4MouseMenuTick(ctx, base);
   // The KEYBOARD CONFIGURATION screen: applies a captured key, opens, and handles
   // OK, DEFAULT and back.
   Ac4KeysMenuTick(ctx, base);
@@ -570,6 +572,20 @@ bool IsSaveLoadDialog(const uint8_t* base, uint32_t dialog) {
 }
 }  // namespace
 
+uint32_t g_last_list = 0;  // the dialog list that was last opened on (guarded by g_dialog_mutex)
+
+// The dialog on top of the list the menus last changed (0 if none is open).
+uint32_t Ac4TopDialog(const uint8_t* base) {
+  (void)base;
+  std::lock_guard<std::mutex> lock(g_dialog_mutex);
+  auto it = g_dialog_stacks.find(g_last_list);
+  if (it != g_dialog_stacks.end() && !it->second.empty()) return it->second.back();
+  for (auto& [list, stack] : g_dialog_stacks) {
+    if (!stack.empty()) return stack.back();
+  }
+  return 0;
+}
+
 void Ac4ResetDialogTracking() {
   std::lock_guard<std::mutex> lock(g_dialog_mutex);
   g_dialog_stacks.clear();
@@ -582,6 +598,7 @@ REX_HOOK_RAW(sub_823800E0) {
   {
     std::lock_guard<std::mutex> lock(g_dialog_mutex);
     g_dialog_stacks[ctx.r3.u32].push_back(ctx.r4.u32);
+    g_last_list = ctx.r3.u32;
     if (IsSaveLoadDialog(base, ctx.r4.u32)) g_save_load_open.fetch_add(1);
   }
   __imp__sub_823800E0(ctx, base);
@@ -609,6 +626,14 @@ REX_HOOK_RAW(sub_8258A5F8) {
   const uint32_t user = ctx.r3.u32;
   __imp__sub_8258A5F8(ctx, base);
   Ac4LogUser("InputGetState", user, ctx.r3.u64);
+  if (user == 0) Ac4MouseMenuTick(ctx, base);  // also from here: the router is not called while a prompt is up
+  if (state && user == 0) {
+    if (const uint16_t extra = Ac4MouseMenuButtons()) {
+      base[state + 4] |= uint8_t(extra >> 8);
+      base[state + 5] |= uint8_t(extra);
+      ctx.r3.u64 = 0;
+    }
+  }
   if (state && g_save_load_open.load() > 0 && REXCVAR_GET(ac4_block_change_storage)) {
     base[state + 4] &= uint8_t(~0x40);
   }

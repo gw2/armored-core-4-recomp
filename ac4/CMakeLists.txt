@@ -9,7 +9,9 @@ file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../VERSION" AC4_RECOMP_VERSION LIMIT_COU
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
              "${CMAKE_CURRENT_LIST_DIR}/../VERSION")
 
-project(ac4 VERSION ${AC4_RECOMP_VERSION} LANGUAGES CXX)
+# CMake wants digits only; a letter suffix (0.4.98a) stays in the version string the game shows.
+string(REGEX MATCH "^[0-9]+\.[0-9]+\.[0-9]+" AC4_CMAKE_VERSION "${AC4_RECOMP_VERSION}")
+project(ac4 VERSION ${AC4_CMAKE_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,6 +28,7 @@ set(AC4_SOURCES
     src/ac4_keys_menu.cpp
     src/ac4_menu_patch.cpp
     src/ac4_mouse_look.cpp
+    src/ac4_mouse_menu.cpp
     src/ac4_perf_overlay.cpp
     src/ac4_profiles.cpp
     src/ac4_relaunch.cpp

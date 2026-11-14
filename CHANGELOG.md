@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.98a – 2026-11-14
+
+(First part of the mouse menus; 0.4.99 is for when they are complete.)
+
+The menus can be used with the mouse.
+
+- Hover a button or row to select it, left click to press it (on a selector or slider row the right half steps up
+  and the left half steps down), the wheel moves up and down, right click goes back. It works in the game's own
+  menus, the yes/no prompts, and the screens added in this port. Turn it off with `ac4_mouse_menus=false`.
+- How: the game's dialogs keep each control's rectangle, so the mouse position is converted to the menu's
+  1280 x 720 space and the game's own focus call is used for hover. Clicks are fed to the game as pad button
+  presses on player 1's pad (the game builds its own messages), which is what makes repeated clicks safe. An
+  earlier attempt that called the dialog's message handler directly crashed on the second click.
+- While a menu is open the mouse pointer is free (not locked for looking around).
+- Not covered: the save-slot lists (DELETE/LOAD/SAVE GAME) do not react to hover or click on a slot; the wheel,
+  right click and keys still work there. Sliders can be stepped, not dragged.
+
 ## 0.4.98 – 2026-11-14
 
 SYSTEM LINK no longer freezes the game.

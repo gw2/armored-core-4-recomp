@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include <fmt/format.h>
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
@@ -39,6 +40,7 @@
 REX_EXTERN(sub_821F6198);  // operator new(size, file, line)
 REX_EXTERN(sub_824A7458);  // dialog: set text(dialog, name, text)
 REXCVAR_DECLARE(bool, ac4_keyboard_only);
+REXCVAR_DEFINE_BOOL(ac4_log_controls, false, "AC4", "Log the controls of the CONTROL OPTIONS dialog when it opens (testing the mouse menus)");
 
 REX_EXTERN(sub_824A6C08);  // dialog: focus control(dialog, id)
 REX_EXTERN(sub_82384198);  // play a menu sound(id)
@@ -229,6 +231,16 @@ void Ac4ControlMenuOnDialogOpen(PPCContext& ctx, uint8_t* base, uint32_t dialog)
     for (const Setting& s : Settings()) g_pending.push_back(s.get());
     ShowValues(ctx, base);
     REXLOG_INFO("[ac4] control options: opened (dialog {:08X})", dialog);
+    if (REXCVAR_GET(ac4_log_controls)) {
+      const uint32_t array = Load32(base, dialog + 0x18), count = Load32(base, dialog + 0x1C);
+      REXLOG_INFO("[ac4] controls: dialog {:08X} has {} controls (array {:08X})", dialog, count, array);
+      for (uint32_t i = 0; i < count && i < 80; ++i) {
+        const uint32_t c = Load32(base, array + i * 4);
+        std::string words;
+        for (uint32_t w = 0; w < 0x70; w += 4) words += fmt::format("{:08X} ", Load32(base, c + w));
+        REXLOG_INFO("[ac4] controls: #{} {:08X} id {:X}: {}", i, c, Load32(base, c + 4), words);
+      }
+    }
   }
   ctx.r3.u64 = result;
 }
@@ -315,6 +327,11 @@ REX_HOOK_RAW(sub_823B1C18) {
     const uint32_t message = ctx.r4.u32;
     const uint32_t type = Load32(base, message), key = Load32(base, message + 4);
     const int row = FocusedRow(base);
+    if (REXCVAR_GET(ac4_log_controls) && type == kKeyMessage) {
+      std::string words;
+      for (uint32_t w = 0; w < 0x40; w += 4) words += fmt::format("{:08X} ", Load32(base, message + w));
+      REXLOG_INFO("[ac4] controls: key message at {:08X}: {}", message, words);
+    }
     // KEYBOARD KEYS sits to the right of KEY CONFIGURATION; the game only
     // moves focus up and down, so left and right hop between the two here.
     if (type == kKeyMessage) {

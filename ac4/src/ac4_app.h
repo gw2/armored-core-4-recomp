@@ -35,6 +35,7 @@
 #include "ac4_hooks.h"
 #include "ac4_keys_menu.h"
 #include "ac4_mouse_look.h"
+#include "ac4_mouse_menu.h"
 #include "ac4_menu_patch.h"
 #include "ac4_regulations.h"
 #include "ac4_relaunch.h"
@@ -473,6 +474,11 @@ class Ac4App : public rex::ReXApp {
     // Changing a setting the game only reads at start-up offers a restart:
     // start the game again, then close this copy.
     window()->AddInputListener(&key_capture_, 1000);
+    window()->AddInputListener(Ac4MouseMenuListener(), 1100);
+    Ac4MouseMenuSetHost({[this]() -> std::pair<uint32_t, uint32_t> {
+      return window() ? std::make_pair(window()->GetActualPhysicalWidth(), window()->GetActualPhysicalHeight())
+                      : std::make_pair(0u, 0u);
+    }});
     Ac4KeysMenuSetHost({
         [this](std::function<void(std::string)> done) { key_capture_.Request(std::move(done)); },
         [this] { key_capture_.Cancel(); },
