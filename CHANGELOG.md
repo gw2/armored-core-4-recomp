@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.98k – 2026-11-14
+
+- Fix: a click on the PRESS START screen did nothing on a fresh boot (it only worked after backing out of a menu; 0.4.98i and
+  0.4.98j shipped with that). The screen is now recognised from the title scene's state (0), not from a dialog.
+- Mission menu: hovering the FIRST STRIKE row (the mission list) moves the focus into the list, and a click does that and
+  presses A (the game's "Accept the mission?" prompt, which has OK/CANCEL buttons that already took the mouse). The list is
+  not made of controls, so its row is a hotspot (x 703 to 993, y 190 to 255); the focus gets into it with the pad's own
+  presses: from SCHEMATICS Left, from ACSIS Up then Left, from SYSTEM Up, Up, Left, with pauses so the focus animation can
+  finish. Only one mission row is available in the test save, so rows below it and the wheel are not done.
+
 ## 0.4.98j – 2026-11-14
 
 - A mouse click skips a full-screen movie (the intro, cutscenes), as START does. Tested on the intro: the click closed
