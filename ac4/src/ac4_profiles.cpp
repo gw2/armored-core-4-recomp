@@ -10,6 +10,8 @@
 #include <cstring>
 #include <mutex>
 #include <set>
+#include <chrono>
+#include <thread>
 #include <string_view>
 #include <tuple>
 
@@ -42,6 +44,9 @@ REX_EXTERN(__imp__sub_8235F1A8);
 REX_EXTERN(__imp__sub_8235F648);
 REX_EXTERN(__imp__sub_8235F2C8);
 REX_EXTERN(__imp__sub_82318C40);
+REX_EXTERN(__imp__sub_82960678);  // WSAEventSelect(socket, event, mask)
+REX_EXTERN(__imp__sub_829606B0);  // WSAWaitForMultipleEvents(count, events, wait_all, timeout, alertable)
+REX_EXTERN(__imp__NetDll_ioctlsocket);
 REX_EXTERN(__imp__sub_8258AFE8);  // wrapper around XamUserCheckPrivilege(user, ...)
 
 void Ac4LogUser(const char* call, uint32_t user, uint64_t result) {
@@ -206,4 +211,36 @@ REX_HOOK_RAW(sub_82318C40) {
   const uint32_t loaded = (uint32_t(base[self + 0x31D4]) << 24) | (uint32_t(base[self + 0x31D5]) << 16) | (uint32_t(base[self + 0x31D6]) << 8) | base[self + 0x31D7];
   __imp__sub_82318C40(ctx, base);
   TraceOnce("SplitScreenStep waiting/flag31D4", waiting, loaded, 0);
+}
+
+// Network calls (testing the SYSTEM LINK hang).
+// WSAEventSelect(socket, event, mask): on the console this also puts the socket in non-blocking mode (the
+// events say when to read). The SDK's version is an empty stub, so the game's sockets stayed blocking, and a
+// recvfrom with no data waited for ever while holding the network lock the main thread needs: choosing SYSTEM
+// LINK froze the whole game. This sets non-blocking mode (blocking again for an empty mask) and reports success.
+REX_HOOK_RAW(sub_82960678) {
+  const uint32_t socket = ctx.r3.u32, event = ctx.r4.u32, mask = ctx.r5.u32;
+  if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] net: WSAEventSelect(socket {:X}, event {:X}, mask {:X})", socket, event, mask);
+  const uint64_t lr = ctx.lr, sp = ctx.r1.u64;
+  const uint32_t scratch = uint32_t(sp) - 0x40;  // below the stack pointer: free while this runs
+  const uint32_t value = mask ? 1 : 0;
+  base[scratch] = uint8_t(value >> 24);
+  base[scratch + 1] = uint8_t(value >> 16);
+  base[scratch + 2] = uint8_t(value >> 8);
+  base[scratch + 3] = uint8_t(value);
+  ctx.r3.u64 = 1;          // caller id
+  ctx.r4.u64 = socket;
+  ctx.r5.u64 = 0x8004667E;  // FIONBIO
+  ctx.r6.u64 = scratch;
+  __imp__NetDll_ioctlsocket(ctx, base);
+  ctx.r1.u64 = sp;
+  ctx.lr = lr;
+  ctx.r3.u64 = 0;          // success
+}
+// WSAWaitForMultipleEvents: the game's network thread polls with a zero timeout in a tight loop, so give the
+// processor a moment each time (the events are never signalled by sockets here anyway).
+REX_HOOK_RAW(sub_829606B0) {
+  const uint32_t timeout = ctx.r6.u32;
+  __imp__sub_829606B0(ctx, base);
+  if (timeout == 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
 }

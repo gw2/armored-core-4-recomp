@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.98 – 2026-11-14
+
+SYSTEM LINK no longer freezes the game.
+
+- Choosing SYSTEM LINK in the multiplayer menu hung the whole game (0 FPS). A stack dump of the hung
+  process showed the cause: the game's network thread was blocked in `recvfrom` (a socket with nothing to read)
+  while holding the network lock the main thread needed. On the console `WSAEventSelect` also puts the socket
+  in non-blocking mode; the SDK's `WSAEventSelect` is an empty stub, so the sockets stayed blocking. The game's
+  `WSAEventSelect` wrapper (`sub_82960678`) now sets non-blocking mode (and reports success), and the network
+  thread's zero-timeout polling sleeps 2 ms instead of spinning.
+- Now SYSTEM LINK opens (ENTER MATCH, CREATE MATCH). ENTER MATCH answers "No sessions found" (there is no other
+  console), CREATE MATCH opens its rules screen, B goes back. About a quarter of a core is used on that screen.
+- New `tools\stack_dump.ps1` prints the call stack of every thread of a hung ac4.exe (the game's recompiled
+  functions show up as sub_XXXXXXXX) using dbghelp and the build's PDB. New `tools\mp_test.ps1` boots with two
+  virtual pads and drives the multiplayer menus; `mp` gets from the title screen to the multiplayer menu in about
+  12 seconds by pressing each button only when it is shown highlighted.
+
 ## 0.4.97 – 2026-11-14
 
 Split-screen tracing (no behaviour change).
