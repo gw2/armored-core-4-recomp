@@ -7,13 +7,14 @@
 #   -Goto name       a destination from menu_map.ps1 (e.g. control, keyboard-keys)
 #   -Tag name        screenshots go to work\<Tag>_pre.png (mission menu), _a (System) and _b (after -Keys/-Goto)
 #   -KeepRunning     leave the game running afterwards
+#   -StopAtMission   stop on the mission menu, straight after loading the save (no other screen visited first)
 #   -BundleDir dir   copy a System menu bundle (systemsetting.000/.001/.002) into the cache first
 #   -FreshCache      remove the cached patched menus first (the game reinstalls them)
 #   -Restore         remove the cached copy afterwards
 # A launch that (re)installs the patched menus mis-navigates (the install lands
 # during the boot keys), so the run repeats itself once in that case.
 param([string]$BundleDir = '', [string]$Tag = 'menu', [string]$Keys = '', [string]$Goto = '',
-      [switch]$Restore, [switch]$MeasureReady, [switch]$KeepRunning, [switch]$FreshCache, [switch]$Retried,
+      [switch]$Restore, [switch]$StopAtMission, [switch]$MeasureReady, [switch]$KeepRunning, [switch]$FreshCache, [switch]$Retried,
       [string[]]$GameArgs = @())
 
 . "$PSScriptRoot\nav.ps1"
@@ -78,6 +79,12 @@ if ($start) {
         Start-Sleep -Milliseconds 150
     }
     Nav-Shot "${Tag}_pre" | Out-Null
+    if ($StopAtMission) {
+        Start-Sleep -Seconds 2
+        "at the mission menu"
+        if (-not $KeepRunning) { Nav-Stop }
+        return
+    }
     if ($MeasureReady) {
         # How long after the regulation line does the mission menu accept input? Press Right
         # every quarter second until SCHEMATICS lights up, and report the time.

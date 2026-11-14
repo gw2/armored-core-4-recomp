@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.98m – 2026-11-14
+
+- Fix: the mission menu's pane switch (0.4.98l) did not work on a fresh launch: the scene object was looked up only near the
+  dialog, but it lives much further away in the heap, so the mouse never found it, the focus stayed in the mission list,
+  and a click on SCHEMATICS/ACSIS/SYSTEM opened the mission prompt instead. The whole heap is searched (16-byte steps, once
+  per dialog, until found), and a stale scene (the menu was left and re-entered) is looked up again.
+- tools/menu_test.ps1 -StopAtMission stops on the mission menu straight after loading the save.
+
 ## 0.4.98l – 2026-11-14
 
 - Mission menu: moving between the buttons and the mission list no longer uses pad presses. The menu's scene object keeps

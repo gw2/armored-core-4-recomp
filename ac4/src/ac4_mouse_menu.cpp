@@ -521,12 +521,15 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0xBC2) mission_menu = true;
       }
     }
+    // A scene that no longer points at the dialog is stale (the menu was left and entered again): look for it again.
+    if (cached_scene && Load32(base, cached_scene + 0x110) != dialog) cached_scene = 0;
     if (mission_menu && !cached_scene) {
       // The scene points at the dialog only once it has set itself up, so look again until it does.
       static auto last_scan = std::chrono::steady_clock::now() - std::chrono::seconds(1);
-      if (std::chrono::steady_clock::now() - last_scan > std::chrono::milliseconds(300)) {
+      if (std::chrono::steady_clock::now() - last_scan > std::chrono::milliseconds(150)) {
         last_scan = std::chrono::steady_clock::now();
-        for (uint32_t a = dialog - 0x40000; a < dialog + 0x40000 && !cached_scene; a += 4) {
+        // Objects are 16-byte aligned; the scene can be anywhere in the heap (about 1.6 MB from the dialog on a fresh launch).
+        for (uint32_t a = 0x83000000; a < 0x88000000 && !cached_scene; a += 16) {
           if (Load32(base, a + 0x110) == dialog && Load32(base, a + 0x11C) <= 1 &&
               PlausibleGuestPointer(Load32(base, a + 0x104)) && PlausibleGuestPointer(Load32(base, a + 0x108)))
             cached_scene = a;
