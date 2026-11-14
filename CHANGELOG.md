@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.98n – 2026-11-14
+
+- The logos before the intro movie (SEGA, ...) are skippable with a click too. They are game scenes, not movies, and START
+  skips each of them; a click now sends START until the title scene has first been created (so only the logos and the
+  intro movie are affected, never gameplay). A run of clicks went from the logos through the intro movie to PRESS START.
+
 ## 0.4.98m – 2026-11-14
 
 - Fix: the mission menu's pane switch (0.4.98l) did not work on a fresh launch: the scene object was looked up only near the

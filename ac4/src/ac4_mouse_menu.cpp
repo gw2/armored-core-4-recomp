@@ -54,7 +54,8 @@ std::atomic<bool> g_moved{false};
 std::atomic<int> g_left_clicks{0}, g_right_clicks{0};
 std::atomic<int> g_wheel{0};
 std::atomic<bool> g_menu_open{false};
-std::atomic<uint32_t> g_title_state{0xFFFF};  // the title scene's state: 0 is PRESS START, 8 the menu (0xFFFF: no scene yet)
+constexpr uint32_t kNoTitleYet = 0xFFFF;
+std::atomic<uint32_t> g_title_state{kNoTitleYet};  // the title scene's state: 0 is PRESS START, 8 the menu (0xFFFF: no scene yet)
 std::atomic<bool> g_left_down{false};
 std::atomic<uint16_t> g_hold{0};          // a pad button held down for the slider being steered
 std::atomic<int> g_slider_updates{0};     // how many times the game has drawn a slider's fill
@@ -91,8 +92,9 @@ class Listener final : public rex::ui::WindowInputListener {
     g_moved = true;
   }
   void OnMouseDown(rex::ui::MouseEvent& e) override {
-    // A click (any button) skips a full-screen movie, and presses START on the PRESS START screen.
-    if (!g_menu_open && (Ac4MovieActive() || g_title_state.load() == 0)) {
+    // A click (any button) skips a full-screen movie or a logo, and presses START on the PRESS START screen. Until the title
+    // scene has first been created only the logos (SEGA, ...) and the intro movie run, and START skips each of them.
+    if (!g_menu_open && (Ac4MovieActive() || g_title_state.load() == 0 || g_title_state.load() == kNoTitleYet)) {
       PushKey(kKeyStart);
       e.set_handled(true);
       return;
@@ -755,7 +757,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
 }
 
 uint16_t Ac4MouseMenuButtons() {
-  if (!g_menu_open.load() && !Ac4MovieActive() && g_title_state.load() != 0) return 0;
+  if (!g_menu_open.load() && !Ac4MovieActive() && g_title_state.load() != 0 && g_title_state.load() != kNoTitleYet) return 0;
   using clock = std::chrono::steady_clock;
   static clock::time_point until{}, gap_until{};
   static uint16_t held = 0;
