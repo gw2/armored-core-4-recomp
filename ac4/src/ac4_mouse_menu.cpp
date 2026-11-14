@@ -15,6 +15,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <string>
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
@@ -366,6 +367,50 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   const float mx = (float(g_x.load()) - ox) / scale, my = (float(g_y.load()) - oy) / scale;
   const bool inside = g_x.load() >= 0 && mx >= 0 && my >= 0 && mx <= kMenuWidth && my <= kMenuHeight;
 
+  // The assembly screen's part picker has left and right arrows that are drawings, not controls. The screen is
+  // recognised by its six page buttons (ids 424 to 429); the picker sits at the bottom middle.
+  static int garage = 0;  // cached per dialog: 1 yes, -1 no
+  static uint32_t garage_dialog = 0;
+  if (garage_dialog != dialog) {
+    garage_dialog = dialog;
+    garage = -1;
+    const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+    for (uint32_t i = 0; i < cnt && i < 400; ++i) {
+      const uint32_t c = Load32(base, arr + i * 4);
+      if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x424) garage = 1;
+    }
+  }
+  if (garage == 1 && inside && my >= 505.0f && my <= 570.0f) {
+    const bool on_left = mx >= 393.0f && mx <= 440.0f, on_right = mx >= 670.0f && mx <= 717.0f;
+    if ((on_left || on_right) && g_left_clicks.load() > 0) {
+      g_left_clicks = 0;
+      PushKey(on_right ? kKeyRight : kKeyLeft);
+      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part picker arrow {}", on_right ? "right" : "left");
+    }
+  }
+  // The slot column (HEAD, CORE, ARMS, LEGS, FCS, GENERATOR, then BOOSTER) is drawn by the screen, not made of controls.
+  // Two words in the dialog's memory hold the selected slot; hovering a row moves it with the pad's own up and down
+  // presses and a click presses it, as with the lists.
+  static bool slot_hover = false;
+  if (g_moved.load()) slot_hover = true;
+  if (garage == 1 && inside && mx >= 105.0f && mx <= 255.0f) {
+    const int row = int((my - 152.0f) / 51.0f);  // rows are 51 apart, the first centred at y 177
+    const uint32_t s0 = Load32(base, dialog + 0x4304), s1 = Load32(base, dialog + 0x5064);
+    if (row >= 0 && row <= 5 && s0 == s1 && s0 <= 5 && !KeysBusy()) {
+      const int diff = row - int(s0);
+      if (diff != 0 && (slot_hover || g_left_clicks.load() > 0) && std::abs(diff) <= 5) {
+        slot_hover = false;
+        for (int i = 0; i < std::abs(diff); ++i) PushKey(diff > 0 ? kKeyDown : kKeyUp);
+        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: slot {} (was {}) -> {} presses", row, s0, diff);
+      } else if (diff == 0 && g_left_clicks.load() > 0) {
+        g_left_clicks = 0;
+        PushKey(kKeyConfirm);
+        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: slot {} pressed", row);
+      } else if (diff == 0) {
+        slot_hover = false;
+      }
+    }
+  }
   Hit hit;
   const bool over = inside && HitTest(base, dialog, mx, my, hit);
   const bool moved = g_moved.exchange(false);

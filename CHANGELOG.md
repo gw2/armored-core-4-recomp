@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.98d – 2026-11-14
+
+- Garage (ASSEMBLY) screen: hovering a slot (HEAD, CORE, ARMS, LEGS, FCS, GENERATOR) selects it, a click presses it,
+  and the part picker's left and right arrows change the part. Not done: the BOOSTER sub-rows, and the arrows
+  could not be seen changing a part because the test save owns one part per slot.
+- tools/garage_goto.ps1 drives the mouse from boot to the assembly screen in about 23 s (one process, waits on the
+  log, not fixed sleeps).
+
 ## 0.4.98c – 2026-11-14
 
 - The SCHEMATICS category selector ("< ALL >") works with the mouse: left half is LB, right half RB.
