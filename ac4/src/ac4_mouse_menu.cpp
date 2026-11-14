@@ -134,6 +134,7 @@ struct Hit {
 // The scrolling lists (the save slots, the schematics) are one control that keeps its own rows: +0x34 is the selected
 // row, +0x40 the first visible row, +0x38 how many rows show, and the first row's cell is a rectangle at +0xE0 or
 // +0xE8 (the rows follow, one cell height apart).
+constexpr uint32_t kTabId = 0xFFFFFFF0u;  // what a hit on that selector reports
 constexpr uint32_t kButtonVtable = 0x820438B8, kPlainVtable = 0x82041160;
 struct ListGeometry {
   float left, top, right, pitch;
@@ -216,7 +217,7 @@ REX_HOOK_RAW(sub_823AFC68) {
 
 // A control's rectangle: the screens' buttons keep it at +0x54, some (the mission menu's) at +0x64.
 bool ControlRect(const uint8_t* base, uint32_t c, float& l, float& t, float& r, float& b) {
-  for (uint32_t off : {0x54u, 0x64u}) {
+  for (uint32_t off : {0x54u, 0x64u, 0x6Cu}) {
     l = LoadFloat(base, c + off);
     t = LoadFloat(base, c + off + 4);
     r = LoadFloat(base, c + off + 8);
@@ -247,10 +248,21 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
       continue;
     }
     const uint32_t id = Load32(base, c + 4);
-    if (id == 0xFFFFFFFFu) continue;       // decoration, not a control that can be pressed
+    if (id == 0xFFFFFFFFu) {
+      // Decoration, except the category selector ("< ALL >") of the schematics screen and the like: a frame about 420
+      // wide and 37 tall near the top, which the shoulder buttons step. It has no control of its own to press.
+      float tl, tt, tr, tb;
+      if ((base[c + 0x14] & 0x40) && ControlRect(base, c, tl, tt, tr, tb) && tr - tl > 380.0f && tr - tl < 460.0f &&
+          tb - tt > 30.0f && tb - tt < 45.0f && tt > 100.0f && tt < 175.0f && x >= tl && x <= tr && y >= tt && y <= tb) {
+        out = {c, kTabId, tl, tt, tr, tb};
+        found = true;
+      }
+      continue;
+    }
     if (!(base[c + 0x14] & 0x40)) continue;  // hidden
     float l, t, r, b;
     if (!ControlRect(base, c, l, t, r, b)) continue;
+    if (id == 0 && (r - l > 300.0f || b - t > 60.0f)) continue;  // panels and frames, not something to press
     if (x >= l && x <= r && y >= t && y <= b) {
       out = {c, id, l, t, r, b};
       found = true;
@@ -395,35 +407,25 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   }
 
   // Hover and click both select the control under the pointer.
-  if (over && !hit.list && (moved || left_clicks) && hit.id != focused_id) {
+  if (over && !hit.list && hit.id != kTabId && (moved || left_clicks) && hit.id != focused_id) {
     if (log)
       REXLOG_INFO("[ac4] mouse menu: focus {:X} at ({:.0f},{:.0f}) rect ({:.0f},{:.0f},{:.0f},{:.0f})", hit.id, mx, my,
                   hit.left, hit.top, hit.right, hit.bottom);
     focus(hit.id);
   }
 
-  if (log && left_clicks) {
-    for (auto [list, d] : Ac4AllDialogs())
-      REXLOG_INFO("[ac4] dialog {:08X} in list {:08X}: vtable {:08X} flags {:08X} {:08X} focus {:08X} controls {}{}", d, list,
-                  Load32(base, d), Load32(base, d + 0x10), Load32(base, d + 0x14), Load32(base, d + 0x68), Load32(base, d + 0x1C),
-                  d == dialog ? " <- top" : "");
-  }
   if (log && left_clicks && !over) {
+    // A click that hit nothing: say what the dialog holds (for working out how a new screen is laid out).
     const uint32_t array = Load32(base, dialog + 0x18), count = Load32(base, dialog + 0x1C);
     REXLOG_INFO("[ac4] mouse menu: click at ({:.0f},{:.0f}) hit nothing; top dialog {:08X} vtable {:08X} ({} controls)", mx, my,
                 dialog, Load32(base, dialog), count);
     for (uint32_t i = 0; i < count && i < 40; ++i) {
       const uint32_t c = Load32(base, array + i * 4);
       if (!PlausibleGuestPointer(c)) continue;
-      if (Load32(base, c) == 0x82041EC0) {
-        std::string w;
-        for (uint32_t o = 0x18; o < 0x1C0; o += 4) w += fmt::format("{:X}:{:X} ", o, Load32(base, c + o));
-        REXLOG_INFO("[ac4]   LIST {}", w);
-      }
-      { float l, t, r, b; const bool ok = ControlRect(base, c, l, t, r, b);
-        REXLOG_INFO("[ac4]   ControlRect {} ({:.0f},{:.0f},{:.0f},{:.0f}) id {:X} visible {}", ok, l, t, r, b, Load32(base, c + 4), (base[c + 0x14] & 0x40) != 0); }
-      REXLOG_INFO("[ac4]   control {:08X} vt {:08X} id {:X} flags {:02X} rect ({:.0f},{:.0f},{:.0f},{:.0f})", c, Load32(base, c), Load32(base, c + 4), base[c + 0x14],
-                  LoadFloat(base, c + 0x54), LoadFloat(base, c + 0x58), LoadFloat(base, c + 0x5C), LoadFloat(base, c + 0x60));
+      float l = 0, t = 0, r = 0, b = 0;
+      const bool ok = ControlRect(base, c, l, t, r, b);
+      REXLOG_INFO("[ac4]   control {:08X} vt {:08X} id {:X} visible {} rect {} ({:.0f},{:.0f},{:.0f},{:.0f})", c, Load32(base, c),
+                  Load32(base, c + 4), (base[c + 0x14] & 0x40) != 0, ok, l, t, r, b);
     }
   }
   // Sliders: pressing on the track steers the slider to the pointer, for as long as the button is down and until it
@@ -454,7 +456,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       continue;
     }
     // A control with no id of its own (the keyboard screen's group selector) steps with the shoulder buttons.
-    const bool tab = hit.id == 0 && hit.right - hit.left < 300.0f && hit.bottom - hit.top < 60.0f;
+    const bool tab = hit.id == kTabId || (hit.id == 0 && hit.right - hit.left < 300.0f && hit.bottom - hit.top < 60.0f);
     const bool right_half = mx >= (hit.left + hit.right) * 0.5f;
     const uint32_t key = tab ? (right_half ? kKeyRB : kKeyLB) : !row ? kKeyConfirm : (right_half ? kKeyRight : kKeyLeft);
     if (log) REXLOG_INFO("[ac4] mouse menu: click on {:X} -> key {:X}", hit.id, key);

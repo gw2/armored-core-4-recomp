@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.98c – 2026-11-14
+
+- The SCHEMATICS category selector ("< ALL >") works with the mouse: left half is LB, right half RB.
+- A big id-less panel could be taken for a slider; panels and frames are now ignored.
+- Still not done: the mission list on the mission menu (its selection is not in the menu's dialog, so the mouse
+  cannot tell which row is current), the title menu, and the garage part lists.
+
 ## 0.4.98b – 2026-11-14 (toward 0.4.99, the mouse menus)
 
 - Sliders: press on the bar and the slider goes to the pointer (drag to keep it following). The game's own
