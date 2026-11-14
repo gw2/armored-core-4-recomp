@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <string>
 
@@ -154,10 +155,11 @@ bool ListOf(const uint8_t* base, uint32_t c, ListGeometry& g) {
   if (vt == kButtonVtable || vt == kPlainVtable) return false;
   const uint32_t rows = Load32(base, c + 0x38), selected = Load32(base, c + 0x34), first = Load32(base, c + 0x40);
   if (rows < 1 || rows > 12 || selected > 5000 || first > 5000) return false;
+  // (row 0 of the whole list sits a row higher for every row scrolled, so the top can be far above the screen)
   for (uint32_t off : {0xE0u, 0xE8u}) {
     const float l = LoadFloat(base, c + off), t = LoadFloat(base, c + off + 4), r = LoadFloat(base, c + off + 8),
                 b = LoadFloat(base, c + off + 12);
-    if (r - l > 500.0f && r - l <= kMenuWidth && b - t >= 20.0f && b - t <= 250.0f && t > -400.0f && t < kMenuHeight) {
+    if (r - l > 500.0f && r - l <= kMenuWidth && b - t >= 20.0f && b - t <= 250.0f && t > -200000.0f && t < kMenuHeight) {
       g = {l, t, r, b - t, rows};
       return true;
     }
@@ -271,13 +273,16 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
     if (!PlausibleGuestPointer(c)) continue;
     ListGeometry g;
     if ((base[c + 0x14] & 0x40) && ListOf(base, c, g)) {
-      // The rectangle is that of row 0 of the whole list, at 147 - 167 * (first row shown) once scrolled (and sliding
-      // while it scrolls), so a position maps to an absolute row and the first row shown is taken off.
-      const int first = int(Load32(base, c + 0x40));
-      const int index = int(std::floor((y - g.top) / g.pitch));
-      const int row = index - first;
+      // The rows shown sit on a fixed grid once settled, whatever the scroll. The list's first-cell rectangle is only
+      // that grid while the list is unscrolled (scrolled, it holds some other cell's position), so the grid top is
+      // remembered from when the list is unscrolled (and defaults to the load screen's 147 if it was never seen so).
+      static std::map<uint32_t, float> grid_top;
+      if (Load32(base, c + 0x40) == 0) grid_top[c] = g.top;
+      const auto known = grid_top.find(c);
+      const float top = known != grid_top.end() ? known->second : 147.0f;
+      const int row = int(std::floor((y - top) / g.pitch));
       if (x >= g.left && x <= g.right && row >= 0 && row < int(g.rows)) {
-        out = {c, Load32(base, c + 4), g.left, g.top + index * g.pitch, g.right, g.top + (index + 1) * g.pitch, true, row};
+        out = {c, Load32(base, c + 4), g.left, top + row * g.pitch, g.right, top + (row + 1) * g.pitch, true, row};
         return true;
       }
       continue;
@@ -463,19 +468,19 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
 
   // A save slot list: hover and click move its selection with the pad's own up and down presses.
   static bool want_hover = false;
-  // The pointer only selects when it really moves (a few pixels, not a nudge), never because the list moved under
-  // it. Selecting a row at the edge of the window makes the game scroll to bring the next row in, which would slide
+  // The pointer only selects when it moves, never because the list moved under it. Selecting a row at the edge of the window makes the game scroll to bring the next row in, which would slide
   // another row under the pointer, so the edge rows are selected by a click only.
   static float hover_x = -1000, hover_y = -1000;
-  if (moved && (std::abs(mx - hover_x) > 8.0f || std::abs(my - hover_y) > 8.0f)) {
+  if (moved && (std::abs(mx - hover_x) > 3.0f || std::abs(my - hover_y) > 3.0f)) {
     want_hover = true;
     hover_x = mx;
     hover_y = my;
   }
   if (wheel != 0) {
+    // The wheel moved the selection, not the pointer: the row under a resting pointer is not selected, but the very
+    // next movement of the pointer selects the row it is on (so hovering works right after scrolling).
     want_hover = false;
-    hover_x = mx;
-    hover_y = my;
+    hover_x = hover_y = -1000;
   }
   int list_move = 0;
   if (over && hit.list) {

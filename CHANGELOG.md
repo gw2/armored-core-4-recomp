@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.98g – 2026-11-14
+
+- Lists: hover works after scrolling a long way (it died after about three rows scrolled, because the list's first-cell
+  rectangle stops being a usable row position). The pointer now uses the row grid remembered from when the list is
+  unscrolled.
+- After a wheel turn, the next pointer movement (even a few pixels) selects the row under the pointer; the row under a
+  resting pointer still is not selected just because the wheel moved the selection.
+
 ## 0.4.98f – 2026-11-14
 
 - Scrolling lists (save slots, schematics, ...) now scroll only when the selection moves past the rows shown, for
