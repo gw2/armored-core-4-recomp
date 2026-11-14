@@ -46,7 +46,7 @@ constexpr uint32_t kSourceFile = 0x82030BF0;  // a file name string in the game,
 // The key messages the dialogs get from the pad (type 0x180, then this code).
 constexpr uint32_t kMessageKey = 0x180;
 constexpr uint32_t kKeyConfirm = 0x5800, kKeyBack = 0x5801, kKeyUp = 0x5810, kKeyDown = 0x5811, kKeyLeft = 0x5812,
-                   kKeyRight = 0x5813, kKeyY = 0x5803, kKeyX = 0x5802, kKeyStart = 0x5814, kKeyLB = 0x5818, kKeyRB = 0x5819, kKeyPause = 0xFFFF;  // a pause in the queue, not a button
+                   kKeyRight = 0x5813, kKeyY = 0x5803, kKeyX = 0x5802, kKeyStart = 0x5814, kKeyLB = 0x5818, kKeyRB = 0x5819;
 
 std::function<std::pair<uint32_t, uint32_t>()> g_window_size;
 std::atomic<int> g_x{-1}, g_y{-1};
@@ -233,6 +233,9 @@ REX_HOOK_RAW(sub_8235C930) {
   __imp__sub_8235C930(ctx, base);
 }
 
+// The mission menu's scene keeps which pane has the input (the buttons on the right, or the mission list) in a mode word
+// at +0x11C. sub_823A6240(scene, arg) is what the game runs for Left and Right, and sub_823A52F8(scene, mode) sets it.
+REX_EXTERN(__imp__sub_823A6240);
 // A slider's fraction is what the game hands its fill function; the mouse reads it to steer the slider.
 REX_HOOK_RAW(sub_823AFC68) {
   const double fraction = ctx.f1.f64;
@@ -279,19 +282,6 @@ REX_HOOK_RAW(sub_823891A8) {
 
 // From one of the mission menu's buttons (BC3 SCHEMATICS at the top, BC2 ACSIS, BC4 SYSTEM at the bottom) to the mission
 // list: it sits above SCHEMATICS, so up as many times as it takes (with a pause for the focus animation between).
-std::atomic<int64_t> g_entering_until_ms{0};  // while the keys to get into the list are still being sent
-int64_t NowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-void EnterMissionList(uint32_t focused_id) {
-  const int ups = focused_id == 0xBC4 ? 2 : focused_id == 0xBC2 ? 1 : 0;  // up to SCHEMATICS, then left into the list
-  g_entering_until_ms = NowMs() + (ups + 1) * 1500 + 1400;
-  for (int i = 0; i < ups; ++i) {
-    PushKey(kKeyUp);
-    PushKey(kKeyPause);
-  }
-  if (ups == 0) PushKey(kKeyPause);  // the button was only just focused: let its animation finish
-  PushKey(kKeyLeft);
-}
-
 // The control under (x, y) in menu space: the last one in the dialog's array wins, as the one drawn on top.
 bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
   if (Load32(base, dialog) == kPromptVtable) return HitTestPrompt(base, dialog, x, y, out);
@@ -513,14 +503,17 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click on the title screen -> START");
     }
   }
-  // The mission menu (recognised by its buttons, ids BC2 to BC4): the mission list is not made of controls, so its row is
-  // a hotspot. The buttons are on the right of the list: with the focus on one of them, hovering the row sends Left (to
-  // move the focus into the list), and a click does that and then presses A.
+  // The mission menu (recognised by its buttons, ids BC2 to BC4) is run by a scene object that keeps which pane has the
+  // input in a mode word (+0x11C: 1 the buttons on the right, 0 the mission list), and switches it with the game's own
+  // sub_823A6240(scene, direction) (0 = Left, into the list; 1 = Right, back to the buttons). The scene is the object
+  // whose +0x110 is the dialog. The mission list is not made of controls, so its row is a hotspot.
+  uint32_t scene = 0;
   {
-    static uint32_t cached_dialog = 0;
+    static uint32_t cached_dialog = 0, cached_scene = 0;
     static bool mission_menu = false;
     if (cached_dialog != dialog) {
       cached_dialog = dialog;
+      cached_scene = 0;
       mission_menu = false;
       const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
       for (uint32_t i = 0; i < cnt && i < 400; ++i) {
@@ -528,36 +521,41 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0xBC2) mission_menu = true;
       }
     }
-    static bool pending_hover = false;
-    static bool in_list = false;  // we sent the keys that move the focus into the list; it keeps no focus word of its own
-    if (g_moved.load()) pending_hover = true;
-    if (!(mission_menu && inside && mx >= 703.0f && mx <= 993.0f && my >= 190.0f && my <= 255.0f)) in_list = false;
-    if (mission_menu && inside && mx >= 703.0f && mx <= 993.0f && my >= 190.0f && my <= 255.0f) {
-      const uint32_t fc = Load32(base, dialog + 0x68);
-      const uint32_t fid = PlausibleGuestPointer(fc) ? Load32(base, fc + 4) : 0;
-      const bool on_buttons = fid >= 0xBC2 && fid <= 0xBC4;
-      { static uint32_t last_fid = 1; if (fid != last_fid) { last_fid = fid; if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission menu focus is now {:X} ({:08X})", fid, fc); } }
-      const bool entering = NowMs() < g_entering_until_ms.load();
-      if (g_left_clicks.load() > 0) {
-        g_left_clicks = 0;
-        if (!entering) ClearPendingKeys();
-        if (on_buttons && !entering && !in_list) {
-          EnterMissionList(fid);
-          in_list = true;
+    if (mission_menu && !cached_scene) {
+      // The scene points at the dialog only once it has set itself up, so look again until it does.
+      static auto last_scan = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+      if (std::chrono::steady_clock::now() - last_scan > std::chrono::milliseconds(300)) {
+        last_scan = std::chrono::steady_clock::now();
+        for (uint32_t a = dialog - 0x40000; a < dialog + 0x40000 && !cached_scene; a += 4) {
+          if (Load32(base, a + 0x110) == dialog && Load32(base, a + 0x11C) <= 1 &&
+              PlausibleGuestPointer(Load32(base, a + 0x104)) && PlausibleGuestPointer(Load32(base, a + 0x108)))
+            cached_scene = a;
         }
-        if (entering) {
-          // still on the way into the list: the press waits for the keys that are being sent
-          PushKey(kKeyPause);
-          PushKey(kKeyPause);
-        }
-        PushKey(kKeyConfirm);
-        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission row clicked (focus id {:X})", fid);
-      } else if (pending_hover && on_buttons && !entering && !in_list && !KeysBusy()) {
-        pending_hover = false;
-        EnterMissionList(fid);
-        in_list = true;
-        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission row hovered (focus id {:X})", fid);
+        if (cached_scene && REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission scene {:08X}", cached_scene);
       }
+    }
+    scene = mission_menu ? cached_scene : 0;
+  }
+  auto set_pane = [&](uint32_t direction) {  // 0: the list, 1: the buttons
+    const uint32_t mode = Load32(base, scene + 0x11C);
+    if (mode == (direction == 0 ? 0u : 1u)) return;
+    ctx.r3.u64 = scene;
+    ctx.r4.u64 = direction;
+    __imp__sub_823A6240(ctx, base);
+    if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission pane -> {}", direction == 0 ? "list" : "buttons");
+  };
+  static bool pending_hover = false;
+  if (g_moved.load()) pending_hover = true;
+  if (scene && inside && mx >= 703.0f && mx <= 993.0f && my >= 190.0f && my <= 255.0f) {
+    if (g_left_clicks.load() > 0) {
+      g_left_clicks = 0;
+      ClearPendingKeys();
+      set_pane(0);
+      PushKey(kKeyConfirm);
+      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission row clicked");
+    } else if (pending_hover) {
+      pending_hover = false;
+      set_pane(0);
     }
   }
   Hit hit;
@@ -627,6 +625,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
   }
 
+  if (scene && over && hit.id >= 0xBC2 && hit.id <= 0xBC4 && (moved || left_clicks)) set_pane(1);  // the buttons take the input back
   // Hover and click both select the control under the pointer.
   if (over && !hit.list && hit.id != kTabId && (moved || left_clicks || recheck_now) && hit.id != focused_id) {
     if (log)
@@ -768,7 +767,6 @@ uint16_t Ac4MouseMenuButtons() {
   if (!held && now >= gap_until && !g_queue.empty()) {
     const uint32_t key = g_queue.front();
     g_queue.pop_front();
-    if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: pad key {:X} sent", key);
     switch (key) {
       case kKeyConfirm: held = 0x1000; break;
       case kKeyBack: held = 0x2000; break;
@@ -779,13 +777,10 @@ uint16_t Ac4MouseMenuButtons() {
       case kKeyY: held = 0x8000; break;
       case kKeyX: held = 0x4000; break;
       case kKeyStart: held = 0x0010; break;
-      case kKeyPause:
-        gap_until = now + std::chrono::milliseconds(1300);  // lets the menu's focus animation finish
-        break;
       case kKeyLB: held = 0x0100; break;
       case kKeyRB: held = 0x0200; break;
     }
-    until = now + std::chrono::milliseconds(held ? (g_fast_keys.load() ? 45 : 110) : 0);
+    until = now + std::chrono::milliseconds(g_fast_keys.load() ? 45 : 110);
   }
   return held;
 }

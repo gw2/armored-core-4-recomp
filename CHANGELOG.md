@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.98l – 2026-11-14
+
+- Mission menu: moving between the buttons and the mission list no longer uses pad presses. The menu's scene object keeps
+  which pane has the input (+0x11C: 1 the buttons, 0 the list) and switches it with sub_823A6240(scene, 0 = list / 1 =
+  buttons), which is what the game runs for Left and Right; the mouse calls that directly. The transition is now instant
+  (before: Up, Up, Left with half-second pauses). The scene is found as the object whose +0x110 is the mission dialog.
+
 ## 0.4.98k – 2026-11-14
 
 - Fix: a click on the PRESS START screen did nothing on a fresh boot (it only worked after backing out of a menu; 0.4.98i and
