@@ -268,9 +268,17 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
   const uint32_t array = Load32(base, dialog + 0x18), count = Load32(base, dialog + 0x1C);
   if (!PlausibleGuestPointer(array) || count == 0 || count > 400) return false;
   bool found = false;
+  // The title menu is a dialog of three buttons (ids 1F4 to 1F6) with a highlight frame, an id-less panel that moves to
+  // the selected one; the frame is not something to press, so id-less controls are left out on that screen.
+  bool title = false;
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint32_t c = Load32(base, array + i * 4);
+    if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x1F4) title = true;
+  }
   for (uint32_t i = 0; i < count; ++i) {
     const uint32_t c = Load32(base, array + i * 4);
     if (!PlausibleGuestPointer(c)) continue;
+    if (title && Load32(base, c + 4) == 0) continue;
     ListGeometry g;
     if ((base[c + 0x14] & 0x40) && ListOf(base, c, g)) {
       // The rows shown sit on a fixed grid once settled, whatever the scroll. The list's first-cell rectangle is only
@@ -301,7 +309,15 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
     }
     if (!(base[c + 0x14] & 0x40)) continue;  // hidden
     float l, t, r, b;
-    if (!ControlRect(base, c, l, t, r, b)) continue;
+    if (!ControlRect(base, c, l, t, r, b)) {
+      // The title menu's three buttons (NEW GAME, LOAD GAME, MULTIPLAYER) keep no rectangle of their own; the
+      // highlight frame around the selected one is x 547 to 737 and 50 tall, from y 460 + 50 * entry.
+      if (id < 0x1F4 || id > 0x1F6) continue;
+      l = 547.0f;
+      r = 737.0f;
+      t = 460.0f + 50.0f * float(id - 0x1F4);
+      b = t + 50.0f;
+    }
     if (id == 0 && (r - l > 300.0f || b - t > 60.0f)) continue;  // panels and frames, not something to press
     if (x >= l && x <= r && y >= t && y <= b) {
       out = {c, id, l, t, r, b};
@@ -448,6 +464,23 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       } else if (diff == 0) {
         slot_hover = false;
       }
+    }
+  }
+  // The PRESS START BUTTON screen is the title dialog with its three buttons hidden: a click presses START.
+  {
+    const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+    bool has_title = false, title_visible = false;
+    for (uint32_t i = 0; i < cnt && i < 400; ++i) {
+      const uint32_t c = Load32(base, arr + i * 4);
+      if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x1F4) {
+        has_title = true;
+        title_visible = (base[c + 0x14] & 0x40) != 0;
+      }
+    }
+    if (has_title && !title_visible && g_left_clicks.load() > 0) {
+      g_left_clicks = 0;
+      PushKey(kKeyStart);
+      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click on the title screen -> START");
     }
   }
   Hit hit;

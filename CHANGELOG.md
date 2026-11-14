@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.98i – 2026-11-14
+
+- Title menu: hover highlights NEW GAME / LOAD GAME / MULTIPLAYER, a click presses it, the wheel steps through it, and a
+  click on the PRESS START BUTTON screen presses START. (The title menu is a dialog of three buttons, ids 1F4 to 1F6,
+  with an id-less highlight frame that is skipped when hit-testing; the buttons keep no rectangle, so one is made from
+  the frame's size: x 547 to 737, 50 tall from y 460 + 50 per entry.)
+- tools/title_goto.ps1 boots to the title menu.
+
 ## 0.4.98h – 2026-11-14
 
 - When the wheel has stopped (0.3 s, presses done), the mouse position is checked again and whatever the pointer rests on
