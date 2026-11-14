@@ -66,6 +66,14 @@ std::deque<uint32_t> g_queue;
 uint32_t g_up_pending = 0;
 
 bool g_key_held = false;
+size_t PendingKeys() {
+  std::lock_guard<std::mutex> lock(g_queue_mutex);
+  return g_queue.size();
+}
+void ClearPendingKeys() {
+  std::lock_guard<std::mutex> lock(g_queue_mutex);
+  g_queue.clear();
+}
 bool KeysBusy() {
   std::lock_guard<std::mutex> lock(g_queue_mutex);
   return g_key_held || !g_queue.empty();
@@ -230,6 +238,61 @@ bool ControlRect(const uint8_t* base, uint32_t c, float& l, float& t, float& r, 
   return false;
 }
 
+// A list whose scroll state is held while the pointer selects rows (see Ac4MouseMenuTick).
+struct ListPin {
+  bool active = false;
+  uint32_t control = 0, expected = 0;
+  uint8_t saved[0x400] = {};  // the list control's words (its scroll state lives in them)
+};
+ListPin pin;
+void PinList(const uint8_t* base, uint32_t control) {
+  pin.active = true;
+  pin.control = control;
+  std::memcpy(pin.saved, base + control, sizeof(pin.saved));
+}
+// The game feeds the list's first-row cell its rectangle every frame (sub_824A4190(cell, rect), a plain copy of four
+// words), shifted a little whenever the selected row is the first or last visible one. While the pointer has the
+// list pinned the cell gets the unshifted grid, so selecting an edge row doesn't make the whole list jump.
+REX_EXTERN(__imp__sub_824A4190);
+REX_HOOK_RAW(sub_824A4190) {
+  // Any row-sized rectangle going into one of the pinned list's cells snaps to the row grid (rows 167 apart from
+  // y 147): the shift is a few pixels, so the nearest grid line is the unshifted position. Which cell holds which row
+  // changes as the list scrolls, so this does not depend on the cell.
+  if (pin.active && PlausibleGuestPointer(pin.control) && ctx.r4.u32 && ctx.r3.u32 >= pin.control &&
+      ctx.r3.u32 < pin.control + 0x400) {
+    const uint32_t r = ctx.r4.u32;
+    const float l = LoadFloat(base, r), t = LoadFloat(base, r + 4), rt = LoadFloat(base, r + 8), b = LoadFloat(base, r + 12);
+    if (rt - l > 1000.0f && b - t > 150.0f && b - t < 185.0f) {
+      const float k = std::round((t - 147.0f) / 167.0f);
+      const float snapped = 147.0f + k * 167.0f;
+      if (std::abs(t - snapped) < 20.0f) {
+        const float nt = snapped, nb = snapped + (b - t);
+        uint32_t wt, wb;
+        std::memcpy(&wt, &nt, 4);
+        std::memcpy(&wb, &nb, 4);
+        Store32(base, r + 4, wt);
+        Store32(base, r + 12, wb);
+      }
+    }
+  }
+  __imp__sub_824A4190(ctx, base);
+}
+
+// Every tick: put the list's scroll words back (all but the selected row), unless something else (the pad) has moved
+// the selection, which ends the pin.
+void KeepListPinned(uint8_t* base) {
+  if (!pin.active) return;
+  if (!PlausibleGuestPointer(pin.control) || Load32(base, pin.control + 0x34) != pin.expected) {
+    pin.active = false;
+    return;
+  }
+  // Only the words that scrolling changes (found by comparing the list before and after a scroll): the first visible
+  // row and the scroll position. Rewriting everything fought the game's own per-frame animation and made the list
+  // flicker.
+  for (uint32_t o : {0x40u, 0x74u})
+    for (uint32_t k = 0; k < 4; ++k) base[pin.control + o + k] = pin.saved[o + k];
+}
+
 // The control under (x, y) in menu space: the last one in the dialog's array wins, as the one drawn on top.
 bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
   if (Load32(base, dialog) == kPromptVtable) return HitTestPrompt(base, dialog, x, y, out);
@@ -360,6 +423,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
   } restore{ctx, r3, r4, r5, r6, lr};
 
+  KeepListPinned(base);  // first, so everything below sees the list as it is pinned
   const auto [w, h] = g_window_size();
   if (w == 0 || h == 0) return;
   const float scale = std::min(float(w) / kMenuWidth, float(h) / kMenuHeight);
@@ -429,27 +493,49 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
 
   // A save slot list: hover and click move its selection with the pad's own up and down presses.
   static bool want_hover = false;
-  if (moved) want_hover = true;
+  // The pointer only selects when it really moves (a few pixels, not a nudge), never because the list moved under
+  // it. Selecting a row at the edge of the window makes the game scroll to bring the next row in, which would slide
+  // another row under the pointer, so the edge rows are selected by a click only.
+  static float hover_x = -1000, hover_y = -1000;
+  if (moved && (std::abs(mx - hover_x) > 8.0f || std::abs(my - hover_y) > 8.0f)) {
+    want_hover = true;
+    hover_x = mx;
+    hover_y = my;
+  }
+  if (wheel != 0) {
+    want_hover = false;
+    hover_x = mx;
+    hover_y = my;
+  }
   int list_move = 0;
   if (over && hit.list) {
     const int selected = int(Load32(base, hit.control + 0x34)), top = int(Load32(base, hit.control + 0x40));
     list_move = top + hit.row - selected;
-    const bool idle = !KeysBusy();
-    if (want_hover && idle && list_move != 0 && std::abs(list_move) <= 6) {
+    // The pointer sets the selected row (+0x34) directly and pins the rest of the list's state (its scroll position
+    // and animation), because the game recenters the list when a row at the edge of the window is selected and
+    // that would slide other rows under the pointer. The pin ends when the wheel or the pad moves the selection,
+    // and the game scrolls as usual again.
+    if (want_hover && list_move != 0) {
       want_hover = false;
-      if (log) REXLOG_INFO("[ac4] mouse menu: list row {} (selected {}, first {}) -> {} presses", hit.row, selected, top, list_move);
-      for (int i = 0; i < std::abs(list_move); ++i) SendKey(ctx, base, dialog, list_move > 0 ? kKeyDown : kKeyUp);
+      if (!pin.active || pin.control != hit.control) PinList(base, hit.control);
+      Store32(base, hit.control + 0x34, uint32_t(top + hit.row));
+      pin.expected = uint32_t(top + hit.row);
+      if (log) REXLOG_INFO("[ac4] mouse menu: list row {} (selected {}, first {}) set directly", hit.row, selected, top);
     } else if (list_move == 0) {
       want_hover = false;
     }
     if (left_clicks) {
-      if (idle || list_move == 0) {
-        if (log) REXLOG_INFO("[ac4] mouse menu: click on list row {}", hit.row);
-        for (int i = 0; i < std::abs(list_move) && i < 6; ++i) SendKey(ctx, base, dialog, list_move > 0 ? kKeyDown : kKeyUp);
-        SendKey(ctx, base, dialog, kKeyConfirm);
+      ClearPendingKeys();
+      if (list_move != 0) {
+        if (!pin.active || pin.control != hit.control) PinList(base, hit.control);
+        Store32(base, hit.control + 0x34, uint32_t(top + hit.row));
+        pin.expected = uint32_t(top + hit.row);
       }
+      if (log) REXLOG_INFO("[ac4] mouse menu: click on list row {}", hit.row);
+      SendKey(ctx, base, dialog, kKeyConfirm);
     }
   }
+  if (wheel != 0) pin.active = false;
 
   // Hover and click both select the control under the pointer.
   if (over && !hit.list && hit.id != kTabId && (moved || left_clicks) && hit.id != focused_id) {
@@ -558,8 +644,22 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (log) REXLOG_INFO("[ac4] mouse menu: right click -> back");
     SendKey(ctx, base, dialog, kKeyBack);
   }
+  // The wheel steps the selection one press per notch, but never builds up a backlog: presses still waiting are
+  // dropped when the wheel turns the other way, at most two wait at a time, and they are quick, so the list stops
+  // moving as soon as the wheel does.
+  static auto wheel_last = std::chrono::steady_clock::time_point{};
   const int steps = std::min(std::abs(wheel) / 120, 4);
-  for (int i = 0; i < steps; ++i) SendKey(ctx, base, dialog, wheel > 0 ? kKeyUp : kKeyDown);
+  if (steps > 0) {
+    wheel_last = std::chrono::steady_clock::now();
+    static int wheel_dir = 0;
+    const int dir = wheel > 0 ? 1 : -1;
+    if (dir != wheel_dir) {
+      wheel_dir = dir;
+      ClearPendingKeys();
+    }
+    for (int i = 0; i < steps && PendingKeys() < 2; ++i) SendKey(ctx, base, dialog, wheel > 0 ? kKeyUp : kKeyDown);
+  }
+  if (!steering) g_fast_keys = std::chrono::steady_clock::now() - wheel_last < std::chrono::milliseconds(400);
 }
 
 uint16_t Ac4MouseMenuButtons() {

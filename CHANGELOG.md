@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.98e – 2026-11-14
+
+- Save-slot lists (LOAD/SAVE/DELETE GAME): the wheel scrolls them and stops when you stop (no backlog of presses).
+  Hovering or clicking any of the three visible rows selects it without scrolling the list: the pointer sets the
+  selected row directly, holds the list's scroll words, and snaps the row rectangles to the row grid so the game's
+  edge-row shift does not move the list. Hover only selects after a real pointer move (not when rows slide under
+  a resting pointer).
+- tools/load_goto.ps1 boots to the LOAD GAME screen without the virtual pad.
+- Known: a faint ghost of the next row can show beyond the panel when an edge row is selected (the game's own fade).
+
 ## 0.4.98d – 2026-11-14
 
 - Garage (ASSEMBLY) screen: hovering a slot (HEAD, CORE, ARMS, LEGS, FCS, GENERATOR) selects it, a click presses it,
