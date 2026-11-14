@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.98h – 2026-11-14
+
+- When the wheel has stopped (0.3 s, presses done), the mouse position is checked again and whatever the pointer rests on
+  is selected (lists and ordinary menu buttons), so the highlight follows the pointer after scrolling.
+
 ## 0.4.98g – 2026-11-14
 
 - Lists: hover works after scrolling a long way (it died after about three rows scrolled, because the list's first-cell

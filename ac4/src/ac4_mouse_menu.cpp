@@ -482,6 +482,20 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     want_hover = false;
     hover_x = hover_y = -1000;
   }
+  // When the wheel has stopped (and its presses are done), look at where the pointer is once more: whatever it rests
+  // on gets selected, as if the pointer had just moved there.
+  static bool recheck = false;
+  static auto wheel_stop = std::chrono::steady_clock::now();
+  if (wheel != 0) {
+    recheck = true;
+    wheel_stop = std::chrono::steady_clock::now();
+  }
+  bool recheck_now = false;
+  if (recheck && std::chrono::steady_clock::now() - wheel_stop > std::chrono::milliseconds(300) && !KeysBusy()) {
+    recheck = false;
+    recheck_now = true;
+    want_hover = true;
+  }
   int list_move = 0;
   if (over && hit.list) {
     const int selected = int(Load32(base, hit.control + 0x34)), top = int(Load32(base, hit.control + 0x40));
@@ -504,7 +518,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   }
 
   // Hover and click both select the control under the pointer.
-  if (over && !hit.list && hit.id != kTabId && (moved || left_clicks) && hit.id != focused_id) {
+  if (over && !hit.list && hit.id != kTabId && (moved || left_clicks || recheck_now) && hit.id != focused_id) {
     if (log)
       REXLOG_INFO("[ac4] mouse menu: focus {:X} at ({:.0f},{:.0f}) rect ({:.0f},{:.0f},{:.0f},{:.0f})", hit.id, mx, my,
                   hit.left, hit.top, hit.right, hit.bottom);
