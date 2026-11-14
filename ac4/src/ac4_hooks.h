@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include <utility>
+#include <vector>
+
 #include <cstdint>
 #include <functional>
 
@@ -40,3 +43,6 @@ void Ac4ResetDialogTracking();
 // Called once per frame by the game's swap routine; holds menus and videos to
 // 60 frames a second when a higher FRAME RATE is chosen.
 void Ac4PaceFrame();
+
+// Every dialog the menus have opened and not closed, as (list, dialog) pairs (testing).
+std::vector<std::pair<uint32_t, uint32_t>> Ac4AllDialogs();

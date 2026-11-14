@@ -2,9 +2,10 @@
 # middle of the window) for testing the mouse-controlled menus. Briefly moves the user's pointer.
 #   -Moves "x,y;x,y"      move to each point in turn
 #   -Click "left|right"   click at the last point
+#   -DragTo x             press at the last point, drag to menu x (same y) and release
 #   -Wheel n              wheel notches (positive up)
 #   -Shot name            screenshot afterwards
-param([string]$Moves = '', [string]$Click = '', [int]$Wheel = 0, [string]$Shot = '', [int]$Pause = 500)
+param([string]$Moves = '', [string]$Click = '', [int]$Wheel = 0, [string]$Shot = '', [int]$Pause = 500, [int]$DragTo = 0)
 . "$PSScriptRoot\nav.ps1"
 Add-Type -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -30,6 +31,13 @@ foreach ($pt in ($Moves -split ';' | Where-Object { $_ })) {
 }
 if ($Click -eq 'left') { [NMs.Ms]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [NMs.Ms]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds $Pause }
 if ($Click -eq 'right') { [NMs.Ms]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [NMs.Ms]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds $Pause }
+if ($DragTo) {
+    $xy = $last.Split(','); $y = [int]($r.T + $oy + [double]$xy[1] * $scale)
+    $x0 = [double]$xy[0]; [NMs.Ms]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150
+    $n = 12
+    for ($i = 1; $i -le $n; $i++) { $x = $x0 + ($DragTo - $x0) * $i / $n; [NMs.Ms]::SetCursorPos([int]($r.L + $ox + $x * $scale), $y) | Out-Null; Start-Sleep -Milliseconds 150 }
+    [NMs.Ms]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds $Pause
+}
 if ($Wheel -ne 0) { [NMs.Ms]::mouse_event(0x800, 0, 0, $Wheel * 120, [UIntPtr]::Zero); Start-Sleep -Milliseconds $Pause }
 if ($Shot) { Nav-Shot $Shot | Out-Null }
 [NMs.Ms]::SetCursorPos($old.X, $old.Y) | Out-Null

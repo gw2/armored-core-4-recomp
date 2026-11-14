@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.98b – 2026-11-14 (toward 0.4.99, the mouse menus)
+
+- Sliders: press on the bar and the slider goes to the pointer (drag to keep it following). The game's own
+  slider-fill call is hooked to read the slider's value, so the steering checks each step against the result.
+  The arrows at the ends still step once.
+- Lists (save slots, schematics): hovering a row selects it, a click presses it, the wheel moves and scrolls.
+- The mission menu (SCHEMATICS, ACSIS, SYSTEM), the ACSIS menu and the prompts (OK/CANCEL, YES/NO) work with the
+  mouse. Stale entries in the dialog lists no longer capture the mouse.
+- Middle click is Y, the mouse's back button is X and its forward button is START. On the keyboard screen the
+  group selector steps with a click on its left or right half.
+- Not done: the title screen's menu (NEW GAME / LOAD GAME / MULTIPLAYER is not a dialog, and its selection is
+  not readable), the SCHEMATICS category tabs, and screens not yet checked (garage part lists, mission briefing,
+  results, multiplayer lobby screens).
+
 ## 0.4.98a – 2026-11-14
 
 (First part of the mouse menus; 0.4.99 is for when they are complete.)

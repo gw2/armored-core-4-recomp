@@ -586,6 +586,14 @@ uint32_t Ac4TopDialog(const uint8_t* base) {
   return 0;
 }
 
+std::vector<std::pair<uint32_t, uint32_t>> Ac4AllDialogs() {
+  std::lock_guard<std::mutex> lock(g_dialog_mutex);
+  std::vector<std::pair<uint32_t, uint32_t>> all;
+  for (auto& [list, stack] : g_dialog_stacks)
+    for (uint32_t d : stack) all.push_back({list, d});
+  return all;
+}
+
 void Ac4ResetDialogTracking() {
   std::lock_guard<std::mutex> lock(g_dialog_mutex);
   g_dialog_stacks.clear();

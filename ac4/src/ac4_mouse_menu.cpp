@@ -32,6 +32,8 @@ REXCVAR_DEFINE_BOOL(ac4_mouse_menus, true, "AC4",
 REXCVAR_DEFINE_BOOL(ac4_log_mouse_menu, false, "AC4", "Log what the mouse does in the menus (testing)");
 
 REX_EXTERN(sub_824A6C08);  // dialog: focus control(dialog, id)
+REX_EXTERN(__imp__sub_824A6C08);
+REX_EXTERN(__imp__sub_823AFC68);  // slider: fill a bar to a fraction of its frame(dialog, bar, frame, f1)
 REX_EXTERN(sub_821F6198);  // operator new(size, file, line)
 
 namespace {
@@ -42,7 +44,7 @@ constexpr uint32_t kSourceFile = 0x82030BF0;  // a file name string in the game,
 // The key messages the dialogs get from the pad (type 0x180, then this code).
 constexpr uint32_t kMessageKey = 0x180;
 constexpr uint32_t kKeyConfirm = 0x5800, kKeyBack = 0x5801, kKeyUp = 0x5810, kKeyDown = 0x5811, kKeyLeft = 0x5812,
-                   kKeyRight = 0x5813;
+                   kKeyRight = 0x5813, kKeyY = 0x5803, kKeyX = 0x5802, kKeyStart = 0x5814, kKeyLB = 0x5818, kKeyRB = 0x5819;
 
 std::function<std::pair<uint32_t, uint32_t>()> g_window_size;
 std::atomic<int> g_x{-1}, g_y{-1};
@@ -50,6 +52,25 @@ std::atomic<bool> g_moved{false};
 std::atomic<int> g_left_clicks{0}, g_right_clicks{0};
 std::atomic<int> g_wheel{0};
 std::atomic<bool> g_menu_open{false};
+std::atomic<bool> g_left_down{false};
+std::atomic<uint16_t> g_hold{0};          // a pad button held down for the slider being steered
+std::atomic<int> g_slider_updates{0};     // how many times the game has drawn a slider's fill
+std::atomic<double> g_slider_value{-1};   // ... and the fraction it drew last
+std::atomic<bool> g_fast_keys{false};  // dragging a slider: presses as fast as the game's frames can see them
+
+// Clicks become the pad's own keystrokes (virtual keys 0x58xx), handed to the game the next time it asks for one,
+// so the game builds its messages itself.
+std::mutex g_queue_mutex;
+std::deque<uint32_t> g_queue;
+uint32_t g_up_pending = 0;
+
+bool g_key_held = false;
+bool KeysBusy() {
+  std::lock_guard<std::mutex> lock(g_queue_mutex);
+  return g_key_held || !g_queue.empty();
+}
+
+void PushKey(uint32_t key);
 
 class Listener final : public rex::ui::WindowInputListener {
  public:
@@ -60,12 +81,19 @@ class Listener final : public rex::ui::WindowInputListener {
   }
   void OnMouseDown(rex::ui::MouseEvent& e) override {
     if (!g_menu_open) return;
-    if (e.button() == rex::ui::MouseEvent::Button::kLeft) ++g_left_clicks;
+    if (e.button() == rex::ui::MouseEvent::Button::kLeft) {
+      ++g_left_clicks;
+      g_left_down = true;
+    }
     else if (e.button() == rex::ui::MouseEvent::Button::kRight) ++g_right_clicks;
+    else if (e.button() == rex::ui::MouseEvent::Button::kMiddle) PushKey(kKeyY);  // the Y button (GARAGE, FULL, ...)
+    else if (e.button() == rex::ui::MouseEvent::Button::kX1) PushKey(kKeyX);      // X (SORT, ...)
+    else if (e.button() == rex::ui::MouseEvent::Button::kX2) PushKey(kKeyStart);  // START (KEY GUIDE)
     else return;
     e.set_handled(true);  // not for the keyboard emulation's mouse-button keys
   }
   void OnMouseUp(rex::ui::MouseEvent& e) override {
+    if (e.button() == rex::ui::MouseEvent::Button::kLeft) g_left_down = false;
     if (!g_menu_open) return;
     if (e.button() == rex::ui::MouseEvent::Button::kLeft || e.button() == rex::ui::MouseEvent::Button::kRight)
       e.set_handled(true);
@@ -99,9 +127,35 @@ bool PlausibleGuestPointer(uint32_t p) { return p >= 0x82000000u && p < 0xA00000
 struct Hit {
   uint32_t control = 0, id = 0;
   float left = 0, top = 0, right = 0, bottom = 0;
+  bool list = false;  // a row of a scrolling list (the save slots)
+  int row = 0;        // which of the visible rows
 };
 
-// The yes/no prompts keep their buttons' rectangles (ids 1 and 2, at +0xC0) relative to the prompt box, which is
+// The scrolling lists (the save slots, the schematics) are one control that keeps its own rows: +0x34 is the selected
+// row, +0x40 the first visible row, +0x38 how many rows show, and the first row's cell is a rectangle at +0xE0 or
+// +0xE8 (the rows follow, one cell height apart).
+constexpr uint32_t kButtonVtable = 0x820438B8, kPlainVtable = 0x82041160;
+struct ListGeometry {
+  float left, top, right, pitch;
+  uint32_t rows;
+};
+bool ListOf(const uint8_t* base, uint32_t c, ListGeometry& g) {
+  const uint32_t vt = Load32(base, c);
+  if (vt == kButtonVtable || vt == kPlainVtable) return false;
+  const uint32_t rows = Load32(base, c + 0x38), selected = Load32(base, c + 0x34), first = Load32(base, c + 0x40);
+  if (rows < 1 || rows > 12 || selected > 5000 || first > 5000) return false;
+  for (uint32_t off : {0xE0u, 0xE8u}) {
+    const float l = LoadFloat(base, c + off), t = LoadFloat(base, c + off + 4), r = LoadFloat(base, c + off + 8),
+                b = LoadFloat(base, c + off + 12);
+    if (r - l > 500.0f && r - l <= kMenuWidth && b - t >= 20.0f && b - t <= 250.0f && t > -400.0f && t < kMenuHeight) {
+      g = {l, t, r, b - t, rows};
+      return true;
+    }
+  }
+  return false;
+}
+
+// The yes/no prompts keep their buttons' rectangles (at +0xC0) relative to the prompt box, which is
 // centred in the menu: the buttons are centred horizontally too, so the shift follows from their own extent.
 constexpr uint32_t kPromptVtable = 0x82047908;
 bool HitTestPrompt(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
@@ -112,7 +166,7 @@ bool HitTestPrompt(const uint8_t* base, uint32_t dialog, float x, float y, Hit& 
     const uint32_t c = Load32(base, array + i * 4);
     if (!PlausibleGuestPointer(c)) continue;
     const uint32_t id = Load32(base, c + 4);
-    if ((id != 1 && id != 2) || !(base[c + 0x14] & 0x40)) continue;
+    if (Load32(base, c) != kButtonVtable || id == 0xFFFFFFFFu || !(base[c + 0x14] & 0x40)) continue;
     min_l = std::min(min_l, LoadFloat(base, c + 0xC0));
     max_r = std::max(max_r, LoadFloat(base, c + 0xC8));
   }
@@ -123,7 +177,7 @@ bool HitTestPrompt(const uint8_t* base, uint32_t dialog, float x, float y, Hit& 
     const uint32_t c = Load32(base, array + i * 4);
     if (!PlausibleGuestPointer(c)) continue;
     const uint32_t id = Load32(base, c + 4);
-    if ((id != 1 && id != 2) || !(base[c + 0x14] & 0x40)) continue;
+    if (Load32(base, c) != kButtonVtable || id == 0xFFFFFFFFu || !(base[c + 0x14] & 0x40)) continue;
     const float l = LoadFloat(base, c + 0xC0) + shift, r = LoadFloat(base, c + 0xC8) + shift;
     if (x >= l && x <= r && y >= 250.0f && y <= 520.0f) {  // the buttons are one row somewhere in the middle
       out = {c, id, l, 0, r, 0};
@@ -131,6 +185,47 @@ bool HitTestPrompt(const uint8_t* base, uint32_t dialog, float x, float y, Hit& 
     }
   }
   return found;
+}
+
+// The mission menu and the like are dialogs the menus never "open" through the list the others use; the game's
+// focus call names the dialog, so the dialog it last named stands in for the top one when no list has one.
+std::mutex g_focus_mutex;
+uint32_t g_focus_dialogs[4] = {0, 0, 0, 0};  // the last few, newest first
+REX_HOOK_RAW(sub_824A6C08) {
+  {
+    std::lock_guard<std::mutex> lock(g_focus_mutex);
+    const uint32_t d = ctx.r3.u32;
+    if (g_focus_dialogs[0] != d) {
+      int at = 3;
+      for (int i = 0; i < 4; ++i)
+        if (g_focus_dialogs[i] == d) at = i;
+      for (int i = at; i > 0; --i) g_focus_dialogs[i] = g_focus_dialogs[i - 1];
+      g_focus_dialogs[0] = d;
+    }
+  }
+  __imp__sub_824A6C08(ctx, base);
+}
+
+// A slider's fraction is what the game hands its fill function; the mouse reads it to steer the slider.
+REX_HOOK_RAW(sub_823AFC68) {
+  const double fraction = ctx.f1.f64;
+  __imp__sub_823AFC68(ctx, base);
+  g_slider_value = fraction;
+  ++g_slider_updates;
+}
+
+// A control's rectangle: the screens' buttons keep it at +0x54, some (the mission menu's) at +0x64.
+bool ControlRect(const uint8_t* base, uint32_t c, float& l, float& t, float& r, float& b) {
+  for (uint32_t off : {0x54u, 0x64u}) {
+    l = LoadFloat(base, c + off);
+    t = LoadFloat(base, c + off + 4);
+    r = LoadFloat(base, c + off + 8);
+    b = LoadFloat(base, c + off + 12);
+    if (r - l >= 1.0f && b - t >= 1.0f && l >= -50.0f && t >= -50.0f && r <= kMenuWidth + 50.0f && b <= kMenuHeight + 50.0f &&
+        r - l <= kMenuWidth && b - t <= kMenuHeight)
+      return true;
+  }
+  return false;
 }
 
 // The control under (x, y) in menu space: the last one in the dialog's array wins, as the one drawn on top.
@@ -142,12 +237,20 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
   for (uint32_t i = 0; i < count; ++i) {
     const uint32_t c = Load32(base, array + i * 4);
     if (!PlausibleGuestPointer(c)) continue;
+    ListGeometry g;
+    if ((base[c + 0x14] & 0x40) && ListOf(base, c, g)) {
+      if (x >= g.left && x <= g.right && y >= g.top && y < g.top + g.rows * g.pitch) {
+        const int row = int((y - g.top) / g.pitch);
+        out = {c, Load32(base, c + 4), g.left, g.top + row * g.pitch, g.right, g.top + (row + 1) * g.pitch, true, row};
+        return true;
+      }
+      continue;
+    }
     const uint32_t id = Load32(base, c + 4);
     if (id == 0xFFFFFFFFu) continue;       // decoration, not a control that can be pressed
     if (!(base[c + 0x14] & 0x40)) continue;  // hidden
-    const float l = LoadFloat(base, c + 0x54), t = LoadFloat(base, c + 0x58), r = LoadFloat(base, c + 0x5C),
-                b = LoadFloat(base, c + 0x60);
-    if (!(r > l && b > t) || r - l > kMenuWidth || b - t > kMenuHeight) continue;
+    float l, t, r, b;
+    if (!ControlRect(base, c, l, t, r, b)) continue;
     if (x >= l && x <= r && y >= t && y <= b) {
       out = {c, id, l, t, r, b};
       found = true;
@@ -156,16 +259,11 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
   return found;
 }
 
-// Clicks become the pad's own keystrokes (virtual keys 0x58xx), handed to the game the next time it asks for one,
-// so the game builds its messages itself.
-std::mutex g_queue_mutex;
-std::deque<uint32_t> g_queue;
-uint32_t g_up_pending = 0;
-
-void SendKey(PPCContext&, uint8_t*, uint32_t, uint32_t key) {
+void PushKey(uint32_t key) {
   std::lock_guard<std::mutex> lock(g_queue_mutex);
   if (g_queue.size() < 16) g_queue.push_back(key);
 }
+void SendKey(PPCContext&, uint8_t*, uint32_t, uint32_t key) { PushKey(key); }
 
 }  // namespace
 
@@ -184,7 +282,45 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (now - last < std::chrono::milliseconds(8)) return;
   last = now;
 
-  const uint32_t dialog = Ac4TopDialog(base);
+  static uint32_t last_top = 1;
+  if (REXCVAR_GET(ac4_log_mouse_menu) && Ac4TopDialog(base) != last_top) {
+    last_top = Ac4TopDialog(base);
+    REXLOG_INFO("[ac4] mouse menu: top dialog is now {:08X}", last_top);
+    for (auto [list, d] : Ac4AllDialogs())
+      REXLOG_INFO("[ac4]   dialog {:08X} in list {:08X}: vtable {:08X} flags {:08X} focus {:08X} controls {}", d, list,
+                  Load32(base, d), Load32(base, d + 0x14), Load32(base, d + 0x68), Load32(base, d + 0x1C));
+  }
+  uint32_t dialog = Ac4TopDialog(base);
+  // A dialog stays in the lists after the screen is left (and its memory is reused), so one only counts while it
+  // still looks like a live dialog: a vtable with a message handler and a sane control array.
+  auto live = [&](uint32_t d) {
+    if (!PlausibleGuestPointer(d)) return false;
+    const uint32_t vt = Load32(base, d), array = Load32(base, d + 0x18), count = Load32(base, d + 0x1C);
+    return PlausibleGuestPointer(vt) && PlausibleGuestPointer(Load32(base, vt + 7 * 4)) && PlausibleGuestPointer(array) &&
+           count > 0 && count <= 400;
+  };
+  if (!live(dialog)) dialog = 0;
+  if (!dialog) {
+    // The dialogs the game last focused something in, newest first: the first that still holds the control it says
+    // has the focus, visible.
+    uint32_t recent[4];
+    {
+      std::lock_guard<std::mutex> lock(g_focus_mutex);
+      std::memcpy(recent, g_focus_dialogs, sizeof(recent));
+    }
+    for (uint32_t d : recent) {
+      if (!live(d) || Load32(base, d) == kPromptVtable) continue;  // a prompt is always in the list while it is up
+      const uint32_t array = Load32(base, d + 0x18), count = Load32(base, d + 0x1C), focus = Load32(base, d + 0x68);
+      bool holds_focus = false;
+      if (PlausibleGuestPointer(focus) && (base[focus + 0x14] & 0x40)) {
+        for (uint32_t i = 0; i < count && !holds_focus; ++i) holds_focus = Load32(base, array + i * 4) == focus;
+      }
+      if (holds_focus) {
+        dialog = d;
+        break;
+      }
+    }
+  }
   const bool open = dialog != 0 && PlausibleGuestPointer(Load32(base, dialog));
   if (open != g_menu_open.load()) {
     g_menu_open = open;
@@ -234,32 +370,143 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     sub_824A6C08(ctx, base);
   };
 
+  // A save slot list: hover and click move its selection with the pad's own up and down presses.
+  static bool want_hover = false;
+  if (moved) want_hover = true;
+  int list_move = 0;
+  if (over && hit.list) {
+    const int selected = int(Load32(base, hit.control + 0x34)), top = int(Load32(base, hit.control + 0x40));
+    list_move = top + hit.row - selected;
+    const bool idle = !KeysBusy();
+    if (want_hover && idle && list_move != 0 && std::abs(list_move) <= 6) {
+      want_hover = false;
+      if (log) REXLOG_INFO("[ac4] mouse menu: list row {} (selected {}, first {}) -> {} presses", hit.row, selected, top, list_move);
+      for (int i = 0; i < std::abs(list_move); ++i) SendKey(ctx, base, dialog, list_move > 0 ? kKeyDown : kKeyUp);
+    } else if (list_move == 0) {
+      want_hover = false;
+    }
+    if (left_clicks) {
+      if (idle || list_move == 0) {
+        if (log) REXLOG_INFO("[ac4] mouse menu: click on list row {}", hit.row);
+        for (int i = 0; i < std::abs(list_move) && i < 6; ++i) SendKey(ctx, base, dialog, list_move > 0 ? kKeyDown : kKeyUp);
+        SendKey(ctx, base, dialog, kKeyConfirm);
+      }
+    }
+  }
+
   // Hover and click both select the control under the pointer.
-  if (over && (moved || left_clicks) && hit.id != focused_id) {
+  if (over && !hit.list && (moved || left_clicks) && hit.id != focused_id) {
     if (log)
       REXLOG_INFO("[ac4] mouse menu: focus {:X} at ({:.0f},{:.0f}) rect ({:.0f},{:.0f},{:.0f},{:.0f})", hit.id, mx, my,
                   hit.left, hit.top, hit.right, hit.bottom);
     focus(hit.id);
   }
 
+  if (log && left_clicks) {
+    for (auto [list, d] : Ac4AllDialogs())
+      REXLOG_INFO("[ac4] dialog {:08X} in list {:08X}: vtable {:08X} flags {:08X} {:08X} focus {:08X} controls {}{}", d, list,
+                  Load32(base, d), Load32(base, d + 0x10), Load32(base, d + 0x14), Load32(base, d + 0x68), Load32(base, d + 0x1C),
+                  d == dialog ? " <- top" : "");
+  }
   if (log && left_clicks && !over) {
     const uint32_t array = Load32(base, dialog + 0x18), count = Load32(base, dialog + 0x1C);
     REXLOG_INFO("[ac4] mouse menu: click at ({:.0f},{:.0f}) hit nothing; top dialog {:08X} vtable {:08X} ({} controls)", mx, my,
                 dialog, Load32(base, dialog), count);
     for (uint32_t i = 0; i < count && i < 40; ++i) {
       const uint32_t c = Load32(base, array + i * 4);
-      if (!PlausibleGuestPointer(c) || Load32(base, c + 4) == 0xFFFFFFFFu) continue;
-      REXLOG_INFO("[ac4]   control id {:X} flags {:02X} rect ({:.0f},{:.0f},{:.0f},{:.0f})", Load32(base, c + 4), base[c + 0x14],
+      if (!PlausibleGuestPointer(c)) continue;
+      if (Load32(base, c) == 0x82041EC0) {
+        std::string w;
+        for (uint32_t o = 0x18; o < 0x1C0; o += 4) w += fmt::format("{:X}:{:X} ", o, Load32(base, c + o));
+        REXLOG_INFO("[ac4]   LIST {}", w);
+      }
+      { float l, t, r, b; const bool ok = ControlRect(base, c, l, t, r, b);
+        REXLOG_INFO("[ac4]   ControlRect {} ({:.0f},{:.0f},{:.0f},{:.0f}) id {:X} visible {}", ok, l, t, r, b, Load32(base, c + 4), (base[c + 0x14] & 0x40) != 0); }
+      REXLOG_INFO("[ac4]   control {:08X} vt {:08X} id {:X} flags {:02X} rect ({:.0f},{:.0f},{:.0f},{:.0f})", c, Load32(base, c), Load32(base, c + 4), base[c + 0x14],
                   LoadFloat(base, c + 0x54), LoadFloat(base, c + 0x58), LoadFloat(base, c + 0x5C), LoadFloat(base, c + 0x60));
     }
   }
-  for (int i = 0; i < left_clicks && over; ++i) {
+  // Sliders: pressing on the track steers the slider to the pointer, for as long as the button is down and until it
+  // has got there. The game's own fill call says where it is, so each press is checked against the result.
+  using sclock = std::chrono::steady_clock;
+  static bool steering = false;
+  static float steer_x = 0, track_l = 0, track_r = 1;
+  static int steer_seen = 0, steer_wait = 0;
+  static sclock::time_point steer_start{}, steer_sent{};
+  static bool steer_probed = false;
+  const bool down = g_left_down.load();
+  if (down && steering) steer_x = mx;
+  for (int i = 0; i < left_clicks && over && !hit.list; ++i) {
     // A wide row is a selector or a slider: its right half steps up, its left half down. Anything else is pressed.
-    const bool row = hit.right - hit.left > 600.0f;
-    const uint32_t key = !row ? kKeyConfirm : (mx >= (hit.left + hit.right) * 0.5f ? kKeyRight : kKeyLeft);
+    const bool row = hit.right - hit.left > 405.0f;
+    const bool slider = hit.right - hit.left > 900.0f;
+    track_l = hit.left + 333.0f;  // the bar between the arrows
+    track_r = hit.right - 128.0f;
+    if (slider && mx >= track_l && mx <= track_r) {
+      steering = true;
+      steer_x = mx;
+      steer_seen = g_slider_updates.load();
+      steer_wait = steer_seen;
+      steer_probed = false;
+      steer_start = sclock::now();
+      steer_sent = steer_start;
+      if (log) REXLOG_INFO("[ac4] mouse menu: steering slider {:X} to the pointer", hit.id);
+      continue;
+    }
+    // A control with no id of its own (the keyboard screen's group selector) steps with the shoulder buttons.
+    const bool tab = hit.id == 0 && hit.right - hit.left < 300.0f && hit.bottom - hit.top < 60.0f;
+    const bool right_half = mx >= (hit.left + hit.right) * 0.5f;
+    const uint32_t key = tab ? (right_half ? kKeyRB : kKeyLB) : !row ? kKeyConfirm : (right_half ? kKeyRight : kKeyLeft);
     if (log) REXLOG_INFO("[ac4] mouse menu: click on {:X} -> key {:X}", hit.id, key);
     SendKey(ctx, base, dialog, key);
   }
+  if (steering) {
+    const auto now = sclock::now();
+    const double target = std::clamp(double(steer_x - track_l) / double(track_r - track_l), 0.0, 1.0);
+    const int updates = g_slider_updates.load();
+    const bool known = updates > steer_seen;
+    const double cur = g_slider_value.load();
+    const double diff = target - cur;
+    auto finish = [&](const char* why) {
+      steering = false;
+      g_hold = 0;
+      if (log) REXLOG_INFO("[ac4] mouse menu: slider steering done ({}) at {:.3f}, target {:.3f}", why, cur, target);
+    };
+    if (now - steer_start > std::chrono::seconds(15)) {
+      finish("timeout");
+    } else if (!known) {
+      // Nothing known of its value yet: one press to the side of the pointer's half makes the game draw it.
+      if (!steer_probed && !KeysBusy()) {
+        steer_probed = true;
+        steer_sent = now;
+        SendKey(ctx, base, dialog, target > 0.5 ? kKeyRight : kKeyLeft);
+      } else if (steer_probed && now - steer_sent > std::chrono::milliseconds(600)) {
+        finish("no value seen");
+      }
+    } else if (std::abs(diff) <= 0.008) {
+      if (!KeysBusy() || down) {
+        if (!down) finish("arrived");
+      }
+      g_hold = 0;
+    } else if (std::abs(diff) > 0.06) {
+      g_hold = diff > 0 ? 0x0008 : 0x0004;  // far away: hold the direction down, the game repeats it
+    } else {
+      g_hold = 0;
+      const bool answered = updates != steer_wait;
+      if (!KeysBusy() && (answered || now - steer_sent > std::chrono::milliseconds(300))) {
+        if (!answered && steer_wait != 0 && now - steer_sent > std::chrono::milliseconds(300) && steer_probed &&
+            !down) {
+          finish("stuck at an end");
+        } else {
+          steer_wait = updates;
+          steer_sent = now;
+          SendKey(ctx, base, dialog, diff > 0 ? kKeyRight : kKeyLeft);
+        }
+      }
+    }
+  }
+  if (!steering) g_hold = 0;
+  g_fast_keys = steering;
   for (int i = 0; i < right_clicks; ++i) {
     if (log) REXLOG_INFO("[ac4] mouse menu: right click -> back");
     SendKey(ctx, base, dialog, kKeyBack);
@@ -273,11 +520,13 @@ uint16_t Ac4MouseMenuButtons() {
   using clock = std::chrono::steady_clock;
   static clock::time_point until{}, gap_until{};
   static uint16_t held = 0;
+  g_key_held = held != 0;
+  if (const uint16_t h = g_hold.load()) return h;
   std::lock_guard<std::mutex> lock(g_queue_mutex);
   const auto now = clock::now();
   if (held && now >= until) {
     held = 0;
-    gap_until = now + std::chrono::milliseconds(90);  // released long enough for the game to see a new press
+    gap_until = now + std::chrono::milliseconds(g_fast_keys.load() ? 40 : 90);  // released long enough for the game to see a new press
   }
   if (!held && now >= gap_until && !g_queue.empty()) {
     const uint32_t key = g_queue.front();
@@ -289,8 +538,13 @@ uint16_t Ac4MouseMenuButtons() {
       case kKeyDown: held = 0x0002; break;
       case kKeyLeft: held = 0x0004; break;
       case kKeyRight: held = 0x0008; break;
+      case kKeyY: held = 0x8000; break;
+      case kKeyX: held = 0x4000; break;
+      case kKeyStart: held = 0x0010; break;
+      case kKeyLB: held = 0x0100; break;
+      case kKeyRB: held = 0x0200; break;
     }
-    until = now + std::chrono::milliseconds(110);
+    until = now + std::chrono::milliseconds(g_fast_keys.load() ? 45 : 110);
   }
   return held;
 }
