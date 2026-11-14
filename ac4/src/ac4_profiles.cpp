@@ -10,6 +10,7 @@
 #include <cstring>
 #include <mutex>
 #include <set>
+#include <string_view>
 #include <tuple>
 
 #include <rex/cvar.h>
@@ -26,6 +27,8 @@ REXCVAR_DEFINE_BOOL(ac4_local_profiles, true, "AC4",
                     "Players 2 to 4 count as signed in (the SDK only signs in player 1), so START from a pad in "
                     "any slot starts the game instead of asking to sign in");
 
+REXCVAR_DEFINE_INT32(ac4_signin_state, 1, "AC4", "Sign-in state reported for players 2 to 4 (testing): 1 local, 2 Live");
+
 // The game reaches these through small stub functions and wrappers of its own.
 REX_EXTERN(__imp__sub_8258AFD8);  // XamUserGetSigninState(user)
 REX_EXTERN(__imp__sub_8258AFD0);  // XamUserGetName(user, buffer, length)
@@ -35,13 +38,21 @@ REX_EXTERN(__imp__sub_825896C8);  // wrapper around XamContentCreateEx(user, ...
 REX_EXTERN(__imp__sub_82589758);  // XamContentCreateEnumerator(user, ...)
 REX_EXTERN(__imp__sub_82589730);  // XamContentDelete(content data, ...)
 REX_EXTERN(__imp__sub_82589750);  // XamContentGetCreator(user, ...)
+REX_EXTERN(__imp__sub_8235F1A8);
+REX_EXTERN(__imp__sub_8235F648);
+REX_EXTERN(__imp__sub_8235F2C8);
+REX_EXTERN(__imp__sub_82318C40);
+REX_EXTERN(__imp__sub_8258AFE8);  // wrapper around XamUserCheckPrivilege(user, ...)
 
 void Ac4LogUser(const char* call, uint32_t user, uint64_t result) {
   if (!REXCVAR_GET(ac4_log_users)) return;
   static std::mutex mutex;
   static std::set<std::tuple<std::string, uint32_t, uint64_t>> seen;
   std::lock_guard<std::mutex> lock(mutex);
-  if (!seen.insert({call, user, result}).second) return;
+  // INPUT polls happen every frame: one line per different answer. The rest are logged every time (in order),
+  // so the sequence around a button press can be read.
+  const bool poll = std::string_view(call) == "InputGetState" || std::string_view(call) == "SigninState";
+  if (poll && !seen.insert({call, user, result}).second) return;
   REXLOG_INFO("[ac4] users: {}(user {}) -> {:X}", call, user, result);
 }
 
@@ -102,7 +113,7 @@ REX_HOOK_RAW(sub_8258AFD8) {
   const uint32_t user = ctx.r3.u32;
   __imp__sub_8258AFD8(ctx, base);
   // 1 is "signed in locally". The SDK only has a profile for player 1.
-  if (REXCVAR_GET(ac4_local_profiles) && user >= 1 && user <= 3) ctx.r3.u64 = 1;
+  if (REXCVAR_GET(ac4_local_profiles) && user >= 1 && user <= 3) ctx.r3.u64 = uint32_t(REXCVAR_GET(ac4_signin_state));
   LogAfter(ctx, "SigninState", user);
 }
 REX_HOOK_RAW(sub_8258AFD0) {
@@ -122,12 +133,21 @@ REX_HOOK_RAW(sub_82968EF0) {
 }
 REX_HOOK_RAW(sub_825896C8) {
   const uint32_t user = ctx.r3.u32;
+  const uint32_t data = ctx.r5.u32, flags = ctx.r6.u32;
+  std::string name;
+  uint32_t type = 0;
+  if (data) {
+    for (uint32_t i = 0; i < 42 && base[data + 264 + i]; ++i) name.push_back(char(base[data + 264 + i]));
+    type = (uint32_t(base[data + 4]) << 24) | (uint32_t(base[data + 5]) << 16) | (uint32_t(base[data + 6]) << 8) | base[data + 7];
+  }
   g_active_user.store(user);
   {
     AsPlayer as(user);
     __imp__sub_825896C8(ctx, base);
   }
-  LogAfter(ctx, "ContentCreate wrapper", user);
+  if (REXCVAR_GET(ac4_log_users)) {
+    REXLOG_INFO("[ac4] users: ContentOpen(user {}, '{}', type {:X}, flags {:X}) -> {}", user, name, type, flags, ctx.r3.u32);
+  }
 }
 REX_HOOK_RAW(sub_82589758) {
   const uint32_t user = ctx.r3.u32;
@@ -146,4 +166,44 @@ REX_HOOK_RAW(sub_82589730) {
 REX_HOOK_RAW(sub_82589750) {
   AsPlayer as(ctx.r3.u32);
   __imp__sub_82589750(ctx, base);
+}
+
+REX_HOOK_RAW(sub_8258AFE8) {
+  const uint32_t user = ctx.r3.u32;
+  __imp__sub_8258AFE8(ctx, base);
+  LogAfter(ctx, "CheckPrivilege", user);
+}
+
+// Tracing the split-screen's own decisions (testing): which controller, what it answers.
+namespace {
+void TraceOnce(const char* what, uint32_t a, uint32_t b, uint64_t result) {
+  if (!REXCVAR_GET(ac4_log_users)) return;
+  static std::mutex mutex;
+  static std::set<std::tuple<std::string, uint32_t, uint32_t, uint64_t>> seen;
+  std::lock_guard<std::mutex> lock(mutex);
+  if (!seen.insert({what, a, b, result}).second) return;
+  REXLOG_INFO("[ac4] trace: {}({:X}, {:X}) -> {:X}", what, a, b, result);
+}
+}  // namespace
+REX_HOOK_RAW(sub_8235F1A8) {
+  const uint32_t a = ctx.r3.u32, b = ctx.r4.u32 & 0xFF;
+  __imp__sub_8235F1A8(ctx, base);
+  TraceOnce("SlotOfController", 0, b, uint32_t(ctx.r3.u32));
+}
+REX_HOOK_RAW(sub_8235F648) {
+  const uint32_t b = ctx.r4.u32 & 0xFF;
+  __imp__sub_8235F648(ctx, base);
+  TraceOnce("ControllerHasUser", 0, b, ctx.r3.u32 & 0xFF);
+}
+REX_HOOK_RAW(sub_8235F2C8) {
+  const uint32_t b = ctx.r4.u32 & 0xFF, c = ctx.r5.u32;
+  __imp__sub_8235F2C8(ctx, base);
+  TraceOnce("ControllerUserCheck", b, c, ctx.r3.u32 & 0xFF);
+}
+REX_HOOK_RAW(sub_82318C40) {
+  const uint32_t self = ctx.r3.u32;
+  const uint32_t waiting = (uint32_t(base[self + 0x31D8]) << 24) | (uint32_t(base[self + 0x31D9]) << 16) | (uint32_t(base[self + 0x31DA]) << 8) | base[self + 0x31DB];
+  const uint32_t loaded = (uint32_t(base[self + 0x31D4]) << 24) | (uint32_t(base[self + 0x31D5]) << 16) | (uint32_t(base[self + 0x31D6]) << 8) | base[self + 0x31D7];
+  __imp__sub_82318C40(ctx, base);
+  TraceOnce("SplitScreenStep waiting/flag31D4", waiting, loaded, 0);
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.97 – 2026-11-14
+
+Split-screen tracing (no behaviour change).
+
+- `ac4_log_users` now logs every save-file open (name, type, flags, result) and the split-screen's own
+  decisions (which controller has a user, whether the "Load 1P data?" flag is set), and `ac4_signin_state`
+  (default 1) can report state 2 for players 2 to 4 for experiments. Findings and what is still open are
+  in the ROADMAP (Player 2's own data in split-screen; SYSTEM LINK freezing the game).
+
 ## 0.4.96 – 2026-11-13
 
 Players 2 to 4 on by default.
