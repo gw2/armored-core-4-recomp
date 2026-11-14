@@ -90,6 +90,12 @@ class Listener final : public rex::ui::WindowInputListener {
     g_moved = true;
   }
   void OnMouseDown(rex::ui::MouseEvent& e) override {
+    // A click (any button) skips a full-screen movie, as START does.
+    if (!g_menu_open && Ac4MovieActive()) {
+      PushKey(kKeyStart);
+      e.set_handled(true);
+      return;
+    }
     if (!g_menu_open) return;
     if (e.button() == rex::ui::MouseEvent::Button::kLeft) {
       ++g_left_clicks;
@@ -676,7 +682,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
 }
 
 uint16_t Ac4MouseMenuButtons() {
-  if (!g_menu_open.load()) return 0;
+  if (!g_menu_open.load() && !Ac4MovieActive()) return 0;
   using clock = std::chrono::steady_clock;
   static clock::time_point until{}, gap_until{};
   static uint16_t held = 0;

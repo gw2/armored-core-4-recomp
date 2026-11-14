@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.98j – 2026-11-14
+
+- A mouse click skips a full-screen movie (the intro, cutscenes), as START does. Tested on the intro: the click closed
+  opening.wmv and the title movie started.
+
 ## 0.4.98i – 2026-11-14
 
 - Title menu: hover highlights NEW GAME / LOAD GAME / MULTIPLAYER, a click presses it, the wheel steps through it, and a

@@ -572,6 +572,8 @@ bool IsSaveLoadDialog(const uint8_t* base, uint32_t dialog) {
 }
 }  // namespace
 
+bool Ac4MovieActive() { return g_movie_active.load(); }
+
 uint32_t g_last_list = 0;  // the dialog list that was last opened on (guarded by g_dialog_mutex)
 
 // The dialog on top of the list the menus last changed (0 if none is open).

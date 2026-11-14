@@ -46,3 +46,6 @@ void Ac4PaceFrame();
 
 // Every dialog the menus have opened and not closed, as (list, dialog) pairs (testing).
 std::vector<std::pair<uint32_t, uint32_t>> Ac4AllDialogs();
+
+// A full-screen movie (the intro, cutscenes) is playing.
+bool Ac4MovieActive();
