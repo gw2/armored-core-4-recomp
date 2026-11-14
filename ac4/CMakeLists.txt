@@ -10,7 +10,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
              "${CMAKE_CURRENT_LIST_DIR}/../VERSION")
 
 # CMake wants digits only; a letter suffix (0.4.98a) stays in the version string the game shows.
-string(REGEX MATCH "^[0-9]+\.[0-9]+\.[0-9]+" AC4_CMAKE_VERSION "${AC4_RECOMP_VERSION}")
+string(REGEX MATCH "^[0-9]+[.][0-9]+[.][0-9]+" AC4_CMAKE_VERSION "${AC4_RECOMP_VERSION}")
 project(ac4 VERSION ${AC4_CMAKE_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
