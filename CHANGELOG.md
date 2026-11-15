@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.98t
+
+- The garage's part window (X: SELL and DISPLAY) works with the mouse. 0.4.98s sent the mouse to the assembly page underneath
+  whenever a window sat on top of it, so a click on this window went to the page behind. And even on the right window the
+  hover did nothing: the game's focus-by-id takes the first control with that id, and this window holds several controls
+  with the same id, the first one not the visible button, so the focus never moved (a click then pressed SELL, which only
+  got as far as the game's own "Sell this part?" question; nothing was sold). Now the mouse hands the game the exact control
+  under the pointer (the dialogs' own set-focus function, which the pad's direction keys end in too), and a window with
+  buttons of its own keeps the mouse to itself. Watched: hovering DISPLAY lit DISPLAY, clicking it gave the game's own
+  "Currently equipped parts cannot be hidden" message, hovering SELL lit SELL again, a right click closed the window.
+  The part window's two arrows (previous / next part) are clickable too (the log shows them; only one part is owned here,
+  so the picture did not change).
+- A left click on a message with no button of its own ("Cannot change settings on Company standard AC schematics.") now closes
+  it, as A does (it used to need a right click). A prompt that has buttons ignores clicks on empty space, as before.
+  Watched: the "Open tutorial?" prompt stayed up when I clicked next to its buttons; the SETTINGS message closed on a click.
+  Still open: hovering the SCHEMATICS list's row selects a row below it.
+- tools/mouse_test.ps1: `-Click x1` (the first side button, X).
+
 ## 0.4.98s
 
 - The assembly screen's mouse control works on the BOOSTER and WEAPON pages too, not only BASE, and the selection now follows

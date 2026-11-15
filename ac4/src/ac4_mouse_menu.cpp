@@ -38,6 +38,7 @@ REXCVAR_DEFINE_BOOL(ac4_skip_logos, true, "AC4",
 REXCVAR_DEFINE_BOOL(ac4_log_mouse_menu, false, "AC4", "Log what the mouse does in the menus (testing)");
 
 REX_EXTERN(sub_824A6C08);  // dialog: focus control(dialog, id)
+REX_EXTERN(sub_824A6C78);  // dialog: set focus to a control(dialog, control)
 REX_EXTERN(__imp__sub_824A6C08);
 REX_EXTERN(__imp__sub_823AFC68);  // slider: fill a bar to a fraction of its frame(dialog, bar, frame, f1)
 REX_EXTERN(sub_821F6198);  // operator new(size, file, line)
@@ -634,7 +635,17 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   // garage screen is up and nothing like a prompt is on top, that dialog is the one the mouse works on: hover focuses the
   // row under the pointer at once and a click presses it, as everywhere else.
   constexpr uint32_t kPageDialogVtable = 0x82023220;
-  if (gd != 0 && dialog != 0 && Load32(base, dialog) != kPromptVtable && Load32(base, dialog) != kPageDialogVtable) {
+  // (Not while a window with buttons of its own is up, like the part's SELL / DISPLAY window on X: then the mouse is for that.)
+  bool window_with_buttons = false;
+  if (gd != 0 && dialog != 0 && dialog != gd) {
+    const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+    for (uint32_t i = 0; i < cnt && i < 400 && !window_with_buttons && PlausibleGuestPointer(arr); ++i) {
+      const uint32_t c = Load32(base, arr + i * 4);
+      window_with_buttons = PlausibleGuestPointer(c) && Load32(base, c) == kButtonVtable && Load32(base, c + 4) != 0xFFFFFFFFu &&
+                            (base[c + 0x14] & 0x40) != 0;
+    }
+  }
+  if (gd != 0 && dialog != 0 && !window_with_buttons && Load32(base, dialog) != kPromptVtable && Load32(base, dialog) != kPageDialogVtable) {
     const uint32_t scene_obj = g_garage_scene.load();
     if (PlausibleGuestPointer(scene_obj) && Load32(base, scene_obj) == 0x820234A0) {
       const uint32_t page_no = Load32(base, scene_obj + 0xAA0);
@@ -645,7 +656,16 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
     }
   }
-  if (gd != 0 && inside && my >= 505.0f && my <= 570.0f) {
+  // The part window on X has its own arrows (beside the part's picture) that flip to the category's previous / next part.
+  if (window_with_buttons && inside && g_left_clicks.load() > 0 && my >= 362.0f && my <= 412.0f) {
+    const bool on_left = mx >= 226.0f && mx <= 266.0f, on_right = mx >= 510.0f && mx <= 550.0f;
+    if (on_left || on_right) {
+      g_left_clicks = 0;
+      PushKey(on_right ? kKeyRight : kKeyLeft);
+      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part window arrow {}", on_right ? "right" : "left");
+    }
+  }
+  if (gd != 0 && !window_with_buttons && inside && my >= 505.0f && my <= 570.0f) {
     const bool on_left = mx >= 393.0f && mx <= 440.0f, on_right = mx >= 670.0f && mx <= 717.0f;
     if ((on_left || on_right) && g_left_clicks.load() > 0) {
       g_left_clicks = 0;
@@ -753,10 +773,18 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   const int wheel = g_wheel.exchange(0);
   const bool log = REXCVAR_GET(ac4_log_mouse_menu);
 
-  auto focus = [&](uint32_t id) {
+  // Focuses a control: the game's own focus-by-id looks the id up and takes the first control that has it, but some windows
+  // (the part's SELL / DISPLAY window on X) hold several controls with one id, the first not the visible one, so the control
+  // the pointer found is handed over itself (the dialogs' set-focus function, the same one the pad's direction keys end in).
+  auto focus = [&](uint32_t id, uint32_t control = 0) {
     ctx.r3.u64 = dialog;
-    ctx.r4.u64 = id;
-    sub_824A6C08(ctx, base);
+    if (control != 0 && PlausibleGuestPointer(control)) {
+      ctx.r4.u64 = control;
+      sub_824A6C78(ctx, base);
+    } else {
+      ctx.r4.u64 = id;
+      sub_824A6C08(ctx, base);
+    }
   };
 
   // A save slot list: hover and click move its selection with the pad's own up and down presses.
@@ -816,9 +844,24 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (log)
       REXLOG_INFO("[ac4] mouse menu: focus {:X} at ({:.0f},{:.0f}) rect ({:.0f},{:.0f},{:.0f},{:.0f})", hit.id, mx, my,
                   hit.left, hit.top, hit.right, hit.bottom);
-    focus(hit.id);
+    focus(hit.id, hit.control);
   }
 
+  // A message with no button of its own ("Cannot change settings on Company standard AC schematics.") closes with A: a click
+  // anywhere does that, as a key press would.
+  if (left_clicks && !over && Load32(base, dialog) == kPromptVtable) {
+    const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+    bool has_button = false;
+    for (uint32_t i = 0; i < cnt && i < 400 && !has_button && PlausibleGuestPointer(arr); ++i) {
+      const uint32_t c = Load32(base, arr + i * 4);
+      has_button = PlausibleGuestPointer(c) && Load32(base, c) == kButtonVtable && Load32(base, c + 4) != 0xFFFFFFFFu &&
+                   (base[c + 0x14] & 0x40) != 0;
+    }
+    if (!has_button) {
+      PushKey(kKeyConfirm);
+      if (log) REXLOG_INFO("[ac4] mouse menu: click on a message with no button -> A");
+    }
+  }
   if (log && left_clicks && !over) {
     // A click that hit nothing: say what the dialog holds (for working out how a new screen is laid out).
     const uint32_t array = Load32(base, dialog + 0x18), count = Load32(base, dialog + 0x1C);

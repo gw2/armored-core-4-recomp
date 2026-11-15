@@ -1,7 +1,7 @@
 # Moves and clicks the real mouse over the game window at menu positions (1280x720 menu space, drawn 16:9 in the
 # middle of the window) for testing the mouse-controlled menus. Briefly moves the user's pointer.
 #   -Moves "x,y;x,y"      move to each point in turn
-#   -Click "left|right|middle"   click at the last point (middle is Y on the pad)
+#   -Click "left|right|middle|x1"   click at the last point (middle is Y on the pad, x1 the first side button is X)
 #   -DragTo x             press at the last point, drag to menu x (same y) and release
 #   -Wheel n              wheel notches (positive up)
 #   -Shot name            screenshot afterwards
@@ -31,6 +31,7 @@ foreach ($pt in ($Moves -split ';' | Where-Object { $_ })) {
 }
 if ($Click -eq 'left') { [NMs.Ms]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [NMs.Ms]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds $Pause }
 if ($Click -eq 'middle') { [NMs.Ms]::mouse_event(0x20, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [NMs.Ms]::mouse_event(0x40, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds $Pause }
+if ($Click -eq 'x1') { [NMs.Ms]::mouse_event(0x80, 0, 0, 1, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [NMs.Ms]::mouse_event(0x100, 0, 0, 1, [UIntPtr]::Zero); Start-Sleep -Milliseconds $Pause }
 if ($Click -eq 'right') { [NMs.Ms]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [NMs.Ms]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds $Pause }
 if ($DragTo) {
     $xy = $last.Split(','); $y = [int]($r.T + $oy + [double]$xy[1] * $scale)
