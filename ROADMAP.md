@@ -190,6 +190,8 @@ Besides the milestones above, 1.0 needs:
 - [ ] Build scripts with no machine-specific paths
 - [ ] Release build configuration verified
 - [ ] Player-facing instructions
+- [ ] Flip the default of `ac4_skip_logos` to false for the release (it is on for now while testing; the logos are part of the
+      original game, so a release should play them unless the player turns the skip on)
 
 ## Minor backlog
 

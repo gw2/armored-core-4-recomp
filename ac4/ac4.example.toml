@@ -18,3 +18,4 @@ swap_post_effect = "fxaa_extreme"
 # log_file = "C:/path/to/run.log"
 # game_data_root = "C:/path/to/game"      # found automatically if left out
 # ac4_auto_regulations = false            # don't download regulation files
+# ac4_skip_logos = false                  # a click no longer skips the logos before the intro movie (default: true)

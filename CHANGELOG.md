@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.98q
+
+- The logo skip is a setting in the settings file only (nothing in the menus): `ac4_skip_logos = false` turns it off.
+  On by default for now (the final release is to default to off, see the ROADMAP). Checked by watching screenshots of a
+  real run: with it off a click during the first logo (the rating one) did nothing; with it on the logo was gone within
+  half a second.
+
 ## 0.4.98p
 
 - Fix: the logos before the intro movie really skip now. 0.4.98o only told each logo to start its normal fade-out, so a

@@ -31,6 +31,8 @@
 REXCVAR_DEFINE_BOOL(ac4_mouse_menus, true, "AC4",
                     "The mouse controls the menus: hover to select, left click to press (or step a selector), "
                     "wheel to move up and down, right click to go back");
+REXCVAR_DEFINE_BOOL(ac4_skip_logos, true, "AC4",
+                    "A click during the logos before the intro movie skips them (settings file only, not in the game's menus)");
 REXCVAR_DEFINE_BOOL(ac4_log_mouse_menu, false, "AC4", "Log what the mouse does in the menus (testing)");
 
 REX_EXTERN(sub_824A6C08);  // dialog: focus control(dialog, id)
@@ -95,7 +97,7 @@ class Listener final : public rex::ui::WindowInputListener {
   void OnMouseDown(rex::ui::MouseEvent& e) override {
     // A click (any button) skips a full-screen movie or a logo, and presses START on the PRESS START screen. Until the title
     // scene has first been created only the logos (SEGA, ...) and the intro movie run, and START skips each of them.
-    if (!g_menu_open && !Ac4MovieActive() && g_title_state.load() == kNoTitleYet) {
+    if (REXCVAR_GET(ac4_skip_logos) && !g_menu_open && !Ac4MovieActive() && g_title_state.load() == kNoTitleYet) {
       g_skip_logos = true;  // the logos: see sub_8234A4E0
       e.set_handled(true);
       return;
