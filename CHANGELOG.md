@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.98r
+
+- The wheel over a scrolling list (the save slots, the schematics) only scrolls the view now: the highlighted row stays
+  where it is (it can scroll out of sight), and only the mouse or the pad select. The list stops at the first and last
+  rows instead of wrapping round, and the row under a resting pointer is no longer picked when the wheel stops. Watched
+  on the 30-slot load screen: 10 notches moved the view to No. 11 with nothing lit, the bottom stopped at No. 28 to 30,
+  and back at the top No. 2 was still the lit row.
+  The scroll bar's thumb follows the view while the wheel scrolls (the game puts it by the selected row, and eases it there
+  every frame, so the wheel writes the thumb's place and corrects for what the game leaves, frame by frame). Watched: the
+  thumb is at the top, partway down, and at the very bottom to match the view, and hovering No. 28, No. 30 and (after
+  scrolling back up) No. 20 selected each of them.
+
 ## 0.4.98q
 
 - The logo skip is a setting in the settings file only (nothing in the menus): `ac4_skip_logos = false` turns it off.
