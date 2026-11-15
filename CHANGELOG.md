@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.98p
+
+- Fix: the logos before the intro movie really skip now. 0.4.98o only told each logo to start its normal fade-out, so a
+  click gained next to nothing (the timings it quoted were wrong: a run with no clicks also reaches the movie at about
+  9 s). Now, while the logos are being skipped, the game's scene switcher (sub_822F30C8) is given no fade-out and no
+  fade-in, so the logo goes at once. Checked by watching screenshots of a real run: a click at 3.0 s while the rating logo
+  was showing, the logo was gone by 3.5 s and the intro movie was fading in by 4.0 s (about 9 s with no click).
+
 ## 0.4.98o
 
 - Fix: 0.4.98n claimed the logos before the intro movie could be skipped with a click, but they were not (the intro only came

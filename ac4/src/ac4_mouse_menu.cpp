@@ -252,6 +252,20 @@ REX_EXTERN(sub_8234A558);       // logo scene: message handler(scene, message)
 REX_EXTERN(__imp__sub_8234A4E0);  // logo scene: per-frame update(scene)
 REX_EXTERN(sub_821F6198);       // operator new(size, file, line)
 uint32_t g_logo_message = 0;
+// The scene switcher (this, next scene, fade-out seconds in f1, fade-in seconds in f2): while the logos are being
+// skipped, switch with no fade at all, so a click really takes the logo away.
+REX_EXTERN(__imp__sub_822F30C8);
+REX_HOOK_RAW(sub_822F30C8) {
+  if (g_skip_logos.load()) {
+    if (Ac4MovieActive() || g_title_state.load() != kNoTitleYet) {
+      g_skip_logos = false;
+    } else {
+      ctx.f1.f64 = 0.0;
+      ctx.f2.f64 = 0.0;
+    }
+  }
+  __imp__sub_822F30C8(ctx, base);
+}
 REX_HOOK_RAW(sub_8234A4E0) {
   const uint32_t scene = ctx.r3.u32;
   __imp__sub_8234A4E0(ctx, base);
