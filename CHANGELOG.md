@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.98s
+
+- The assembly screen's mouse control works on the BOOSTER and WEAPON pages too, not only BASE, and the selection now follows
+  the pointer at once instead of pressing Up and Down to catch up. The slot rows of the BASE, BOOSTER and WEAPON pages are
+  real buttons (ids 1000 and up, and the ">>NEXT PAGE" row 1050) in a dialog of their own (one per page, reached through
+  the garage scene's page table: the scene object has the current page number at +0xAA0 and the page objects after it, and
+  each page object points to its dialog at +4). The mouse works on that dialog, so hover uses the game's own focus call,
+  as on every other screen, and a click presses A. (Found by watching which function writes the screen's selected slot
+  when Down is pressed: the game moves the focus by direction, and the screen's command handler follows the focus.)
+  Before that, the code needed the screen's two selection numbers to be equal, which is only true on BASE, which is why
+  only BASE worked. The arrows beside the page's name turn the page like LB and RB, and the part picker's arrows work
+  while the picker has the focus. Watched on all three pages with half a second between pointer moves: R BACK, L BACK,
+  L HANGAR, the >>STABILIZER row and R ARM on WEAPON, SIDE and the >>WEAPON row on BOOSTER, and GENERATOR, CORE and the
+  >>BOOSTER row on BASE each lit up, with the part picker and the stats following (R BACK showed the Plasma Cannon);
+  the picker arrow changed R ARM's preview from the Laser Blade to the Machine Gun; clicking a slot pressed it (on R ARM
+  the game's own "This part is currently equipped" prompt).
+  Not covered yet: the STABILIZER, TUNE and FINISH pages, and the page dots in the header.
+- tools/mouse_test.ps1: `-Click middle` (the Y button).
+
 ## 0.4.98r
 
 - The wheel over a scrolling list (the save slots, the schematics) only scrolls the view now: the highlighted row stays

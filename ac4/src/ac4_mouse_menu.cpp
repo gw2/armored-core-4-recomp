@@ -426,6 +426,17 @@ REX_HOOK_RAW(sub_823891A8) {
   ctx.r3.u64 = uint64_t(uint32_t(std::clamp(target, 0, last_first)));
 }
 
+// The garage (ACSIS) screen is one scene object (vtable 820234A0, id 0x416) that keeps its six pages in a table: the
+// current page's number at +0xAA0 and then the page objects (+0xAA4, ...). Each page is a dialog of its own (vtable 82023220)
+// with the page's buttons (the page object points to it at +4). Its command handler sub_822FBE28 runs all the time, so it tells where the scene is.
+std::atomic<uint32_t> g_garage_scene{0};
+REX_EXTERN(__imp__sub_822FBE28);
+REX_HOOK_RAW(sub_822FBE28) {
+  const uint32_t self = ctx.r3.u32;
+  if (PlausibleGuestPointer(self) && Load32(base, self) == 0x820234A0) g_garage_scene = self;
+  __imp__sub_822FBE28(ctx, base);
+}
+
 // From one of the mission menu's buttons (BC3 SCHEMATICS at the top, BC2 ACSIS, BC4 SYSTEM at the bottom) to the mission
 // list: it sits above SCHEMATICS, so up as many times as it takes (with a pause for the focus animation between).
 // The control under (x, y) in menu space: the last one in the dialog's array wins, as the one drawn on top.
@@ -474,6 +485,7 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
       continue;
     }
     if (!(base[c + 0x14] & 0x40)) continue;  // hidden
+    if (id == 0 && Load32(base, dialog) == 0x82023220 && Load32(base, c) != kButtonVtable) continue;  // a garage page's highlight frames
     float l, t, r, b;
     if (!ControlRect(base, c, l, t, r, b)) {
       // The title menu's three buttons (NEW GAME, LOAD GAME, MULTIPLAYER) keep no rectangle of their own; the
@@ -601,7 +613,39 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x424) garage = 1;
     }
   }
-  if (garage == 1 && inside && my >= 505.0f && my <= 570.0f) {
+  // Once an empty slot is selected the game focuses a small dialog (the part picker) instead of the screen, so the screen's
+  // own dialog is remembered; it counts while it still looks live and its page button (id 424) is still shown.
+  static uint32_t garage_screen = 0;
+  if (garage == 1) garage_screen = dialog;
+  uint32_t gd = garage_screen;
+  if (gd != 0) {
+    bool shown = false;
+    if (live(gd)) {
+      const uint32_t arr = Load32(base, gd + 0x18), cnt = Load32(base, gd + 0x1C);
+      for (uint32_t i = 0; i < cnt && i < 400 && !shown; ++i) {
+        const uint32_t c = Load32(base, arr + i * 4);
+        shown = PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x424 && (base[c + 0x14] & 0x40);
+      }
+    }
+    if (!shown) gd = garage_screen = 0;
+  }
+  // The slot rows of the BASE, BOOSTER and WEAPON pages are real buttons (ids 1000 and up, and the ">>NEXT PAGE" row 1050) in
+  // a dialog of their own (vtable 82023220), one per page, which the game focuses with its own focus call. While the
+  // garage screen is up and nothing like a prompt is on top, that dialog is the one the mouse works on: hover focuses the
+  // row under the pointer at once and a click presses it, as everywhere else.
+  constexpr uint32_t kPageDialogVtable = 0x82023220;
+  if (gd != 0 && dialog != 0 && Load32(base, dialog) != kPromptVtable && Load32(base, dialog) != kPageDialogVtable) {
+    const uint32_t scene_obj = g_garage_scene.load();
+    if (PlausibleGuestPointer(scene_obj) && Load32(base, scene_obj) == 0x820234A0) {
+      const uint32_t page_no = Load32(base, scene_obj + 0xAA0);
+      if (page_no < 6) {
+        const uint32_t page = Load32(base, scene_obj + 0xAA4 + page_no * 4);
+        const uint32_t page_dialog = PlausibleGuestPointer(page) ? Load32(base, page + 4) : 0;  // the page object points to its dialog
+        if (PlausibleGuestPointer(page_dialog) && live(page_dialog) && Load32(base, page_dialog) == kPageDialogVtable) dialog = page_dialog;
+      }
+    }
+  }
+  if (gd != 0 && inside && my >= 505.0f && my <= 570.0f) {
     const bool on_left = mx >= 393.0f && mx <= 440.0f, on_right = mx >= 670.0f && mx <= 717.0f;
     if ((on_left || on_right) && g_left_clicks.load() > 0) {
       g_left_clicks = 0;
@@ -612,23 +656,15 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   // The slot column (HEAD, CORE, ARMS, LEGS, FCS, GENERATOR, then BOOSTER) is drawn by the screen, not made of controls.
   // Two words in the dialog's memory hold the selected slot; hovering a row moves it with the pad's own up and down
   // presses and a click presses it, as with the lists.
-  static bool slot_hover = false;
-  if (g_moved.load()) slot_hover = true;
-  if (garage == 1 && inside && mx >= 105.0f && mx <= 255.0f) {
-    const int row = int((my - 152.0f) / 51.0f);  // rows are 51 apart, the first centred at y 177
-    const uint32_t s0 = Load32(base, dialog + 0x4304), s1 = Load32(base, dialog + 0x5064);
-    if (row >= 0 && row <= 5 && s0 == s1 && s0 <= 5 && !KeysBusy()) {
-      const int diff = row - int(s0);
-      if (diff != 0 && (slot_hover || g_left_clicks.load() > 0) && std::abs(diff) <= 5) {
-        slot_hover = false;
-        for (int i = 0; i < std::abs(diff); ++i) PushKey(diff > 0 ? kKeyDown : kKeyUp);
-        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: slot {} (was {}) -> {} presses", row, s0, diff);
-      } else if (diff == 0 && g_left_clicks.load() > 0) {
+  // The assembly screen has six pages (BASE, BOOSTER, WEAPON, STABILIZER, TUNE, FINISH; LB and RB turn them).
+  if (gd != 0 && inside) {
+    // The arrows beside the page's name turn the page, as LB and RB do.
+    if (my >= 108.0f && my <= 148.0f && g_left_clicks.load() > 0) {
+      const bool left_arrow = mx >= 100.0f && mx <= 145.0f, right_arrow = mx >= 272.0f && mx <= 318.0f;
+      if (left_arrow || right_arrow) {
         g_left_clicks = 0;
-        PushKey(kKeyConfirm);
-        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: slot {} pressed", row);
-      } else if (diff == 0) {
-        slot_hover = false;
+        PushKey(right_arrow ? kKeyRB : kKeyLB);
+        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: page arrow {}", right_arrow ? "right" : "left");
       }
     }
   }
