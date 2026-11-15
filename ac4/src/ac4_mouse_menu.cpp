@@ -54,6 +54,7 @@ std::atomic<bool> g_moved{false};
 std::atomic<int> g_left_clicks{0}, g_right_clicks{0};
 std::atomic<int> g_wheel{0};
 std::atomic<bool> g_menu_open{false};
+std::atomic<bool> g_skip_logos{false};  // a click during the logos: skip every logo that follows too (see sub_8234A4E0)
 constexpr uint32_t kNoTitleYet = 0xFFFF;
 std::atomic<uint32_t> g_title_state{kNoTitleYet};  // the title scene's state: 0 is PRESS START, 8 the menu (0xFFFF: no scene yet)
 std::atomic<bool> g_left_down{false};
@@ -94,7 +95,12 @@ class Listener final : public rex::ui::WindowInputListener {
   void OnMouseDown(rex::ui::MouseEvent& e) override {
     // A click (any button) skips a full-screen movie or a logo, and presses START on the PRESS START screen. Until the title
     // scene has first been created only the logos (SEGA, ...) and the intro movie run, and START skips each of them.
-    if (!g_menu_open && (Ac4MovieActive() || g_title_state.load() == 0 || g_title_state.load() == kNoTitleYet)) {
+    if (!g_menu_open && !Ac4MovieActive() && g_title_state.load() == kNoTitleYet) {
+      g_skip_logos = true;  // the logos: see sub_8234A4E0
+      e.set_handled(true);
+      return;
+    }
+    if (!g_menu_open && (Ac4MovieActive() || g_title_state.load() == 0)) {
       PushKey(kKeyStart);
       e.set_handled(true);
       return;
@@ -238,6 +244,48 @@ REX_HOOK_RAW(sub_8235C930) {
 // The mission menu's scene keeps which pane has the input (the buttons on the right, or the mission list) in a mode word
 // at +0x11C. sub_823A6240(scene, arg) is what the game runs for Left and Right, and sub_823A52F8(scene, mode) sets it.
 REX_EXTERN(__imp__sub_823A6240);
+// The logos before the intro movie (FROM, SEGA, the publisher's and the rating's) are scenes whose message handler
+// (sub_8234A558) takes START, A or B once the logo has faded in, and then ends the logo. Their per-frame method
+// (sub_8234A4E0) is passed the scene, so a click during the logos delivers START to the scene right away, without
+// waiting for the fade-in; one click skips this logo and every one after it, up to the intro movie.
+REX_EXTERN(sub_8234A558);       // logo scene: message handler(scene, message)
+REX_EXTERN(__imp__sub_8234A4E0);  // logo scene: per-frame update(scene)
+REX_EXTERN(sub_821F6198);       // operator new(size, file, line)
+uint32_t g_logo_message = 0;
+REX_HOOK_RAW(sub_8234A4E0) {
+  const uint32_t scene = ctx.r3.u32;
+  __imp__sub_8234A4E0(ctx, base);
+  static uint32_t last_scene = 0;
+  static std::chrono::steady_clock::time_point last_skip{};
+  if (Ac4MovieActive()) g_skip_logos = false;  // the intro movie is next: that one is skipped by its own click
+  if (g_skip_logos.load() && PlausibleGuestPointer(scene) &&
+      (scene != last_scene || std::chrono::steady_clock::now() - last_skip > std::chrono::milliseconds(1200))) {
+    last_scene = scene;
+    last_skip = std::chrono::steady_clock::now();
+    const uint64_t r3 = ctx.r3.u64, r4 = ctx.r4.u64, r5 = ctx.r5.u64, lr = ctx.lr;
+    if (!g_logo_message) {
+      ctx.r3.u64 = 0x40;
+      ctx.r4.u64 = 0x82030BF0;
+      ctx.r5.u64 = 1;
+      sub_821F6198(ctx, base);
+      g_logo_message = ctx.r3.u32;
+    }
+    if (g_logo_message) {
+      std::memset(base + g_logo_message, 0, 0x40);
+      Store32(base, g_logo_message, 0x180);       // a key message
+      Store32(base, g_logo_message + 4, 0x5814);  // START
+      ctx.r3.u64 = scene;
+      ctx.r4.u64 = g_logo_message;
+      sub_8234A558(ctx, base);
+      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click skipped the logo scene {:08X}", scene);
+    }
+    ctx.r3.u64 = r3;
+    ctx.r4.u64 = r4;
+    ctx.r5.u64 = r5;
+    ctx.lr = lr;
+  }
+}
+
 // A slider's fraction is what the game hands its fill function; the mouse reads it to steer the slider.
 REX_HOOK_RAW(sub_823AFC68) {
   const double fraction = ctx.f1.f64;

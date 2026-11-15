@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.98o
+
+- Fix: 0.4.98n claimed the logos before the intro movie could be skipped with a click, but they were not (the intro only came
+  a little sooner). The logos (FROM, SEGA, the publisher's, the rating's) are scenes whose message handler takes START only
+  after the logo has faded in, and START as a pad bit was not what it listens to in time. Now a click during the logos hands
+  START straight to the current logo scene's own handler (from its per-frame method, sub_8234A4E0), and keeps doing so for
+  each following logo, so one click skips all of them. Tested on a fresh launch: one click at 3.2 s opened the intro movie at
+  8.6 s (13.7 s with no input); a click for the movie and one for PRESS START got to the title menu. What is left (about
+  1 to 2 s per logo) is the game loading and fading in each one.
+
 ## 0.4.98n – 2026-11-14
 
 - The logos before the intro movie (SEGA, ...) are skippable with a click too. They are game scenes, not movies, and START
