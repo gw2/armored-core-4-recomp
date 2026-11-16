@@ -74,8 +74,16 @@ function Nav-PadSlotTaken([int]$i) {
     $st = 0L
     return ([NavNative.XPad]::XInputGetState($i, [ref]$st) -eq 0)
 }
+# A pad server (work\padserver.ps1) keeps one virtual pad connected for a whole session; while it runs, presses are handed to it
+# and nothing connects or disconnects.
+function Nav-PadServerAlive {
+    $f = "$script:Root\work\pad.alive"
+    if (-not (Test-Path $f)) { return $false }
+    return (((Get-Date).Ticks - [int64](Get-Content $f)) -lt 30000000)
+}
 function Nav-PadConnect {
     if ($script:Pad) { return }
+    if (Nav-PadServerAlive) { $script:Pad = 'server'; return }
     # The game treats controller 1 (XInput slot 0) as the signed-in player; START from
     # any other slot pops up a "sign in to save game data" question. A real pad in slot 0
     # pushes the virtual one to slot 1, so refuse to run rather than mis-navigate.
@@ -89,9 +97,19 @@ function Nav-PadConnect {
     Start-Sleep -Milliseconds 800     # the game notices a new pad on its next poll
 }
 function Nav-PadDisconnect {
+    if ($script:Pad -eq 'server') { $script:Pad = $null; return }
     if ($script:Pad) { $script:Pad.Disconnect(); $script:Pad = $null }
 }
 function Nav-PadPress([string]$Name) {
+    if ($script:Pad -eq 'server') {
+        $dir = "$script:Root\work"
+        Remove-Item "$dir\pad.done" -ErrorAction SilentlyContinue
+        Set-Content "$dir\pad.cmd" "$Name,WaitMs=0"
+        $end = (Get-Date).AddSeconds(10)
+        while (-not (Test-Path "$dir\pad.done") -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 20 }
+        Start-Sleep -Milliseconds 110
+        return
+    }
     $btn = [Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button]
     $b = $null
     foreach ($f in $btn.GetFields('Public,Static')) { if ($f.Name -ieq $Name) { $b = $f.GetValue($null) } }

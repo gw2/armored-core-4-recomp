@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.4.98x
+
+- With the pad the mission list's scroll thumb reached the bottom two rows early (the game scales the position by rows minus rows
+  shown, so rows 11 to 13 of 14 all sat at the bottom). The position is now scaled by the whole span, so the thumb reaches the bottom
+  on the last row and moves evenly. Watched: pad Down through all 14 rows, the thumb top went 181, 202, 226, 251, 251 ... 447 and
+  only the last row is at the bottom. (Applies to every list that uses this scroll helper.)
+- Test tooling: work/padserver.ps1 keeps one virtual pad connected for a whole session (it used to connect and disconnect for every
+  press); tools/nav.ps1 and work/padpress.ps1 hand presses to it while it runs.
+- The scroll bar only follows the selection with the pad, and no longer jitters. Before, the mouse wrote the thumb's rectangle itself every
+  frame while the game kept easing it towards the selected row (two writers). Now the game does all the moving: its helper
+  sub_8239B1C0(helper, rows in all, rows shown - 1, position) aims the thumb from the selected row, and while the mouse holds the view
+  (wheel, hover, click) it is given the view's first row as the position (scaled the same way), once when the view or the mouse's
+  selection changes (the game only re-aims when the selection changes), and the game's own easing moves the thumb. The pad's
+  selection hands the bar back. Watched on the mission list: hovering tiles left the thumb at the top, the wheel eased it down and it
+  held still (five shots), a hover afterwards left it, and pad Down / Up moved it with the selection.
+- When the wheel stops (300 ms), the row or tile under the resting pointer is selected, as a movement of the pointer would: the
+  save list, other lists and the mission list grid (0.4.98r had dropped this for lists, so the highlight stayed on the old row
+  until the pointer moved). Watched on the save list (wheel with the pointer on a row: the highlight went to the row under it) and
+  the mission list (ICEBREAKER DEFENSE, then SHARPSHOOTING after scrolling back).
+- The MISSION LIST grid's wheel scrolls the view and leaves the selection alone, like the save list (0.4.98r): the grid's row axis
+  (grid object + 0x5C: +4 selected row, +8 rows shown, +0xC rows, +0x10 first row) is the same kind of object the game asks
+  sub_823891A8 about for its first row, so the same hook and scroll-thumb code serve it. Watched on the completed save: three
+  notches down showed rows 3 to 6 with the selected mission (ELIMINATION) off screen and unchanged, the scroll bar followed, back up
+  worked, and the tile under the pointer is selected only when the pointer moves (BARBE-BLEUE).
+- The MISSION LIST's scroll bar follows the view too: its track and thumb are held by the list wrapper (scene + 0x108), not the
+  mission dialog the thumb code looked in, so the thumb kept showing the highlighted row. Watched: the thumb moves with the wheel
+  (selection unchanged) and back up.
+- Reviewed the other wheel users: every list control (save list, schematics, part lists) already takes the same scrolling; plain
+  button menus keep moving the highlight (nothing to scroll).
+- PAINT's COLOR SET grid is paged (1 / 4): the wheel now turns the page instead of walking the selection tile by tile. The game
+  turns a page when the selection leaves the last (or first) row, so the wheel puts the selection on that edge row with the game's
+  own set-selection call and sends the step to the dialog's own handler (the menu root ignores it here); the new page opens with the
+  first (or last) row selected, as it does with the pad. Watched: 1 / 4 > 2 / 4 > 3 / 4 and back to 2 / 4.
+
 ## 0.4.98w
 
 - Re-test of 0.4.98v's key changes, and fixes: the Left / Right / shoulder / Up / Down steps go to the menu root's key handler only for

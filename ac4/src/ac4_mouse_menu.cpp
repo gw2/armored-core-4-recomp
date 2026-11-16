@@ -62,6 +62,7 @@ std::atomic<int> g_x{-1}, g_y{-1};
 std::atomic<bool> g_moved{false};
 std::atomic<int> g_left_clicks{0}, g_right_clicks{0};
 std::atomic<int> g_wheel{0};
+std::atomic<int64_t> g_wheel_ms{0};  // when the wheel last turned (steady clock, ms)
 std::atomic<bool> g_menu_open{false};
 std::atomic<bool> g_skip_logos{false};  // a click during the logos: skip every logo that follows too (see sub_8234A4E0)
 constexpr uint32_t kNoTitleYet = 0xFFFF;
@@ -140,6 +141,7 @@ class Listener final : public rex::ui::WindowInputListener {
   void OnMouseWheel(rex::ui::MouseEvent& e) override {
     if (!g_menu_open) return;
     g_wheel += e.scroll_y();
+    g_wheel_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     e.set_handled(true);
   }
 };
@@ -362,58 +364,19 @@ std::atomic<uint32_t> g_scroll_list{0};      // the list object (control + 0x30)
 std::atomic<int32_t> g_scroll_first{-1};     // the row the wheel wants first
 std::atomic<int32_t> g_scroll_selected{-1};  // the selected row when the wheel took over the view
 std::atomic<uint32_t> g_scroll_epoch{0};     // counts the times the wheel took over a list's view
-// The scroll bar of a list is a thin track control with a thinner thumb control inside it (rectangles at +0x64). The game
-// places the thumb from the selected row; while the wheel scrolls the view, the thumb is put by the view's first row.
-void PlaceScrollThumb(uint8_t* base, uint32_t dialog, int32_t first, int32_t window, int32_t total, uint32_t epoch, bool log) {
-  const uint32_t array = Load32(base, dialog + 0x18), count = Load32(base, dialog + 0x1C);
-  if (!PlausibleGuestPointer(array) || count == 0 || count > 400 || total <= window || window <= 0) return;
-  uint32_t narrow[16];
-  uint32_t n = 0;
-  for (uint32_t i = 0; i < count && n < 16; ++i) {
-    const uint32_t c = Load32(base, array + i * 4);
-    if (!PlausibleGuestPointer(c) || Load32(base, c) != kPlainVtable || !(base[c + 0x14] & 0x40)) continue;
-    const float l = LoadFloat(base, c + 0x64), t = LoadFloat(base, c + 0x68), r = LoadFloat(base, c + 0x6C), b = LoadFloat(base, c + 0x70);
-    if (r - l > 0 && r - l < 12 && b - t > 20 && b - t < 800) narrow[n++] = c;
+std::mutex g_bar_mutex;
+std::map<uint32_t, uint32_t> g_bar_helpers;   // (rows in all << 16 | rows shown - 1) -> the scroll bar helper that last aimed with them
+std::atomic<bool> g_bar_dirty{false};        // the view or the mouse's selection moved: the bar is to be aimed again
+// A selection made by the mouse leaves the view (and the scroll bar, which the game puts by the selected row) where it is, as the
+// wheel does: the view is held at the row now first, with the selection as it now is, until the pad moves the selection.
+static void MouseSelected(uint32_t list_obj, int32_t selected, int32_t first) {
+  if (g_scroll_list.load() != list_obj || g_scroll_first.load() < 0) {
+    g_scroll_list = list_obj;
+    g_scroll_first = first;
+    ++g_scroll_epoch;
   }
-  uint32_t track = 0, thumb = 0;
-  for (uint32_t i = 0; i < n; ++i) {
-    const uint32_t c = narrow[i];
-    if (!track || LoadFloat(base, c + 0x70) - LoadFloat(base, c + 0x68) > LoadFloat(base, track + 0x70) - LoadFloat(base, track + 0x68)) track = c;
-  }
-  for (uint32_t i = 0; i < n; ++i) {
-    const uint32_t c = narrow[i];
-    if (c != track && LoadFloat(base, c + 0x64) >= LoadFloat(base, track + 0x64) - 2.0f &&
-        LoadFloat(base, c + 0x6C) <= LoadFloat(base, track + 0x6C) + 2.0f &&
-        LoadFloat(base, c + 0x70) - LoadFloat(base, c + 0x68) < LoadFloat(base, track + 0x70) - LoadFloat(base, track + 0x68))
-      thumb = c;
-  }
-  if (!track || !thumb) return;
-  const float track_top = LoadFloat(base, track + 0x68), track_h = LoadFloat(base, track + 0x70) - track_top;
-  const float thumb_h = LoadFloat(base, thumb + 0x70) - LoadFloat(base, thumb + 0x68);
-  const float want = track_top + (track_h - thumb_h) * float(std::clamp(first, 0, total - window)) / float(total - window);
-  // Every frame the game eases the thumb a fraction of the way to where the selected row would put it, so what is written
-  // is corrected by what the game left there: when the thumb is not where it was put (a frame passed), the written place
-  // moves by the miss. Settles on the wanted place within a few frames, wherever the game's own target is.
-  static uint32_t seen_epoch = 0xFFFFFFFFu;
-  static bool have_written = false;
-  static float written = 0;
-  if (epoch != seen_epoch) {
-    seen_epoch = epoch;
-    have_written = false;
-  }
-  const float current = LoadFloat(base, thumb + 0x68);
-  float top = want;
-  if (have_written && current != written) top = std::clamp(written + (want - current), track_top - 150.0f, track_top + track_h + 150.0f);
-  else if (have_written) top = written;
-  have_written = true;
-  written = top;
-  static auto last_log = std::chrono::steady_clock::now();
-  if (log && std::chrono::steady_clock::now() - last_log > std::chrono::milliseconds(250)) {
-    last_log = std::chrono::steady_clock::now();
-    REXLOG_INFO("[ac4] mouse menu: thumb y now {} (wanted {}, writing {}), first {}", LoadFloat(base, thumb + 0x68), want, top, first);
-  }
-  Store32(base, thumb + 0x68, std::bit_cast<uint32_t>(top));
-  Store32(base, thumb + 0x70, std::bit_cast<uint32_t>(top + thumb_h));
+  g_scroll_selected = selected;
+  g_bar_dirty = true;
 }
 // The first visible scrolling list in a dialog (the control), or 0.
 uint32_t VisibleListOf(const uint8_t* base, uint32_t dialog) {
@@ -425,6 +388,41 @@ uint32_t VisibleListOf(const uint8_t* base, uint32_t dialog) {
     if (PlausibleGuestPointer(c) && (base[c + 0x14] & 0x40) && ListOf(base, c, lg)) return c;
   }
   return 0;
+}
+
+// The game puts a list's scroll thumb by the selected row: every frame its helper (sub_8239B1C0(helper, rows in all, rows shown - 1,
+// position)) works out where the thumb should be from the selected row and eases the thumb there. While the mouse holds the
+// view (the wheel or a hover), the position it is given is the view's first row instead, scaled the same way, so the game itself
+// moves the thumb (no fighting it, no jitter); the pad's selection hands it back.
+REX_EXTERN(__imp__sub_8239B1C0);
+REX_HOOK_RAW(sub_8239B1C0) {
+  {
+    std::lock_guard<std::mutex> lock(g_bar_mutex);
+    g_bar_helpers[(ctx.r4.u32 << 16) | (ctx.r5.u32 & 0xFFFF)] = ctx.r3.u32;
+  }
+  const uint32_t obj = g_scroll_list.load();
+  const int32_t first = g_scroll_first.load();
+  if (obj && first >= 0 && PlausibleGuestPointer(obj)) {
+    const int32_t total = int32_t(Load32(base, obj + 0xC)), window = int32_t(Load32(base, obj + 8));
+    if (int32_t(ctx.r4.u32) == total && int32_t(ctx.r5.u32) == window - 1 && int32_t(Load32(base, obj + 4)) == g_scroll_selected.load() &&
+        total > window && window > 0) {
+      const int32_t denom = total - (window - 1), range = total - window;
+      ctx.r6.u64 = uint32_t(std::clamp((first * denom + range / 2) / range, 0, denom));
+      __imp__sub_8239B1C0(ctx, base);
+      return;
+    }
+  }
+  // Following the selection (the pad): the game scales the position by rows - (shown - 1), so the thumb reaches the bottom when
+  // the selection is still (shown - 1) rows from the last row, and sits there for the last few rows. Scaled by the whole span
+  // instead, the thumb reaches the bottom on the last row and not before.
+  {
+    const int32_t total = int32_t(ctx.r4.u32), shown_m1 = int32_t(ctx.r5.u32), pos = int32_t(ctx.r6.u32);
+    if (total > 1 && shown_m1 > 0 && shown_m1 < 64 && pos >= 0 && pos < total) {
+      const int32_t denom = total - shown_m1;
+      ctx.r6.u64 = uint32_t(std::clamp((pos * denom + (total - 1) / 2) / (total - 1), 0, denom));
+    }
+  }
+  __imp__sub_8239B1C0(ctx, base);
 }
 REX_EXTERN(__imp__sub_823891A8);
 REX_HOOK_RAW(sub_823891A8) {
@@ -994,7 +992,15 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         const int row = int(top) + srow, idx = 3 * row + col, count = int(Load32(base, inner + 0x30));
         const bool valid = idx < count && (row > 0 || col == 0);
         static float last_mx = -1000, last_my = -1000;
-        const bool pointer_moved = std::abs(mx - last_mx) > 3.0f || std::abs(my - last_my) > 3.0f;
+        bool pointer_moved = std::abs(mx - last_mx) > 3.0f || std::abs(my - last_my) > 3.0f;
+        // Once the wheel has stopped, the tile under the resting pointer is selected, as a movement of the pointer would.
+        static int64_t handled_wheel = 0;
+        const int64_t wheel_at = g_wheel_ms.load();
+        const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (wheel_at != handled_wheel && now_ms - wheel_at > 300) {
+          handled_wheel = wheel_at;
+          pointer_moved = true;
+        }
         const bool clicking = g_left_clicks.load() > 0;
         if (valid && (pointer_moved || clicking)) {
           last_mx = mx;
@@ -1004,6 +1010,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
             ctx.r3.u64 = inner;
             ctx.r4.u64 = uint32_t(idx);
             __imp__sub_8238A280(ctx, base);
+            MouseSelected(inner + 0x5C, int32_t(Load32(base, inner + 0x5C + 4)), int32_t(Load32(base, inner + 0x5C + 0x10)));
           }
           if (clicking) {  // the press: the grid tells its owner it was chosen (what A on it does)
             SendRootCommand(ctx, base, 0x81B1);
@@ -1186,7 +1193,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   // on gets selected, as if the pointer had just moved there.
   static bool recheck = false;
   static auto wheel_stop = std::chrono::steady_clock::now();
-  if (wheel != 0 && VisibleListOf(base, dialog) == 0) {  // (a wheel over a list only scrolls it: nothing is selected after)
+  if (wheel != 0) {  // (lists included: once the wheel stops, the row under the resting pointer is selected, as the pointer's own movement would)
     recheck = true;
     wheel_stop = std::chrono::steady_clock::now();
   }
@@ -1205,6 +1212,9 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (want_hover && list_move != 0) {
       want_hover = false;
       Store32(base, hit.control + 0x34, uint32_t(top + hit.row));
+      // (The mouse's own selection leaves the wheel's view alone: the scroll bar keeps showing the view; only a selection made by
+      // the pad hands the view and the bar back to the selection.)
+      MouseSelected(hit.control + 0x30, top + hit.row, int32_t(Load32(base, hit.control + 0x40)));
       if (log) REXLOG_INFO("[ac4] mouse menu: list row {} (selected {}, first {}) set directly", hit.row, selected, top);
     } else if (list_move == 0) {
       want_hover = false;
@@ -1212,6 +1222,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (left_clicks) {
       ClearPendingKeys();
       if (list_move != 0) Store32(base, hit.control + 0x34, uint32_t(top + hit.row));
+      MouseSelected(hit.control + 0x30, top + hit.row, int32_t(Load32(base, hit.control + 0x40)));
       if (log) REXLOG_INFO("[ac4] mouse menu: click on list row {}", hit.row);
       SendKey(ctx, base, dialog, kKeyConfirm);
     }
@@ -1464,9 +1475,37 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (log) REXLOG_INFO("[ac4] mouse menu: right click -> back");
     SendKey(ctx, base, dialog, kKeyBack);
   }
-  if (const uint32_t list = VisibleListOf(base, dialog); list && g_scroll_list.load() == list + 0x30 && g_scroll_first.load() >= 0 &&
-                                                         int32_t(Load32(base, list + 0x34)) == g_scroll_selected.load())
-    PlaceScrollThumb(base, dialog, g_scroll_first.load(), int32_t(Load32(base, list + 0x38)), int32_t(Load32(base, list + 0x3C)), g_scroll_epoch.load(), log);
+  // The scrolling thing under the wheel: a list control's list object (control + 0x30), or the mission list grid's row axis
+  // (the grid object + 0x5C: +4 selected row, +8 rows shown, +0xC rows in all, +0x10 first row; the game asks the same
+  // sub_823891A8 for its first row). Both scroll the way the save list does.
+  uint32_t scroll_obj = 0;
+  if (const uint32_t list = VisibleListOf(base, dialog)) scroll_obj = list + 0x30;
+  else if (scene) {
+    const uint32_t lo = Load32(base, scene + 0x108);
+    if (PlausibleGuestPointer(lo) && Load32(base, lo + 0x198) == 3 && Load32(base, lo + 0x19C) == 3 && Load32(base, lo + 0x1B4) == 4) {
+      const uint32_t inner = Load32(base, lo + 0x138);
+      if (PlausibleGuestPointer(inner)) scroll_obj = inner + 0x5C;
+    }
+  }
+  // The thumb is only re-aimed by the game when the selection changes, so when the mouse moves the view or selects, the game's own
+  // aiming call is made once with the position the view stands for; the game eases the thumb there itself.
+  if (g_bar_dirty.exchange(false) && scroll_obj && g_scroll_list.load() == scroll_obj && g_scroll_first.load() >= 0) {
+    const int32_t total = int32_t(Load32(base, scroll_obj + 0xC)), window = int32_t(Load32(base, scroll_obj + 8));
+    uint32_t helper = 0;
+    {
+      std::lock_guard<std::mutex> lock(g_bar_mutex);
+      const auto it = g_bar_helpers.find((uint32_t(total) << 16) | (uint32_t(window - 1) & 0xFFFF));
+      if (it != g_bar_helpers.end()) helper = it->second;
+    }
+    if (total > window && window > 0 && PlausibleGuestPointer(helper)) {
+      const int32_t denom = total - (window - 1), range = total - window;
+      ctx.r3.u64 = helper;
+      ctx.r4.u64 = uint32_t(total);
+      ctx.r5.u64 = uint32_t(window - 1);
+      ctx.r6.u64 = uint32_t(std::clamp((g_scroll_first.load() * denom + range / 2) / range, 0, denom));
+      __imp__sub_8239B1C0(ctx, base);
+    }
+  }
   // The wheel steps the selection one press per notch, but never builds up a backlog: presses still waiting are
   // dropped when the wheel turns the other way, at most two wait at a time, and they are quick, so the list stops
   // moving as soon as the wheel does.
@@ -1480,21 +1519,37 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       wheel_dir = dir;
       ClearPendingKeys();
     }
-    if (const uint32_t list = VisibleListOf(base, dialog)) {
+    if (scroll_obj) {
       // A list: the wheel only scrolls its view, one row per notch, and stops at the first and last rows. The selected
       // row stays where it is; only the mouse or the pad select (see g_scroll_list above).
-      const int32_t window = int32_t(Load32(base, list + 0x38)), total = int32_t(Load32(base, list + 0x3C)),
-                    selected = int32_t(Load32(base, list + 0x34));
-      const bool was_active = g_scroll_list.load() == list + 0x30 && g_scroll_first.load() >= 0 && g_scroll_selected.load() == selected;
-      int32_t first = g_scroll_list.load() == list + 0x30 && g_scroll_first.load() >= 0 ? g_scroll_first.load()
-                                                                                       : int32_t(Load32(base, list + 0x40));
+      const int32_t window = int32_t(Load32(base, scroll_obj + 8)), total = int32_t(Load32(base, scroll_obj + 0xC)),
+                    selected = int32_t(Load32(base, scroll_obj + 4));
+      const bool was_active = g_scroll_list.load() == scroll_obj && g_scroll_first.load() >= 0 && g_scroll_selected.load() == selected;
+      int32_t first = g_scroll_list.load() == scroll_obj && g_scroll_first.load() >= 0 ? g_scroll_first.load()
+                                                                                       : int32_t(Load32(base, scroll_obj + 0x10));
       if (window > 0 && total > 0) {
         first = std::clamp(first + (wheel > 0 ? -1 : 1) * std::min(std::abs(wheel) / 120, 4), 0, std::max(total - window, 0));
-        if (g_scroll_list.load() != list + 0x30 || g_scroll_selected.load() != selected || !was_active) ++g_scroll_epoch;
-        g_scroll_list = list + 0x30;
+        if (g_scroll_list.load() != scroll_obj || g_scroll_selected.load() != selected || !was_active) ++g_scroll_epoch;
+        g_scroll_list = scroll_obj;
         g_scroll_selected = selected;
         g_scroll_first = first;
-        if (log) REXLOG_INFO("[ac4] mouse menu: wheel scrolls the list view: first row {} of {} (selected {})", first, total, selected);
+        g_bar_dirty = true;
+        if (log) REXLOG_INFO("[ac4] mouse menu: wheel scrolls the view: first row {} of {} (selected {})", first, total, selected);
+      }
+    } else if (dialog != 0 && Load32(base, dialog) == 0x82023F40 && Load32(base, dialog + 0x308) == 4) {
+      // PAINT's COLOR SET grid is paged (1 / 4): the wheel turns the page and leaves the pointer's choice alone. The game turns
+      // the page when the selection goes past the last (or first) row, so the selection is put on that edge row (the game's
+      // own set-selection call) and the step is made: the new page opens with its first (or last) row selected.
+      static auto last_flip = std::chrono::steady_clock::time_point{};
+      if (std::chrono::steady_clock::now() - last_flip > std::chrono::milliseconds(250)) {
+        last_flip = std::chrono::steady_clock::now();
+        const bool up = wheel > 0;
+        const int col = int(Load32(base, dialog + 0x2F8));
+        ctx.r3.u64 = dialog + 0x2C0;
+        ctx.r4.u64 = uint32_t(up ? col : 12 + col);
+        __imp__sub_8238A280(ctx, base);
+        CallKeyHandler(ctx, base, dialog, up ? kKeyUp : kKeyDown);
+        if (log) REXLOG_INFO("[ac4] mouse menu: wheel turns the COLOR SET page {}", up ? "back" : "on");
       }
     } else {
       for (int i = 0; i < steps && PendingKeys() < 2; ++i) SendKey(ctx, base, dialog, wheel > 0 ? kKeyUp : kKeyDown);
