@@ -748,6 +748,18 @@ static uint32_t ImageList(const uint8_t* base, uint32_t dialog) {
     if (Load32(base, a) == 0x82028108 && Load32(base, a + 4) == 0x2B02 && Load32(base, a + 0x38) > 0 && Load32(base, a + 0x38) < 32) cached = a;
   return cached;
 }
+// The SELECT IMAGE popup (EMBLEM / EDIT IMAGE): a grid object (vtable 82028AA0) of 6 columns whose +0x34 is the selected tile, +0x38 /
+// +0x3C its column / row and +0x6C the first visible row (6 rows show). Found near the dialog by its vtable.
+static uint32_t ImageGrid(const uint8_t* base, uint32_t dialog) {
+  static uint32_t cached = 0, cached_for = 0;
+  if (cached_for == dialog && cached && Load32(base, cached) == 0x82028AA0) return cached;
+  cached_for = dialog;
+  cached = 0;
+  if (!dialog || Load32(base, dialog) != 0x82044628) return 0;
+  for (uint32_t a = (dialog > 0x40000 ? dialog - 0x40000 : dialog) & ~15u; a < dialog + 0x40000 && !cached; a += 16)
+    if (Load32(base, a) == 0x82028AA0 && Load32(base, a + 0x48) == 6) cached = a;
+  return cached;
+}
 static uint32_t g_last_stab_page = 0;
 static uint32_t g_popup_pending = 0, g_dismissed_popup = 0;
 
@@ -1259,7 +1271,37 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
       if (click) {
         g_left_clicks = 0;
-        PushKey(kKeyConfirm);  // (still a pad press: neither the root's nor the dialog's key call opens the tile's menu; backlog)
+        PushKey(kKeyConfirm);  // (still a pad press: no key or command call found opens the tile's menu; backlog)
+      }
+    }
+  }
+  // The SELECT IMAGE grid: tiles 80 apart from (227, 208) in menu space, 66 square, 73 between rows. Hover selects the tile (the game's own
+  // set-selection call, which also scrolls to it), the wheel moves the selection a row, a click presses it.
+  if (const uint32_t ig = ImageGrid(base, dialog)) {
+    int col = -1, rw = -1;
+    if (inside && mx >= 227.0f && my >= 208.0f) {
+      const float fx = (mx - 227.0f) / 80.0f, fy = (my - 208.0f) / 73.0f;
+      col = int(fx); rw = int(fy);
+      if (col > 5 || rw > 5 || (fx - col) > 0.83f || (fy - rw) > 0.9f) col = rw = -1;
+    }
+    const int first = int(Load32(base, ig + 0x6C));
+    static float gx = -1000, gy = -1000;
+    if (col >= 0 && rw >= 0) {
+      const bool click = g_left_clicks.load() > 0;
+      const bool pm = std::abs(mx - gx) > 3.0f || std::abs(my - gy) > 3.0f;
+      const int idx = (first + rw) * 6 + col;
+      if (pm || click) {
+        gx = mx; gy = my;
+        if (int(Load32(base, ig + 0x34)) != idx) {
+          ctx.r3.u64 = ig;
+          ctx.r4.u64 = uint32_t(idx);
+          __imp__sub_8238A280(ctx, base);
+          if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: image grid tile {} selected", idx);
+        }
+      }
+      if (click) {
+        g_left_clicks = 0;
+        PushKey(kKeyConfirm);  // (still a pad press: the activation command was not found; backlog)
       }
     }
   }
@@ -1865,6 +1907,15 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         g_scroll_first = first;
         g_bar_dirty = true;
         if (log) REXLOG_INFO("[ac4] mouse menu: wheel scrolls the view: first row {} of {} (selected {})", first, total, selected);
+      }
+    } else if (const uint32_t wg = ImageGrid(base, dialog)) {
+      // The SELECT IMAGE grid: the wheel moves the selection one row (the game's own set call scrolls the view to it).
+      static auto last_gw = std::chrono::steady_clock::time_point{};
+      if (std::chrono::steady_clock::now() - last_gw > std::chrono::milliseconds(120)) {
+        last_gw = std::chrono::steady_clock::now();
+        const int cur = int(Load32(base, wg + 0x34)), cnt2 = int(Load32(base, wg + 0x30));
+        const int tgt = std::clamp(cur + (wheel > 0 ? -6 : 6), 0, std::max(cnt2 - 1, 0));
+        if (tgt != cur) { ctx.r3.u64 = wg; ctx.r4.u64 = uint32_t(tgt); __imp__sub_8238A280(ctx, base); }
       }
     } else if (dialog != 0 && Load32(base, dialog) == 0x82023FD0 && Load32(base, dialog + 0x148) == 2) {
       static auto last_pflip = std::chrono::steady_clock::time_point{};

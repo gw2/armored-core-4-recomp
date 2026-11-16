@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (after 0.4.98zb)
+
+- Mouse, PAINT: the SELECT IMAGE grid of EMBLEM and EDIT IMAGE (6 columns, grid object vtable 82028AA0, found near the dialog; +0x34 selected, +0x6C first row) takes hover (the game's set-selection call; the preview follows), the wheel (a row at a time, scrolling the view) and click (picks the image; EDIT IMAGE's NEW IMAGE / saved images open their EDIT / COPY / DELETE menu). The click is still a pad press, as is the DECAL tile click (neither key nor command call found; backlog).
+
 ## 0.4.98zb
 
 - Mouse, PAINT, the rest: the EDIT COLOR mode tabs and mode arrows now call the game's own mode setter (sub_823961C8, which wraps round) instead of pad presses; the PALLET page turns with its arrows and the wheel (selection put on the edge row and a Down / Up step through the panel); a palette click takes the focus into the palette (command 0x8354, what A on the mode row sends) and presses a tile with command 0x8357, so the colour is taken as with A (watched: cyan on the AC). DECAL: the IMAGES list (list object vtable 82028108 near the page dialog, tiles 100 apart from y 238) takes hover (selects the tile), the wheel (scrolls its view and thumb) and click (opens SELECT / MOVE / LEVEL UP / LEVEL DOWN / REMOVE, whose buttons take hover and click). The tile click is still a pad press: neither the root's nor the dialog's key call opens the tile's menu (backlog), and the game's set-selection call crashes on this list, so its +0x34 is set directly. EMBLEM (SELECT / REMOVE), EDIT IMAGE (SELECT IMAGE list) and FINISH ("Apply changes to schematic?" YES / NO / CANCEL) open with the mouse; their own lists and the YES / NO buttons were not exercised further.
