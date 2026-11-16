@@ -546,6 +546,14 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
       t = 460.0f + 50.0f * float(id - 0x1F4);
       b = t + 50.0f;
     }
+    // A popup that opens beside a button (the SPLIT-SCREEN MAP and TIME selectors: 18 controls, the SCHEMATICS player chooser: 13) keeps its rectangles relative to
+    // its own origin, which the dialog holds at +0x70 / +0x74 (menu places).
+    if (!asked && Load32(base, dialog) == 0x82044628 && (Load32(base, dialog + 0x1C) == 18 || Load32(base, dialog + 0x1C) == 13) && t < 120.0f) {
+      const float ox = LoadFloat(base, dialog + 0x70), oy = LoadFloat(base, dialog + 0x74);
+      if (ox > 0 && oy > 0 && ox < kMenuWidth && oy < kMenuHeight) {
+        l += ox; r += ox; t += oy; b += oy;
+      }
+    }
     if (id == 0 && (r - l > 300.0f || b - t > 60.0f)) continue;  // panels and frames, not something to press
     if (x >= l && x <= r && y >= t && y <= b) {
       out = {c, id, l, t, r, b};
@@ -633,6 +641,42 @@ void SendKey(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
   else PushKey(key);
 }
 }  // namespace
+
+// The assembly screen's page strip: the game's own page switch sub_822FC338(scene, page) (what LB and RB end in) validates the page,
+// focuses its dot (the button with id 0x424 + page), builds the page and keeps it at scene+5172. The scene is the object that keeps
+// the screen's dialog at +0xA74.
+REX_EXTERN(__imp__sub_822FC338);
+static void TurnGaragePage(PPCContext& ctx, uint8_t* base, uint32_t gd, int step, int absolute = -1) {
+  static uint32_t scene = 0, scene_for = 0;
+  if (scene_for != gd) {
+    scene_for = gd;
+    scene = 0;
+    for (uint32_t a = 0x83000000 + 0xA74; a < 0x88000000 && !scene; a += 4)
+      if (Load32(base, a) == gd && !(a >= gd && a < gd + 0x4000)) { const uint32_t o = a - 0xA74, vt = Load32(base, o); if (vt >= 0x82000000 && vt < 0x82800000) scene = o; }
+  }
+  if (!scene) return;
+  const int cur = int(Load32(base, scene + 5172)), next = absolute >= 0 ? absolute : cur + step;
+  if (cur < 0 || cur > 5 || next < 0 || next > 5) return;
+  ctx.r3.u64 = scene;
+  ctx.r4.u64 = uint32_t(next);
+  __imp__sub_822FC338(ctx, base);
+}
+
+// A chapter page of the mission menu (the plate says "Chapter N") keeps its missions in a scrolling list: the list object (vtable
+// 820474A8) sits inside the scene's page object (scene + 0x104, vtable 820475E0) at +0x170. Like every list here its scroll state is at
+// list + 0x30: +4 selected, +8 rows shown, +0xC rows in all, +0x10 first row. Rows are 110 apart from y 204, 290 wide from x 703.
+// (The scene's +0x12C is 1 on the MISSION LIST page, whose tile grid is at +0x108, and 0 on a chapter page.)
+static uint32_t ChapterList(const uint8_t* base, uint32_t scene) {
+  if (!scene) return 0;
+  if (Load32(base, scene + 0x12C) != 0) return 0;  // 1 on the MISSION LIST page, 0 on a chapter page
+  const uint32_t page = Load32(base, scene + 0x104);
+  if (!PlausibleGuestPointer(page) || Load32(base, page) != 0x820475E0) return 0;
+  const uint32_t list = page + 0x170;
+  if (Load32(base, list) != 0x820474A8) return 0;
+  const uint32_t shown = Load32(base, list + 0x38), total = Load32(base, list + 0x3C);
+  if (shown == 0 || shown > 16 || total == 0 || total > 1000) return 0;
+  return list;
+}
 static uint32_t g_last_stab_page = 0;
 static uint32_t g_popup_pending = 0, g_dismissed_popup = 0;
 
@@ -867,7 +911,10 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
           !(base[c + 0x14] & 0x40))
         continue;
       float l, t, r, b;
-      if (ControlRect(base, c, l, t, r, b)) continue;
+      const bool has_rect = ControlRect(base, c, l, t, r, b);
+      // (A popup that opens beside a button, like the SPLIT-SCREEN MAP and TIME selectors, keeps rectangles relative to the
+      // button; the game's own answer is in screen places, so it wins when the two differ by a lot.)
+      const float own_l = l, own_t = t;
       ctx.r3.u64 = rect_buf;
       ctx.r4.u64 = c;
       sub_824A81C0(ctx, base);
@@ -875,7 +922,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       t = LoadFloat(base, rect_buf + 4);
       r = LoadFloat(base, rect_buf + 8);
       b = LoadFloat(base, rect_buf + 12);
-      if (r - l > 20.0f && b - t > 10.0f && l >= 0 && t >= 0 && r <= kMenuWidth && b <= kMenuHeight)
+      if (r - l > 20.0f && b - t > 10.0f && l >= 0 && t >= 0 && r <= kMenuWidth && b <= kMenuHeight &&
+          (!has_rect || std::abs(l - own_l) > 30.0f || std::abs(t - own_t) > 30.0f))
         g_extra_rects.push_back({c, Load32(base, c + 4), l, t, r, b});
     }
   }
@@ -908,8 +956,18 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       const bool left_arrow = mx >= 100.0f && mx <= 145.0f, right_arrow = mx >= 272.0f && mx <= 318.0f;
       if (left_arrow || right_arrow) {
         g_left_clicks = 0;
-        PushKey(right_arrow ? kKeyRB : kKeyLB);  // (still a pad press: the dialogs' handlers do not turn the page; see the backlog)
+        TurnGaragePage(ctx, base, gd, right_arrow ? 1 : -1);
         if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: page arrow {}", right_arrow ? "right" : "left");
+      }
+    }
+    // The six dots after the name go to their page (the buttons 0x424 to 0x429 are drawn there, but the screen's dialog is not the
+    // one the mouse works on, so the click is taken here).
+    if (my >= 116.0f && my <= 142.0f && mx >= 356.0f && g_left_clicks.load() > 0) {
+      const int dot = int((mx - 356.0f) / 63.0f);
+      if (dot >= 0 && dot <= 5 && std::abs(mx - (371.5f + 63.0f * dot)) <= 16.0f) {
+        g_left_clicks = 0;
+        TurnGaragePage(ctx, base, gd, 0, dot);
+        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: page dot {}", dot);
       }
     }
   }
@@ -974,18 +1032,47 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     __imp__sub_823A6240(ctx, base);
     if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission pane -> {}", direction == 0 ? "list" : "buttons");
   };
+  // The title plate's arrows (MISSION LIST and the chapter pages) are what LB and RB do: the game's key map turns those into the
+  // commands 0x81B3 (previous) and 0x81B4 (next) for the object at 87C93C10 (vtable 82036638), which they are sent to here.
+  if (scene && inside && g_left_clicks.load() > 0 && my >= 55.0f && my <= 95.0f) {
+    const bool prev = mx >= 70.0f && mx <= 135.0f, next = (mx >= 495.0f && mx <= 560.0f) || (mx >= 600.0f && mx <= 675.0f);
+    if ((prev || next) && Load32(base, 0x87C93C10) == 0x82036638) {
+      g_left_clicks = 0;
+      set_pane(0);
+      ctx.r3.u64 = 0x87C93C10;
+      ctx.r4.u64 = prev ? 0x81B3 : 0x81B4;
+      ctx.r5.u64 = ctx.r6.u64 = ctx.r7.u64 = 0;
+      ctx.lr = 0;
+      (rex::runtime::ResolveIndirectFunction(Load32(base, Load32(base, 0x87C93C10) + 8)))(ctx, base);
+      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission title arrow {}", prev ? "previous" : "next");
+    }
+  }
   static bool pending_hover = false;
   if (g_moved.load()) pending_hover = true;
-  if (scene && inside && mx >= 703.0f && mx <= 993.0f && my >= 190.0f && my <= 255.0f) {
-    if (g_left_clicks.load() > 0) {
-      g_left_clicks = 0;
-      ClearPendingKeys();
-      set_pane(0);
-      PushKey(kKeyConfirm);
-      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission row clicked");
-    } else if (pending_hover) {
-      pending_hover = false;
-      set_pane(0);
+  if (const uint32_t cl = ChapterList(base, scene)) {
+    const int32_t shown = int32_t(Load32(base, cl + 0x38)), total = int32_t(Load32(base, cl + 0x3C)), first = std::max(int32_t(Load32(base, cl + 0x40)), 0);
+    const int row = int(std::floor((my - 189.0f) / 110.0f));
+    if (inside && mx >= 703.0f && mx <= 993.0f && my >= 189.0f && row >= 0 && row < shown && first + row < total) {
+      const int32_t index = first + row;
+      const bool click = g_left_clicks.load() > 0;
+      if (click || pending_hover) {
+        pending_hover = false;
+        set_pane(0);
+        if (int32_t(Load32(base, cl + 0x34)) != index) {
+          // The page's own key handler steps the selection (and the mission shown beside the list) one row per Down / Up.
+          const uint32_t page = Load32(base, scene + 0x104);
+          for (int k = 0; k < 20 && int32_t(Load32(base, cl + 0x34)) != index; ++k)
+            CallKeyHandler(ctx, base, page, int32_t(Load32(base, cl + 0x34)) < index ? kKeyDown : kKeyUp);
+          MouseSelected(cl + 0x30, index, first);
+          if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: chapter list row {} (first {}, of {}) selected", index, first, total);
+        }
+      }
+      if (click) {
+        g_left_clicks = 0;
+        ClearPendingKeys();
+        SendRootCommand(ctx, base, 0x81B1);
+        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: chapter list row {} clicked", index);
+      }
     }
   }
   // The MISSION LIST: a grid of picture tiles (three to a row, the first row holding one) that are no controls, so the pointer is
@@ -994,7 +1081,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   {
     const uint32_t lo = scene ? Load32(base, scene + 0x108) : 0;
     const bool grid = PlausibleGuestPointer(lo) && Load32(base, lo + 0x198) == 3 && Load32(base, lo + 0x19C) == 3 &&
-                      Load32(base, lo + 0x1B4) == 4;
+                      Load32(base, lo + 0x1B4) == 4 && Load32(base, scene + 0x12C) == 1;
     if (grid) {
       const uint32_t top = Load32(base, lo + 0x1BC), inner = Load32(base, lo + 0x138);
       int col = -1, srow = -1;
@@ -1075,7 +1162,9 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   bool over = inside && HitTest(base, dialog, mx, my, hit);
   // The COPY dialog (82045718), once closed, can still look like the focused one, with the screen behind it not yet focused: when the
   // pointer hits nothing in it, the other dialogs the game knows of are tried, and the first with a control there is the one.
-  if (!over && inside && dialog != 0 && Load32(base, dialog) == 0x82045718) {
+  // (The same for a SPLIT-SCREEN selector popup, 18 or 13 controls, that stays the top dialog after it has gone.)
+  if (!over && inside && dialog != 0 && (Load32(base, dialog) == 0x82045718 ||
+      (Load32(base, dialog) == 0x82044628 && (Load32(base, dialog + 0x1C) == 18 || Load32(base, dialog + 0x1C) == 13)))) {
     std::vector<uint32_t> others;
     {
       std::lock_guard<std::mutex> lock(g_focus_mutex);
@@ -1387,7 +1476,11 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (hit.id >= 0x1398 && hit.id <= 0x139C && PlausibleGuestPointer(hit.control) && !(base[hit.control + 0x14] & 0x20)) continue;  // COPY's PROTECT: cannot be focused, so a key would go to the row above
     // A wide row is a selector or a slider: its right half steps up, its left half down. Anything else is pressed.
     // (The COPY dialog's CATEGORY and PROTECT rows are selectors too, though narrower: ids 0x1399 and 0x139A.)
-    const bool row = hit.right - hit.left > 405.0f || hit.id == 0x1399 || hit.id == 0x139A;
+    // (The SPLIT-SCREEN MAP and TIME selector is a 320 wide button with an arrow at each end: a click on an arrow steps it, a click
+    // between them chooses the value shown, as A does.)
+    const bool split_popup = Load32(base, dialog) == 0x82044628 && Load32(base, dialog + 0x1C) == 18 && hit.right - hit.left > 300.0f &&
+                             hit.right - hit.left < 340.0f && (mx - hit.left < 45.0f || hit.right - mx < 45.0f);
+    const bool row = hit.right - hit.left > 405.0f || hit.id == 0x1399 || hit.id == 0x139A || split_popup;
     const bool slider = hit.right - hit.left > 900.0f;
     track_l = hit.left + 333.0f;  // the bar between the arrows
     track_r = hit.right - 128.0f;
@@ -1497,7 +1590,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   // sub_823891A8 for its first row). Both scroll the way the save list does.
   uint32_t scroll_obj = 0;
   if (const uint32_t list = VisibleListOf(base, dialog)) scroll_obj = list + 0x30;
-  else if (scene) {
+  else if (const uint32_t cl = ChapterList(base, scene)) scroll_obj = cl + 0x30;
+  else if (scene && Load32(base, scene + 0x12C) == 1) {
     const uint32_t lo = Load32(base, scene + 0x108);
     if (PlausibleGuestPointer(lo) && Load32(base, lo + 0x198) == 3 && Load32(base, lo + 0x19C) == 3 && Load32(base, lo + 0x1B4) == 4) {
       const uint32_t inner = Load32(base, lo + 0x138);

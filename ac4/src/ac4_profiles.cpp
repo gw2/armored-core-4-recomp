@@ -44,6 +44,10 @@ REX_EXTERN(__imp__sub_8235F1A8);
 REX_EXTERN(__imp__sub_8235F648);
 REX_EXTERN(__imp__sub_8235F2C8);
 REX_EXTERN(__imp__sub_82318C40);
+REX_EXTERN(__imp__sub_82318B40);
+REX_EXTERN(__imp__sub_82318550);  // split-screen: writes a player's panel text (self, player, data + 0x2E4C, data + 4)
+REX_EXTERN(__imp__sub_823182D8);
+REX_EXTERN(__imp__sub_82318238);  // split-screen: asks "Load 1P data?" (state 6)  // split-screen: connect player 2 and load their data
 REX_EXTERN(__imp__sub_82960678);  // WSAEventSelect(socket, event, mask)
 REX_EXTERN(__imp__sub_829606B0);  // WSAWaitForMultipleEvents(count, events, wait_all, timeout, alertable)
 REX_EXTERN(__imp__NetDll_ioctlsocket);
@@ -205,13 +209,6 @@ REX_HOOK_RAW(sub_8235F2C8) {
   __imp__sub_8235F2C8(ctx, base);
   TraceOnce("ControllerUserCheck", b, c, ctx.r3.u32 & 0xFF);
 }
-REX_HOOK_RAW(sub_82318C40) {
-  const uint32_t self = ctx.r3.u32;
-  const uint32_t waiting = (uint32_t(base[self + 0x31D8]) << 24) | (uint32_t(base[self + 0x31D9]) << 16) | (uint32_t(base[self + 0x31DA]) << 8) | base[self + 0x31DB];
-  const uint32_t loaded = (uint32_t(base[self + 0x31D4]) << 24) | (uint32_t(base[self + 0x31D5]) << 16) | (uint32_t(base[self + 0x31D6]) << 8) | base[self + 0x31D7];
-  __imp__sub_82318C40(ctx, base);
-  TraceOnce("SplitScreenStep waiting/flag31D4", waiting, loaded, 0);
-}
 
 // Network calls (testing the SYSTEM LINK hang).
 // WSAEventSelect(socket, event, mask): on the console this also puts the socket in non-blocking mode (the
@@ -244,3 +241,107 @@ REX_HOOK_RAW(sub_829606B0) {
   __imp__sub_829606B0(ctx, base);
   if (timeout == 0) std::this_thread::sleep_for(std::chrono::milliseconds(2));
 }
+
+REXCVAR_DEFINE_BOOL(ac4_split_force_p2, true, "AC4",
+                    "SPLIT-SCREEN: when player 2 joins, load their own newest save instead of asking \"Load 1P data?\" (false: ask)");
+namespace {
+uint32_t Be32(const uint8_t* base, uint32_t a) { return (uint32_t(base[a]) << 24) | (uint32_t(base[a + 1]) << 16) | (uint32_t(base[a + 2]) << 8) | base[a + 3]; }
+}  // namespace
+
+
+// The per-frame split-screen step (sub_82318C40) assigns the controller that pressed START to player 2 and then, when the "player 2's
+// data loaded" flag (+0x31D4) is still 0, asks "Load 1P data?" (sub_82318238, message 0x291F) instead of loading player 2's own data:
+// sub_82318B40 loads both players' data and sets the flag. Called here, right after the assignment, it makes player 2 read their own
+// save automatically.
+REX_EXTERN(sub_821E1A50);
+REX_EXTERN(sub_821E0BE8);
+REX_EXTERN(sub_821E11B8);
+// Asks the game's storage layer to pick a device for `user`, the way its save/load scene does when the "No storage device has been
+// selected" prompt is answered OK (sub_824CDD70: the singleton scene at 82B34CD8, its request record at +21656).
+static void RequestStorageDevice(PPCContext& ctx, uint8_t* base, uint32_t user) {
+  constexpr uint32_t kScene = 0x82B34CD8, kRequest = kScene + 21656;
+  const uint64_t sp = ctx.r1.u64, lr = ctx.lr;
+  ctx.r1.u64 = sp - 0x100;
+  const uint32_t scratch = uint32_t(ctx.r1.u64) + 0x80;
+  base[scratch] = uint8_t(user >> 24); base[scratch + 1] = uint8_t(user >> 16); base[scratch + 2] = uint8_t(user >> 8); base[scratch + 3] = uint8_t(user);
+  ctx.r3.u64 = kRequest;
+  ctx.r4.u64 = (Be32(base, kScene + 21876) & 0x10000) ? 11928 : 0;
+  sub_821E1A50(ctx, base);
+  sub_821E0BE8(ctx, base);
+  ctx.r4.u64 = kRequest;
+  ctx.r5.u64 = scratch;
+  ctx.r6.u64 = kScene;
+  sub_821E11B8(ctx, base);
+  ctx.r1.u64 = sp;
+  ctx.lr = lr;
+}
+// Player 2 joining: the game asks "Load 1P data?" because player 2's data was never loaded (flag +0x31D4 still 0), and loading it by
+// hand fails with "No storage device has been selected" since the game only ever asked for player 1's device. So: ask for player 2's
+// device (user 1) first, give the storage thread a moment, then run the game's own connect-and-load (sub_82318B40) instead of the
+// question, which makes player 2 read their own save.
+
+// Asks the game's storage scene to load player 2's newest save into player 2's data, the way its SYSTEM > LOAD GAME does after a slot is
+// chosen: it fills the scene's request fields (user +380, target data +360, slot +9112, request +21872/+21876/+21880/+21884) and its
+// per-frame update (sub_824CFAB0) carries the request out.
+static void RequestPlayer2Load(uint8_t* base, uint32_t split) {
+  constexpr uint32_t kScene = 0x82B34CD8;
+  auto put = [&](uint32_t a, uint32_t v) { base[a] = uint8_t(v >> 24); base[a + 1] = uint8_t(v >> 16); base[a + 2] = uint8_t(v >> 8); base[a + 3] = uint8_t(v); };
+  if (Be32(base, kScene + 21884) != 0) return;  // the scene is busy
+  const uint32_t data = split + 0x260;  // player 2's data sits inside the split-screen object (player 1's is pointed to from +0x258)
+  if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: loading player 2's newest save into {:X}", data);
+  put(kScene + 380, 1);
+  put(kScene + 360, data);
+  put(kScene + 9112, 0);
+  put(kScene + 21872, 4);
+  put(kScene + 21876, 0x20001);
+  put(kScene + 21880, 1);
+  put(kScene + 21884, 3);
+}
+static std::atomic<int> g_p2_wait{0};  // frames since player 2's device was asked for (0 = nothing pending)
+REX_HOOK_RAW(sub_82318238) {
+  const uint32_t self = ctx.r3.u32;
+  if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: the \"Load 1P data?\" question comes up (flag +31D4 {}, state {})", Be32(base, self + 0x31D4), Be32(base, self + 0x31D0));
+  // Player 2's storage device is asked for here, so their SYSTEM > LOAD GAME works without the "No storage device has been selected" prompt.
+  static std::chrono::steady_clock::time_point last{};
+  const auto now = std::chrono::steady_clock::now();
+  if (now - last > std::chrono::seconds(10)) {
+    last = now;
+    if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: asking for player 2's storage device");
+    RequestStorageDevice(ctx, base, 1);
+    if (REXCVAR_GET(ac4_split_force_p2)) g_p2_wait.store(1);
+  }
+  if (REXCVAR_GET(ac4_split_force_p2)) return;
+  __imp__sub_82318238(ctx, base);
+}
+// The split-screen object's per-frame step. With a device request pending, give the storage thread a moment and then run the game's
+// own connect-and-load.
+REX_HOOK_RAW(sub_82318C40) {
+  const uint32_t self = ctx.r3.u32;
+  const int w = g_p2_wait.load();
+  if (w > 0 && w < 40) { g_p2_wait.store(w + 1); }
+  if (w >= 100) {  // player 2's load was started: once the scene is idle again, redraw player 2's panel from the loaded data
+    g_p2_wait.store(w + 1);
+    const bool idle = Be32(base, 0x82B34CD8 + 21884) == 0;  // (it stays busy until "Game data loaded." is dismissed)
+    if (w > 130 && (idle || w % 30 == 0)) {
+      if (idle) g_p2_wait.store(0);
+      const uint32_t data = self + 0x260;
+      ctx.r3.u64 = self; ctx.r4.u64 = 1; ctx.r5.u64 = data + 0x2E4C; ctx.r6.u64 = data + 4;
+      __imp__sub_82318550(ctx, base);
+      ctx.r3.u64 = self;
+      if (idle && REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: player 2's panel redrawn");
+    } else if (w > 1500) g_p2_wait.store(0);
+  }
+  if (w == 40) {
+    g_p2_wait.store(41);
+    if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: loading player 2's own data");
+    ctx.r3.u64 = self;
+    __imp__sub_82318B40(ctx, base);
+    if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: loaded; flag +31D4 {}, state {}", Be32(base, self + 0x31D4), Be32(base, self + 0x31D0));
+    RequestPlayer2Load(base, self);
+    g_p2_wait.store(Be32(base, 0x82B34CD8 + 21884) == 3 ? 100 : 0);
+    return;
+  }
+  __imp__sub_82318C40(ctx, base);
+}
+
+

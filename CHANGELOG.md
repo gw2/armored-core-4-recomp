@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.98z
+
+- Mouse: the chapter pages' mission lists (the pages the mission screen's arrows reach, Chapter 1 to 6) work like the other lists: hovering a mission selects it (the page's own Down / Up handler steps it, so the picture, objective and figures change), the wheel scrolls the view without moving the selection, and a click opens "Accept this mission?". The list is the object at the page's +0x170 (vtable 820474A8); the scene's +0x12C tells the MISSION LIST page (1) from a chapter page (0). Watched on Chapters 2 to 5 (Chapters 1 and 6 hold a single mission).
+- Mouse: the ACSIS page arrows and the six page dots turn the page through the game's own page switch (sub_822FC338 on the garage scene, no pad press); a dot goes straight to its page. The MISSION LIST / chapter title arrows work: they send the game's own previous / next commands (0x81B3 / 0x81B4, to the object at 87C93C10) that LB and RB end in, so the arrows step MISSION LIST > Chapter pages and back (the mission screen's top arrows are those: on a completed save they move between the mission list and the chapters).
+- SPLIT-SCREEN: player 2 reads their own save automatically. When player 2 joins, the "Load 1P data?" question is skipped (ac4_split_force_p2 now defaults to true; false asks again), the game is asked for player 2's storage device (the request its SYSTEM scene makes when "No storage device has been selected" is answered OK) and, half a second later, the game's storage scene (singleton at 82B34CD8: user +380, target data +360, slot +9112, request +21872/+21876/+21880/+21884) is given a load request for user 1 into player 2's data (split-screen object +0x260). The game's own per-frame update carries it out: "Game data loaded." comes up (press OK), then player 2's panel is redrawn (sub_82318550) and shows their own AC and designer (GAN01-SUNSHINE-L / GA America), and player 2's SYSTEM screen shows their cash and regulations. Watched with the completed save as player 2. Player 2's newest save (slot No. 1) is loaded; the "Game data loaded." box is not auto-dismissed yet.
+- The 2026-11-16 crash of the user's PC (bugcheck 0x3B) was a kernel fault inside vjoy.sys (vJoy 2.2.2.0), found by matching the dump's faulting
+  module to the installed driver by size and entry point (work/crash_analysis.md); the user has disabled vJoy. Test scripts now write a
+  write-through trace to work/crash_trace.log (tools/trace.ps1: pad server, every pad press, every seq.ps1 step, device snapshots).
+- Test tooling, much faster menu navigation: tools/seq.ps1 runs a whole sequence of mouse steps in one process (go / hover / right /
+  wheel / until / lit / shot) and waits on the game's log or on a button lighting up instead of fixed pauses. Its `title` step
+  launches the game and skips the logos and the intro movie with clicks, so the title menu is up after about 7 s instead of about
+  70 s; tools/mp_goto.ps1 and tools/title_goto.ps1 use it (boot to the MULTIPLAYER menu in about 23 s). The first version never
+  skipped anything (it took the window focus once, before the window existed).
+- SPLIT-SCREEN with the mouse (checked with a second controller pressing START): the MAP and TIME selectors keep their rectangles
+  relative to the button they open from (offset in the dialog at +0x70 / +0x74), and their arrows step while a click between the
+  arrows chooses; the SCHEMATICS player chooser has the same offset (13 controls). The MAP and TIME selectors were watched working
+  (DESERT, COLLAPSED CITY, HUGE FAULT and back; 5 MIN, 10 MIN). The SCHEMATICS player chooser works too (hover on PLAYER 01 / PLAYER 02, click opens that player's schematics list). With a second virtual pad: START on pad 2 moves on to "Load 1P data?" (YES / NO click fine) and the PLAYER 01 / 02 screen; player 2's schematics list shows only the default TYPE-HOGIRE (the data issue already in the backlog), and that screen belongs to player 2's pad: the mouse is player 1, so a right click does not leave it, B on pad 2 does. START (the match itself) was not tried.
+
 ## 0.4.98y
 
 - The multiplayer screens work with the mouse (watched, through tools/mp_goto.ps1 which clicks from the title to the MULTIPLAYER

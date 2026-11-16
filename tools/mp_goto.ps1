@@ -1,15 +1,5 @@
-# Mouse-drives from the boot to the MULTIPLAYER menu (title > MULTIPLAYER > "Load game progress data?" YES > No. 1 > OK > OK),
-# leaving the game running at SYSTEM LINK / SPLIT-SCREEN / SYSTEM. Uses the real mouse (tools\mouse_test.ps1).
+# Mouse-drives from the boot to the MULTIPLAYER menu in one process (logos skipped by clicks, every step waits for the game's log):
+# title > MULTIPLAYER > "Load game progress data?" YES > No. 1 > OK > OK. Leaves the game running at SYSTEM LINK / SPLIT-SCREEN / SYSTEM.
+# Several game arguments are separated with | :   mp_goto.ps1 "--ac4_log_mouse_menu=true|--ac4_log_users=true"
 param([string]$GameArgs = "--ac4_log_mouse_menu=true")
-$root = Split-Path $PSScriptRoot -Parent
-& powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\title_goto.ps1" -GameArgs $GameArgs | Out-Null
-$T = "$PSScriptRoot\mouse_test.ps1"
-function Step($x, $y, $wait) {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $T -Moves "$x,$y" -Pause 700 | Out-Null
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $T -Moves "$x,$y" -Click left -Pause $wait | Out-Null
-}
-Step 642 585 6500     # MULTIPLAYER (the screen fades in)
-Step 546 382 2500     # "Load game progress data?" YES
-Step 640 230 2500     # No. 1
-Step 546 382 6500     # "Load game data?" OK
-Step 638 382 3000     # "Game data loaded." OK
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -GameArgs $GameArgs -Steps "title; go 642,585 300; until top dialog is now 5s; wait 700; go 546,382 300; until hiding the CHANGE STORAGE 15s; wait 500; go 640,230 400; wait 900; go 546,382 300; lit 638,382 30s; go 638,382 500"
