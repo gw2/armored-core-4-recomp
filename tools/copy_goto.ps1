@@ -45,7 +45,6 @@ function Go($x, $y, $right = $false, $settle = 700, $waitFor = '', $waitMore = 9
 }
 $old = [Windows.Forms.Cursor]::Position
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag mt -KeepRunning -GameArgs $GameArgs | Select-Object -Last 1
-Go 700 300 $true 1200     # SYSTEM > back to the mission menu
 Go 1119 424 $false 2500   # ACSIS (the screen loads)
 Go 180 234 $false 2600   # ASSEMBLY (the prompt fades in; it flickers in the dialog list, so wait a fixed time)
 Go 546 397 $false 1500    # YES (create a copy; the copy dialog opens)

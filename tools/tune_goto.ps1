@@ -45,9 +45,7 @@ function Go($x, $y, $right = $false, $settle = 700, $waitFor = '', $waitMore = 9
 }
 $old = [Windows.Forms.Cursor]::Position
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag mt -KeepRunning -GameArgs $GameArgs | Select-Object -Last 1
-Go 700 300 $true 1200     # SYSTEM > back to the mission menu
 Go 1119 424 $false 2500   # ACSIS (the screen loads)
-Go 700 300 $true 1200     # SYSTEM > back to the mission menu
 Go 1119 424 $false 2500   # ACSIS (the screen loads)
 Go 180 478 $false 3500    # SCHEMATICS
 Go 300 295 $false 2500    # the first schematic: the menu opens

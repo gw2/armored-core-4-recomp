@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.98w
+
+- Re-test of 0.4.98v's key changes, and fixes: the Left / Right / shoulder / Up / Down steps go to the menu root's key handler only for
+  the dialogs watched to take it (GAME OPTIONS, PAINT's edit colour, the garage pages); for the STABILIZER page and the COPY /
+  SETTINGS dialogs the root says "handled" and nothing happens, so those still queue pad presses (backlog). The garage page
+  arrows (LB / RB) are pad presses too (no handler turns the page). Fixed: the part picker arrows (the shoulder key message
+  codes are 0x5804 / 0x5805, not the pad mask values). Watched after the fix: page arrows, STABILIZER selector arrow, row
+  hover, part window and its arrow, >>TUNE hover; SETTINGS dialog: CATEGORY steps (MAIN > STOCK-A), PROTECT flips, OK and
+  CANCEL hover.
+- Found (completed save, not yet looked into): in SCHEMATICS the mouse does not hover or click the rows ("hit nothing", the
+  dialog has no list control); the pad opens the row menu. The user's own save works.
+- tools/menu_test.ps1 now stops on the mission menu by default (-System goes on to SYSTEM); the *_goto scripts no longer back out.
+
 ## 0.4.98v
 
 - Selector rows, tab arrows and the Left / Right / shoulder steps no longer go through the virtual pad: the dialog's own message

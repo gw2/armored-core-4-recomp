@@ -573,11 +573,15 @@ rex::ui::WindowInputListener* Ac4MouseMenuListener() { return &g_listener; }
 
 // The pad's A on a screen without buttons (a tile grid) reaches the menu root, the one object of class 82041E68, as a command
 // whose id belongs to the screen (0x81B1 on the mission list, 0x834A on PAINT's colour sets); sub_82386000 receives it.
-static void SendRootCommand(PPCContext& ctx, uint8_t* base, uint32_t id) {
+static uint32_t MenuRoot(uint8_t* base) {
   static uint32_t root = 0;
   if (root && Load32(base, root) != 0x82041E68) root = 0;
   for (uint32_t a2 = 0x83000000; !root && a2 < 0x88000000; a2 += 16)
     if (Load32(base, a2) == 0x82041E68 && PlausibleGuestPointer(Load32(base, a2 + 4))) root = a2;
+  return root;
+}
+static void SendRootCommand(PPCContext& ctx, uint8_t* base, uint32_t id) {
+  const uint32_t root = MenuRoot(base);
   if (!root) return;
   ctx.r3.u64 = root;
   ctx.r4.u64 = id;
@@ -590,7 +594,8 @@ static void SendRootCommand(PPCContext& ctx, uint8_t* base, uint32_t id) {
 // Left / Right / shoulder on a row or tab: the dialog's own message handler (virtual slot 7) is called with the same key message
 // the pad's press makes ({0x180, key}), at once: no pad state, no hold time. (Rows keep their values in each dialog's own code, so
 // there is no common "set the value" call to use instead.)
-static void CallKeyHandler(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
+static uint32_t MenuRoot(uint8_t* base);
+static bool CallKeyHandler(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
   static uint32_t msg = 0;
   if (!msg) {
     ctx.r3.u64 = 0x40;
@@ -599,21 +604,34 @@ static void CallKeyHandler(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint
     sub_821F6198(ctx, base);
     msg = ctx.r3.u32;
   }
-  if (!msg || !PlausibleGuestPointer(Load32(base, dialog))) return;
+  if (!msg || !PlausibleGuestPointer(Load32(base, dialog))) return false;
   Store32(base, msg, 0x180);
-  Store32(base, msg + 4, key);
+  // (The key messages of the shoulder buttons are 0x5804 / 0x5805: the codes the pad mapping above uses are button masks.)
+  Store32(base, msg + 4, key == kKeyLB ? 0x5804 : key == kKeyRB ? 0x5805 : key);
   Store32(base, msg + 8, 0);
   Store32(base, msg + 12, 0);
   ctx.r3.u64 = dialog;
   ctx.r4.u64 = msg;
   ctx.lr = 0;
   (rex::runtime::ResolveIndirectFunction(Load32(base, Load32(base, dialog) + 28)))(ctx, base);
+  return ctx.r3.u32 != 0;
 }
 namespace {
+// The key goes to the menu root's handler at once; where that does not take it (the STABILIZER page's rows and selector keep
+// their focus where the root does not reach), it is queued as a pad press as before (a backlog item).
+void KeyOrPad(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
+  const uint32_t root = MenuRoot(base);
+  // (The root takes the key and reports it handled on the STABILIZER page and the COPY / SETTINGS dialog too, without anything
+  // happening: those keys stay pad presses until each one's own handler is found. Backlog.)
+  // Only dialogs watched to take it: GAME OPTIONS (82049030), PAINT's edit colour (82023FD0) and the garage pages (82023220).
+  const uint32_t vt = Load32(base, dialog);
+  const bool direct = vt == 0x82049030 || vt == 0x82023FD0 || vt == 0x82023220;
+  if (!direct || !root || !CallKeyHandler(ctx, base, root, key)) PushKey(key);
+}
 void SendKey(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
   // Left / Right / shoulder are for a row or a tab: those go straight to the dialog's handler; the rest (Up / Down for the wheel,
   // A and B for the few places with nothing to press) still queue a pad press.
-  if (key == kKeyLeft || key == kKeyRight || key == kKeyLB || key == kKeyRB) CallKeyHandler(ctx, base, dialog, key);
+  if (key == kKeyLeft || key == kKeyRight || key == kKeyLB || key == kKeyRB) KeyOrPad(ctx, base, dialog, key);
   else PushKey(key);
 }
 }  // namespace
@@ -855,7 +873,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const bool on_left = mx >= 226.0f && mx <= 266.0f, on_right = mx >= 510.0f && mx <= 550.0f;
     if (on_left || on_right) {
       g_left_clicks = 0;
-      CallKeyHandler(ctx, base, dialog, on_right ? kKeyRight : kKeyLeft);
+      KeyOrPad(ctx, base, dialog, on_right ? kKeyRight : kKeyLeft);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part window arrow {}", on_right ? "right" : "left");
     }
   }
@@ -863,7 +881,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const bool on_left = mx >= 393.0f && mx <= 440.0f, on_right = mx >= 670.0f && mx <= 717.0f;
     if ((on_left || on_right) && g_left_clicks.load() > 0) {
       g_left_clicks = 0;
-      CallKeyHandler(ctx, base, dialog, on_right ? kKeyRight : kKeyLeft);
+      KeyOrPad(ctx, base, dialog, on_right ? kKeyRight : kKeyLeft);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part picker arrow {}", on_right ? "right" : "left");
     }
   }
@@ -877,7 +895,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       const bool left_arrow = mx >= 100.0f && mx <= 145.0f, right_arrow = mx >= 272.0f && mx <= 318.0f;
       if (left_arrow || right_arrow) {
         g_left_clicks = 0;
-        CallKeyHandler(ctx, base, dialog, right_arrow ? kKeyRB : kKeyLB);
+        PushKey(right_arrow ? kKeyRB : kKeyLB);  // (still a pad press: the dialogs' handlers do not turn the page; see the backlog)
         if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: page arrow {}", right_arrow ? "right" : "left");
       }
     }
@@ -1242,20 +1260,20 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
       if (category && !KeysBusy()) {
         focus(0x1399, category);
-        for (int k = 0; k < cto - 1; ++k) CallKeyHandler(ctx, base, dialog, kKeyDown);
-        if (cancel_to) CallKeyHandler(ctx, base, dialog, kKeyRight);
+        for (int k = 0; k < cto - 1; ++k) KeyOrPad(ctx, base, dialog, kKeyDown);
+        if (cancel_to) KeyOrPad(ctx, base, dialog, kKeyRight);
       } else {
         focus(hit.id, hit.control);
       }
     } else if (cfrom >= 0 && cto >= 0) {
       if (!KeysBusy()) {
-        for (int k = 0; k < std::abs(cto - cfrom); ++k) CallKeyHandler(ctx, base, dialog, cto > cfrom ? kKeyDown : kKeyUp);
-        if (cto == brow && cfrom < brow && cancel_to) CallKeyHandler(ctx, base, dialog, kKeyRight);
-        if (cto == brow && cfrom == brow && cancel_to != cancel_from) CallKeyHandler(ctx, base, dialog, cancel_to ? kKeyRight : kKeyLeft);
+        for (int k = 0; k < std::abs(cto - cfrom); ++k) KeyOrPad(ctx, base, dialog, cto > cfrom ? kKeyDown : kKeyUp);
+        if (cto == brow && cfrom < brow && cancel_to) KeyOrPad(ctx, base, dialog, kKeyRight);
+        if (cto == brow && cfrom == brow && cancel_to != cancel_from) KeyOrPad(ctx, base, dialog, cancel_to ? kKeyRight : kKeyLeft);
       }
     } else if (Load32(base, dialog) == 0x82044628 && from >= 0 && to >= 0) {
       if (!KeysBusy()) {
-        for (int k = 0; k < std::abs(to - from); ++k) CallKeyHandler(ctx, base, dialog, to > from ? kKeyDown : kKeyUp);
+        for (int k = 0; k < std::abs(to - from); ++k) KeyOrPad(ctx, base, dialog, to > from ? kKeyDown : kKeyUp);
       }
     } else {
       focus(hit.id, hit.control);
@@ -1389,7 +1407,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       __imp__sub_824A4D68(ctx, base);
       if (log) REXLOG_INFO("[ac4] mouse menu: pressed {:X} directly", hit.id);
     } else if (key == kKeyLeft || key == kKeyRight || key == kKeyLB || key == kKeyRB) {
-      CallKeyHandler(ctx, base, dialog, key);
+      KeyOrPad(ctx, base, dialog, key);
       if (log) REXLOG_INFO("[ac4] mouse menu: key {:X} to the dialog's handler", key);
     } else {
       SendKey(ctx, base, dialog, key);
