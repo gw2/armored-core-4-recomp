@@ -9,6 +9,7 @@
 
 #include "ac4_mouse_menu.h"
 
+#include <algorithm>
 #include <atomic>
 #include <bit>
 #include <chrono>
@@ -19,7 +20,9 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <vector>
 
+#include <imgui.h>
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/input/mnk/mnk_input_driver.h>
@@ -39,6 +42,7 @@ REXCVAR_DEFINE_BOOL(ac4_log_mouse_menu, false, "AC4", "Log what the mouse does i
 
 REX_EXTERN(sub_824A6C08);  // dialog: focus control(dialog, id)
 REX_EXTERN(sub_824A6C78);  // dialog: set focus to a control(dialog, control)
+REX_EXTERN(sub_824A81C0);  // control: get its rectangle(out, control)
 REX_EXTERN(__imp__sub_824A6C08);
 REX_EXTERN(__imp__sub_823AFC68);  // slider: fill a bar to a fraction of its frame(dialog, bar, frame, f1)
 REX_EXTERN(sub_821F6198);  // operator new(size, file, line)
@@ -90,6 +94,8 @@ bool KeysBusy() {
 
 void PushKey(uint32_t key);
 
+bool ImGuiWantsMouse() { return ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse; }
+
 class Listener final : public rex::ui::WindowInputListener {
  public:
   void OnMouseMove(rex::ui::MouseEvent& e) override {
@@ -100,17 +106,20 @@ class Listener final : public rex::ui::WindowInputListener {
   void OnMouseDown(rex::ui::MouseEvent& e) override {
     // A click (any button) skips a full-screen movie or a logo, and presses START on the PRESS START screen. Until the title
     // scene has first been created only the logos (SEGA, ...) and the intro movie run, and START skips each of them.
-    if (REXCVAR_GET(ac4_skip_logos) && !g_menu_open && !Ac4MovieActive() && g_title_state.load() == kNoTitleYet) {
+    // (Not conditioned on g_menu_open: a leftover dialog from the boot can count as open during the logos, and then the click
+    // went to the menu code, which has nothing to click there.)
+    if (REXCVAR_GET(ac4_skip_logos) && !Ac4MovieActive() && g_title_state.load() == kNoTitleYet) {
       g_skip_logos = true;  // the logos: see sub_8234A4E0
       e.set_handled(true);
       return;
     }
-    if (!g_menu_open && (Ac4MovieActive() || g_title_state.load() == 0)) {
+    if (Ac4MovieActive() || (!g_menu_open && g_title_state.load() == 0)) {
       PushKey(kKeyStart);
       e.set_handled(true);
       return;
     }
     if (!g_menu_open) return;
+    if (ImGuiWantsMouse()) return;  // the host's own windows (the keyboard input for AC NAME) take their clicks
     if (e.button() == rex::ui::MouseEvent::Button::kLeft) {
       ++g_left_clicks;
       g_left_down = true;
@@ -124,7 +133,7 @@ class Listener final : public rex::ui::WindowInputListener {
   }
   void OnMouseUp(rex::ui::MouseEvent& e) override {
     if (e.button() == rex::ui::MouseEvent::Button::kLeft) g_left_down = false;
-    if (!g_menu_open) return;
+    if (!g_menu_open || ImGuiWantsMouse()) return;
     if (e.button() == rex::ui::MouseEvent::Button::kLeft || e.button() == rex::ui::MouseEvent::Button::kRight)
       e.set_handled(true);
   }
@@ -223,18 +232,25 @@ bool HitTestPrompt(const uint8_t* base, uint32_t dialog, float x, float y, Hit& 
 // focus call names the dialog, so the dialog it last named stands in for the top one when no list has one.
 std::mutex g_focus_mutex;
 uint32_t g_focus_dialogs[4] = {0, 0, 0, 0};  // the last few, newest first
-REX_HOOK_RAW(sub_824A6C08) {
-  {
-    std::lock_guard<std::mutex> lock(g_focus_mutex);
-    const uint32_t d = ctx.r3.u32;
-    if (g_focus_dialogs[0] != d) {
-      int at = 3;
-      for (int i = 0; i < 4; ++i)
-        if (g_focus_dialogs[i] == d) at = i;
-      for (int i = at; i > 0; --i) g_focus_dialogs[i] = g_focus_dialogs[i - 1];
-      g_focus_dialogs[0] = d;
-    }
+void NoteFocusDialog(uint32_t d) {
+  std::lock_guard<std::mutex> lock(g_focus_mutex);
+  if (g_focus_dialogs[0] != d) {
+    int at = 3;
+    for (int i = 0; i < 4; ++i)
+      if (g_focus_dialogs[i] == d) at = i;
+    for (int i = at; i > 0; --i) g_focus_dialogs[i] = g_focus_dialogs[i - 1];
+    g_focus_dialogs[0] = d;
   }
+}
+// The game moves a dialog's focus with sub_824A6C78 (the pad's direction keys end in it, and it puts the focus back when a
+// window closes), so that is noted as well: a closed window must not stay the newest.
+REX_EXTERN(__imp__sub_824A6C78);
+REX_HOOK_RAW(sub_824A6C78) {
+  NoteFocusDialog(ctx.r3.u32);
+  __imp__sub_824A6C78(ctx, base);
+}
+REX_HOOK_RAW(sub_824A6C08) {
+  NoteFocusDialog(ctx.r3.u32);
   __imp__sub_824A6C08(ctx, base);
 }
 
@@ -438,8 +454,30 @@ REX_HOOK_RAW(sub_822FBE28) {
   __imp__sub_822FBE28(ctx, base);
 }
 
+// The tuning panel (the four rows of a category, each a bar of 50 steps with arrows) is run by one persistent command object
+// (vtable 820231B0) that holds the screen's tuning data (+0x18: +0 the selected row, +4 the category, +0xC one byte per
+// category and row: the steps given). Its refresh sub_822FAA68 runs often, so that is where the object is seen. The game's
+// own steps are sub_822FB7F0(cmd, row button id) to select a row and sub_822FB8D8(cmd, delta) to change the selected row by
+// delta steps (limited by the points left), both ending in the refresh that redraws the numbers and the bar.
+std::atomic<uint32_t> g_tune_cmd{0};
+REX_EXTERN(__imp__sub_822FAA68);
+REX_HOOK_RAW(sub_822FAA68) {
+  const uint32_t self = ctx.r3.u32;
+  if (PlausibleGuestPointer(self) && Load32(base, self) == 0x820231B0) g_tune_cmd = self;
+  __imp__sub_822FAA68(ctx, base);
+}
+REX_EXTERN(sub_822FB7F0);
+REX_EXTERN(sub_822FB8D8);
+
 // From one of the mission menu's buttons (BC3 SCHEMATICS at the top, BC2 ACSIS, BC4 SYSTEM at the bottom) to the mission
 // list: it sits above SCHEMATICS, so up as many times as it takes (with a pause for the focus animation between).
+// Buttons whose rectangle has to be asked of the game (see Ac4MouseMenuTick): control, id, screen rectangle.
+struct ExtraRect {
+  uint32_t control, id;
+  float l, t, r, b;
+};
+std::vector<ExtraRect> g_extra_rects;
+
 // The control under (x, y) in menu space: the last one in the dialog's array wins, as the one drawn on top.
 bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
   if (Load32(base, dialog) == kPromptVtable) return HitTestPrompt(base, dialog, x, y, out);
@@ -487,8 +525,16 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
     }
     if (!(base[c + 0x14] & 0x40)) continue;  // hidden
     if (id == 0 && Load32(base, dialog) == 0x82023220 && Load32(base, c) != kButtonVtable) continue;  // a garage page's highlight frames
+    if (id == 0 && Load32(base, c) == 0x820411A8) continue;  // the highlight frame that follows the focus: the row under it is the target
     float l, t, r, b;
-    if (!ControlRect(base, c, l, t, r, b)) {
+    bool asked = false;
+    for (const ExtraRect& e : g_extra_rects) {
+      if (e.control == c) {
+        l = e.l; t = e.t; r = e.r; b = e.b;
+        asked = true;
+      }
+    }
+    if (!asked && !ControlRect(base, c, l, t, r, b)) {
       // The title menu's three buttons (NEW GAME, LOAD GAME, MULTIPLAYER) keep no rectangle of their own; the
       // highlight frame around the selected one is x 547 to 737 and 50 tall, from y 460 + 50 * entry.
       if (id < 0x1F4 || id > 0x1F6) continue;
@@ -512,11 +558,15 @@ void PushKey(uint32_t key) {
 }
 void SendKey(PPCContext&, uint8_t*, uint32_t, uint32_t key) { PushKey(key); }
 
+
 }  // namespace
 
 void Ac4MouseMenuSetHost(Ac4MouseMenuHost host) { g_window_size = std::move(host.window_size); }
 
 rex::ui::WindowInputListener* Ac4MouseMenuListener() { return &g_listener; }
+
+static uint32_t g_last_stab_page = 0;
+static uint32_t g_popup_pending = 0, g_dismissed_popup = 0;
 
 void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (!REXCVAR_GET(ac4_mouse_menus) || !g_window_size) return;
@@ -537,6 +587,16 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       REXLOG_INFO("[ac4]   dialog {:08X} in list {:08X}: vtable {:08X} flags {:08X} focus {:08X} controls {}", d, list,
                   Load32(base, d), Load32(base, d + 0x14), Load32(base, d + 0x68), Load32(base, d + 0x1C));
   }
+  {
+    // A popup answered by a click (AUTO / MANUAL on STABILIZER and TUNE) is remembered once the game has dropped it from the top,
+    // so that its stale focus does not pass for the screen; when it opens again it counts again.
+    const uint32_t top_now = Ac4TopDialog(base);
+    if (g_popup_pending != 0 && top_now != g_popup_pending) {
+      g_dismissed_popup = g_popup_pending;
+      g_popup_pending = 0;
+    }
+    if (top_now == g_dismissed_popup) g_dismissed_popup = 0;
+  }
   uint32_t dialog = Ac4TopDialog(base);
   // A dialog stays in the lists after the screen is left (and its memory is reused), so one only counts while it
   // still looks like a live dialog: a vtable with a message handler and a sane control array.
@@ -547,6 +607,28 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
            count > 0 && count <= 400;
   };
   if (!live(dialog)) dialog = 0;
+  // The tracker misses some dialogs closing (the tuning panel's): one only counts while it is still in the game's own stack
+  // of open dialogs for its list (entries from list + 4, their count at list + 0x84).
+  if (dialog) {
+    bool open_in_game = true;
+    for (auto [list, d] : Ac4AllDialogs()) {
+      if (d != dialog || !PlausibleGuestPointer(list)) continue;
+      const uint32_t n = Load32(base, list + 0x84);
+      open_in_game = false;
+      for (uint32_t i = 0; i < n && i < 32 && !open_in_game; ++i) open_in_game = Load32(base, list + 4 + i * 4) == dialog;
+      break;
+    }
+    if (!open_in_game) {
+      if (REXCVAR_GET(ac4_log_mouse_menu)) {
+        static uint32_t last_stale = 0;
+        if (last_stale != dialog) {
+          last_stale = dialog;
+          REXLOG_INFO("[ac4] mouse menu: dialog {:08X} is no longer in the game's stack", dialog);
+        }
+      }
+      dialog = 0;
+    }
+  }
   if (!dialog) {
     // The dialogs the game last focused something in, newest first: the first that still holds the control it says
     // has the focus, visible.
@@ -557,6 +639,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     for (uint32_t d : recent) {
       if (!live(d) || Load32(base, d) == kPromptVtable) continue;  // a prompt is always in the list while it is up
+      if (d == g_dismissed_popup) continue;  // a popup that has been answered (AUTO / MANUAL) still looks focused
       const uint32_t array = Load32(base, d + 0x18), count = Load32(base, d + 0x1C), focus = Load32(base, d + 0x68);
       bool holds_focus = false;
       if (PlausibleGuestPointer(focus) && (base[focus + 0x14] & 0x40)) {
@@ -568,6 +651,24 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
     }
   }
+  // The STABILIZER page's part window is a dialog of its own (82044A98) whose buttons take the focus when an option is flipped:
+  // the page itself (82044628, whose rows the mouse works on) is the one in the focus history that still holds its rows.
+  if (dialog != 0 && Load32(base, dialog) == 0x82044A98) {
+    uint32_t recent[4];
+    {
+      std::lock_guard<std::mutex> lock(g_focus_mutex);
+      std::memcpy(recent, g_focus_dialogs, sizeof(recent));
+    }
+    uint32_t found = 0;
+    for (uint32_t d : recent)
+      if (!found && live(d) && Load32(base, d) == 0x82044628) found = d;
+    for (auto [list, d] : Ac4AllDialogs())
+      if (!found && live(d) && Load32(base, d) == 0x82044628) found = d;
+    // (the focus history loses the page once a prompt has been answered, so the last one seen is kept)
+    if (!found && live(g_last_stab_page) && Load32(base, g_last_stab_page) == 0x82044628) found = g_last_stab_page;
+    if (found) dialog = found;
+  }
+  if (dialog != 0 && Load32(base, dialog) == 0x82044628) g_last_stab_page = dialog;
   const bool open = dialog != 0 && PlausibleGuestPointer(Load32(base, dialog));
   if (open != g_menu_open.load()) {
     g_menu_open = open;
@@ -636,8 +737,9 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   // row under the pointer at once and a click presses it, as everywhere else.
   constexpr uint32_t kPageDialogVtable = 0x82023220;
   // (Not while a window with buttons of its own is up, like the part's SELL / DISPLAY window on X: then the mouse is for that.)
+  const bool nothing_open = Ac4TopDialog(base) == 0;
   bool window_with_buttons = false;
-  if (gd != 0 && dialog != 0 && dialog != gd) {
+  if (!nothing_open && gd != 0 && dialog != 0 && dialog != gd) {
     const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
     for (uint32_t i = 0; i < cnt && i < 400 && !window_with_buttons && PlausibleGuestPointer(arr); ++i) {
       const uint32_t c = Load32(base, arr + i * 4);
@@ -645,19 +747,59 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
                             (base[c + 0x14] & 0x40) != 0;
     }
   }
-  if (gd != 0 && dialog != 0 && !window_with_buttons && Load32(base, dialog) != kPromptVtable && Load32(base, dialog) != kPageDialogVtable) {
+  // (When no dialog is open at all, a page-type dialog picked from the focus history may be a closed one, a popup that has just
+  // gone, so the page's own dialog is taken then too.)
+  if (gd != 0 && dialog != 0 && !window_with_buttons && Load32(base, dialog) != kPromptVtable &&
+      (Load32(base, dialog) != kPageDialogVtable || nothing_open)) {
     const uint32_t scene_obj = g_garage_scene.load();
     if (PlausibleGuestPointer(scene_obj) && Load32(base, scene_obj) == 0x820234A0) {
       const uint32_t page_no = Load32(base, scene_obj + 0xAA0);
       if (page_no < 6) {
         const uint32_t page = Load32(base, scene_obj + 0xAA4 + page_no * 4);
         const uint32_t page_dialog = PlausibleGuestPointer(page) ? Load32(base, page + 4) : 0;  // the page object points to its dialog
-        if (PlausibleGuestPointer(page_dialog) && live(page_dialog) && Load32(base, page_dialog) == kPageDialogVtable) dialog = page_dialog;
+        // (BASE, BOOSTER, WEAPON and FINISH are 82023220 dialogs, and TUNE one of 82023E20. STABILIZER's page dialog holds its
+        // buttons in four columns, a strip scrolled by the group selector: its screen is another dialog, found as usual.)
+        if (PlausibleGuestPointer(page_dialog) && live(page_dialog) &&
+            (Load32(base, page_dialog) == kPageDialogVtable || (Load32(base, page_dialog) == 0x82023E20 && page_no == 4)))
+          dialog = page_dialog;
       }
     }
   }
+  // Buttons that keep no rectangle of their own (the STABILIZER and TUNE pages' rows, among others) answer the game's
+  // rectangle request, the same call it makes to move its highlight to them: screen positions in menu space.
+  g_extra_rects.clear();
+  {
+    static uint32_t rect_buf = 0;
+    if (!rect_buf) {
+      ctx.r3.u64 = 0x40;
+      ctx.r4.u64 = 0;
+      ctx.r5.u64 = 0;
+      sub_821F6198(ctx, base);
+      rect_buf = ctx.r3.u32;
+    }
+    const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+    for (uint32_t i = 0; rect_buf && i < cnt && i < 200 && PlausibleGuestPointer(arr); ++i) {
+      const uint32_t c = Load32(base, arr + i * 4);
+      if (!PlausibleGuestPointer(c) || Load32(base, c) != kButtonVtable || Load32(base, c + 4) == 0xFFFFFFFFu ||
+          !(base[c + 0x14] & 0x40))
+        continue;
+      float l, t, r, b;
+      if (ControlRect(base, c, l, t, r, b)) continue;
+      ctx.r3.u64 = rect_buf;
+      ctx.r4.u64 = c;
+      sub_824A81C0(ctx, base);
+      l = LoadFloat(base, rect_buf);
+      t = LoadFloat(base, rect_buf + 4);
+      r = LoadFloat(base, rect_buf + 8);
+      b = LoadFloat(base, rect_buf + 12);
+      if (r - l > 20.0f && b - t > 10.0f && l >= 0 && t >= 0 && r <= kMenuWidth && b <= kMenuHeight)
+        g_extra_rects.push_back({c, Load32(base, c + 4), l, t, r, b});
+    }
+  }
   // The part window on X has its own arrows (beside the part's picture) that flip to the category's previous / next part.
-  if (window_with_buttons && inside && g_left_clicks.load() > 0 && my >= 362.0f && my <= 412.0f) {
+  // (Not the tuning panel, which is a window with buttons too: its second bar sits in that place.)
+  // (Nor a prompt over the garage, like "Discard tuning adjustments?": its OK button sits in that zone.)
+  if (window_with_buttons && Load32(base, dialog) != 0x82023270 && Load32(base, dialog) != kPromptVtable && inside && g_left_clicks.load() > 0 && my >= 362.0f && my <= 412.0f) {
     const bool on_left = mx >= 226.0f && mx <= 266.0f, on_right = mx >= 510.0f && mx <= 550.0f;
     if (on_left || on_right) {
       g_left_clicks = 0;
@@ -763,13 +905,101 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       set_pane(0);
     }
   }
+  // The MISSION LIST: a grid of picture tiles (three to a row, the first row holding one) that are no controls, so the
+  // pointer is matched to them by place. The game keeps the selection in the list object (scene + 0x108): the column at +0x188,
+  // the row at +0x18C and the first row on show at +0x1BC (four rows show). The selection is moved with the pad's own keys
+  // until it is on the tile under the pointer.
+  {
+    static bool chasing = false, click_after = false;
+    static int target_row = 0, target_col = 0, stuck = 0;
+    static float last_mx = -1000, last_my = -1000;
+    static std::chrono::steady_clock::time_point last_send{};
+    const uint32_t lo = scene ? Load32(base, scene + 0x108) : 0;
+    const bool grid = PlausibleGuestPointer(lo) && Load32(base, lo + 0x198) == 3 && Load32(base, lo + 0x19C) == 3 &&
+                      Load32(base, lo + 0x1B4) == 4;
+    if (!grid) {
+      chasing = false;
+    } else {
+      const uint32_t top = Load32(base, lo + 0x1BC);
+      int col = -1, srow = -1;
+      if (top > 100) chasing = false;  // (not set up yet)
+      if (inside && mx >= 114.0f && mx <= 964.0f && my >= 153.0f && my <= 524.0f) {
+        col = int((mx - 114.0f) / 290.0f);
+        srow = int((my - 153.0f) / 96.0f);
+        if ((mx - 114.0f) - 290.0f * col > 270.0f || (my - 153.0f) - 96.0f * srow > 82.0f) col = srow = -1;
+      }
+      const bool pointer_moved = std::abs(mx - last_mx) > 3.0f || std::abs(my - last_my) > 3.0f;
+      if (top <= 100 && col >= 0 && srow >= 0 && (pointer_moved || g_left_clicks.load() > 0)) {
+        last_mx = mx;
+        last_my = my;
+        target_row = int(top) + srow;
+        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission tile wanted ({},{}) top {} now ({},{})", target_row, col, top, Load32(base, lo + 0x18C), Load32(base, lo + 0x188));
+        target_col = col;
+        chasing = true;
+        stuck = 0;
+        if (g_left_clicks.load() > 0) {
+          g_left_clicks = 0;
+          click_after = true;
+        }
+        set_pane(0);
+      }
+      if (chasing) {
+        const int row = int(Load32(base, lo + 0x18C)), cur_col = int(Load32(base, lo + 0x188));
+        if (row == target_row && cur_col == target_col) {
+          chasing = false;
+          if (click_after) {
+            click_after = false;
+            PushKey(kKeyConfirm);
+            if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission tile ({},{}) clicked", target_row, target_col);
+          }
+        } else if (!KeysBusy() && std::chrono::steady_clock::now() - last_send > std::chrono::milliseconds(140)) {
+          last_send = std::chrono::steady_clock::now();
+          if (++stuck > 14) {
+            chasing = false;  // the tile is not there (or the game moves otherwise): give up
+            if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission tile ({},{}) not reached, at ({},{}) top {}", target_row, target_col, row, cur_col, top);
+            click_after = false;
+          } else {
+            // (Going up, the column is set first: the first row holds one tile only, so it can be left only from the first column.)
+            const bool horizontal_first = row > target_row && cur_col != target_col;
+            if (horizontal_first || row == target_row)
+              PushKey(cur_col < target_col ? kKeyRight : kKeyLeft);
+            else
+              PushKey(row < target_row ? kKeyDown : kKeyUp);
+          }
+        }
+      }
+      if (col >= 0 && srow >= 0) g_left_clicks = 0;
+    }
+  }
   Hit hit;
-  const bool over = inside && HitTest(base, dialog, mx, my, hit);
+  bool over = inside && HitTest(base, dialog, mx, my, hit);
+  // The COPY dialog (82045718), once closed, can still look like the focused one, with the screen behind it not yet focused: when the
+  // pointer hits nothing in it, the other dialogs the game knows of are tried, and the first with a control there is the one.
+  if (!over && inside && dialog != 0 && Load32(base, dialog) == 0x82045718) {
+    std::vector<uint32_t> others;
+    {
+      std::lock_guard<std::mutex> lock(g_focus_mutex);
+      for (uint32_t d : g_focus_dialogs) others.push_back(d);
+    }
+    for (auto [list, d] : Ac4AllDialogs()) others.push_back(d);
+    for (uint32_t d : others) {
+      if (d == dialog || !live(d) || Load32(base, d) == kPromptVtable) continue;
+      Hit h2;
+      if (HitTest(base, d, mx, my, h2)) {
+        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: nothing under the pointer in {:08X}, using {:08X}", dialog, d);
+        dialog = d;
+        hit = h2;
+        over = true;
+        break;
+      }
+    }
+  }
   const bool moved = g_moved.exchange(false);
   const uint32_t focused_control = Load32(base, dialog + 0x68);
   const uint32_t focused_id = PlausibleGuestPointer(focused_control) ? Load32(base, focused_control + 4) : 0xFFFFFFFFu;
 
-  const int left_clicks = g_left_clicks.exchange(0), right_clicks = g_right_clicks.exchange(0);
+  int left_clicks = g_left_clicks.exchange(0);
+  const int right_clicks = g_right_clicks.exchange(0);
   const int wheel = g_wheel.exchange(0);
   const bool log = REXCVAR_GET(ac4_log_mouse_menu);
 
@@ -786,6 +1016,77 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       sub_824A6C08(ctx, base);
     }
   };
+
+  // The tuning panel's bars (50 steps each, between a left and a right arrow): a click sets the bar to the step under the
+  // pointer, holding the button and moving drags it, and a click on an arrow steps it by one. The game does the work
+  // (see g_tune_cmd): it limits the change to the points left and redraws the numbers.
+  {
+    static int tune_bar = -1, tune_last = -1000;  // the bar a press started on while the button is held, and the step it was set to
+    const uint32_t cmd = g_tune_cmd.load();
+    const bool tune_panel = Load32(base, dialog) == 0x82023270 && PlausibleGuestPointer(cmd) && Load32(base, cmd) == 0x820231B0 &&
+                            Load32(base, cmd + 0x10) == 3 && PlausibleGuestPointer(Load32(base, cmd + 0x18));
+    if (!tune_panel || !g_left_down.load()) tune_bar = -1;
+    if (tune_panel && inside) {
+      struct Bar {
+        float l, t, r, b;
+      } bars[8];
+      int n = 0;
+      const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+      for (uint32_t i = 0; i < cnt && i < 200 && n < 8 && PlausibleGuestPointer(arr); ++i) {
+        const uint32_t c = Load32(base, arr + i * 4);
+        if (!PlausibleGuestPointer(c) || Load32(base, c) != kPlainVtable || !(base[c + 0x14] & 0x40)) continue;
+        const float l = LoadFloat(base, c + 0x54), t = LoadFloat(base, c + 0x58), r = LoadFloat(base, c + 0x5C), b = LoadFloat(base, c + 0x60);
+        if (r - l > 450.0f && r - l < 560.0f && b - t > 6.0f && b - t < 24.0f && t > 0 && b < kMenuHeight) bars[n++] = {l, t, r, b};
+      }
+      std::sort(bars, bars + n, [](const Bar& a, const Bar& b) { return a.t < b.t; });
+      auto step_of = [&](int k, float x) {
+        return std::clamp(int(std::ceil((x - bars[k].l) / ((bars[k].r - bars[k].l) / 50.0f))), 0, 50);
+      };
+      // Selects the row (the game's own row step) and moves its bar: to a step, or (target < 0) by `relative` steps.
+      auto set_bar = [&](int k, int target, int relative) {
+        const uint32_t data = Load32(base, cmd + 0x18);
+        if (Load32(base, data) != uint32_t(k)) {
+          ctx.r3.u64 = cmd;
+          ctx.r4.u64 = 0x43Bu + uint32_t(k);
+          sub_822FB7F0(ctx, base);
+        }
+        const uint32_t category = Load32(base, data + 4);
+        if (category > 7) return;
+        const int current = base[data + 0xC + category * 4 + uint32_t(k)];
+        const int delta = target >= 0 ? target - current : relative;
+        if (delta == 0) return;
+        ctx.r3.u64 = cmd;
+        ctx.r4.u64 = uint64_t(uint32_t(int32_t(delta)));
+        sub_822FB8D8(ctx, base);
+        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: tuning bar {} {} -> {} ({:+})", k, current, current + delta, delta);
+      };
+      if (left_clicks > 0) {
+        for (int k = 0; k < n; ++k) {
+          const Bar& bar = bars[k];
+          if (my < bar.t - 12.0f || my > bar.b + 12.0f) continue;
+          if (mx >= bar.l - 36.0f && mx < bar.l - 1.0f) {
+            set_bar(k, -1, -1);
+          } else if (mx > bar.r + 1.0f && mx <= bar.r + 36.0f) {
+            set_bar(k, -1, +1);
+          } else if (mx >= bar.l && mx <= bar.r) {
+            tune_bar = k;
+            tune_last = step_of(k, mx);
+            set_bar(k, tune_last, 0);
+          } else {
+            continue;
+          }
+          left_clicks = 0;
+          break;
+        }
+      } else if (tune_bar >= 0 && tune_bar < n && g_left_down.load()) {
+        const int step = step_of(tune_bar, mx);
+        if (step != tune_last) {
+          tune_last = step;
+          set_bar(tune_bar, step, 0);
+        }
+      }
+    }
+  }
 
   // A save slot list: hover and click move its selection with the pad's own up and down presses.
   static bool want_hover = false;
@@ -842,9 +1143,63 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   // Hover and click both select the control under the pointer.
   if (over && !hit.list && hit.id != kTabId && (moved || left_clicks || recheck_now) && hit.id != focused_id) {
     if (log)
-      REXLOG_INFO("[ac4] mouse menu: focus {:X} at ({:.0f},{:.0f}) rect ({:.0f},{:.0f},{:.0f},{:.0f})", hit.id, mx, my,
-                  hit.left, hit.top, hit.right, hit.bottom);
-    focus(hit.id, hit.control);
+      REXLOG_INFO("[ac4] mouse menu: focus {:X} at ({:.0f},{:.0f}) rect ({:.0f},{:.0f},{:.0f},{:.0f}) in {:08X} (vtable {:08X}, control flags {:02X})",
+                  hit.id, mx, my, hit.left, hit.top, hit.right, hit.bottom, dialog, Load32(base, dialog),
+                  PlausibleGuestPointer(hit.control) ? base[hit.control + 0x14] : 0);
+    // The STABILIZER page's rows open the part window (the stabilizer's picture and numbers, with arrows to flip through the
+    // options) from the game's own key handling, which a bare focus call skips: there the pointer moves the focus with the
+    // Up and Down keys, one per row between (the selector is the row above the first).
+    auto stab_order = [](uint32_t id) { return id == 0x413 ? 0 : (id >= 0x97 && id <= 0x9C) ? int(id - 0x97) + 1 : -1; };
+    const int from = stab_order(focused_id), to = stab_order(hit.id);
+    // The COPY dialog's rows (AC NAME 0x1398, CATEGORY, PROTECT, OK, CANCEL) are the same: a focus call leaves the game's keys
+    // (Left / Right on PROTECT) with the row it had.
+    // (rows: AC NAME, CATEGORY, then OK and CANCEL side by side, which Left / Right step between)
+    bool protect_on = false;  // (SETTINGS' PROTECT takes the focus; COPY's does not)
+    {
+      const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+      for (uint32_t i = 0; i < cnt && i < 60 && PlausibleGuestPointer(arr); ++i) {
+        const uint32_t c = Load32(base, arr + i * 4);
+        if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x139A) protect_on = (base[c + 0x14] & 0x20) != 0;
+      }
+    }
+    const int brow = protect_on ? 3 : 2;
+    auto copy_order = [&](uint32_t id) {
+      return id == 0x1398 ? 0 : id == 0x1399 ? 1 : (id == 0x139A && protect_on) ? 2 : (id == 0x139B || id == 0x139C) ? brow : -1;
+    };
+    const int cfrom = copy_order(focused_id), cto = copy_order(hit.id);
+    const bool cancel_to = hit.id == 0x139C, cancel_from = focused_id == 0x139C;
+    // (A row that cannot take the focus carries no 0x20 flag: COPY's PROTECT, SETTINGS' CATEGORY while PROTECT is on.)
+    const bool protect_off = hit.id >= 0x1398 && hit.id <= 0x139C && PlausibleGuestPointer(hit.control) && !(base[hit.control + 0x14] & 0x20);
+    if (protect_off) {
+      // PROTECT cannot take the focus (the pad's Down steps over it), so the pointer leaves the focus where it is.
+    } else if (cto >= 2 && cfrom < 0) {  // (cfrom is -1 when the focus is on none of the rows)
+      // (A focus call does not take on OK or CANCEL: focus CATEGORY, which does, and step down from it.)
+      uint32_t category = 0;
+      const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+      for (uint32_t i = 0; i < cnt && i < 60 && PlausibleGuestPointer(arr); ++i) {
+        const uint32_t c = Load32(base, arr + i * 4);
+        if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x1399) category = c;
+      }
+      if (category && !KeysBusy()) {
+        focus(0x1399, category);
+        for (int k = 0; k < cto - 1; ++k) PushKey(kKeyDown);
+        if (cancel_to) PushKey(kKeyRight);
+      } else {
+        focus(hit.id, hit.control);
+      }
+    } else if (cfrom >= 0 && cto >= 0) {
+      if (!KeysBusy()) {
+        for (int k = 0; k < std::abs(cto - cfrom); ++k) PushKey(cto > cfrom ? kKeyDown : kKeyUp);
+        if (cto == brow && cfrom < brow && cancel_to) PushKey(kKeyRight);
+        if (cto == brow && cfrom == brow && cancel_to != cancel_from) PushKey(cancel_to ? kKeyRight : kKeyLeft);
+      }
+    } else if (Load32(base, dialog) == 0x82044628 && from >= 0 && to >= 0) {
+      if (!KeysBusy()) {
+        for (int k = 0; k < std::abs(to - from); ++k) PushKey(to > from ? kKeyDown : kKeyUp);
+      }
+    } else {
+      focus(hit.id, hit.control);
+    }
   }
 
   // A message with no button of its own ("Cannot change settings on Company standard AC schematics.") closes with A: a click
@@ -876,6 +1231,35 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
                   Load32(base, c + 4), (base[c + 0x14] & 0x40) != 0, ok, l, t, r, b);
     }
   }
+  // The STABILIZER group selector's left arrow keeps no rectangle (see below for the right one): the spot left of the name.
+  if (left_clicks > 0 && !over && Load32(base, dialog) == 0x82044628 && mx >= 100.0f && mx <= 132.0f && my >= 164.0f && my <= 190.0f) {
+    uint32_t selector = 0;
+    const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+    for (uint32_t i = 0; i < cnt && i < 60 && PlausibleGuestPointer(arr); ++i) {
+      const uint32_t c = Load32(base, arr + i * 4);
+      if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x413 && Load32(base, c) == kButtonVtable) selector = c;
+    }
+    if (selector) {
+      focus(0x413, selector);
+      if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER group selector left arrow -> key {:X}", kKeyLeft);
+      SendKey(ctx, base, dialog, kKeyLeft);
+      --left_clicks;
+    }
+  }
+  // The STABILIZER part window's arrows (flip through the options of the row in focus): left of and right of its picture.
+  if (left_clicks > 0 && !over && Load32(base, dialog) == 0x82044628 && focused_id >= 0x97 && focused_id <= 0x9A && my >= 540.0f &&
+      my <= 615.0f && ((mx >= 400.0f && mx <= 428.0f) || (mx >= 676.0f && mx <= 706.0f))) {
+    if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER part window arrow {}", mx > 500.0f ? "right" : "left");
+    SendKey(ctx, base, dialog, mx > 500.0f ? kKeyRight : kKeyLeft);
+    --left_clicks;
+  }
+  // A click on the part window's picture picks the option shown (A on the pad).
+  if (left_clicks > 0 && !over && Load32(base, dialog) == 0x82044628 && focused_id >= 0x97 && focused_id <= 0x9A && my >= 480.0f &&
+      my <= 670.0f && mx >= 432.0f && mx <= 672.0f) {
+    if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER part window picture -> A");
+    SendKey(ctx, base, dialog, kKeyConfirm);
+    --left_clicks;
+  }
   // Sliders: pressing on the track steers the slider to the pointer, for as long as the button is down and until it
   // has got there. The game's own fill call says where it is, so each press is checked against the result.
   using sclock = std::chrono::steady_clock;
@@ -887,8 +1271,10 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   const bool down = g_left_down.load();
   if (down && steering) steer_x = mx;
   for (int i = 0; i < left_clicks && over && !hit.list; ++i) {
+    if (hit.id >= 0x1398 && hit.id <= 0x139C && PlausibleGuestPointer(hit.control) && !(base[hit.control + 0x14] & 0x20)) continue;  // COPY's PROTECT: cannot be focused, so a key would go to the row above
     // A wide row is a selector or a slider: its right half steps up, its left half down. Anything else is pressed.
-    const bool row = hit.right - hit.left > 405.0f;
+    // (The COPY dialog's CATEGORY and PROTECT rows are selectors too, though narrower: ids 0x1399 and 0x139A.)
+    const bool row = hit.right - hit.left > 405.0f || hit.id == 0x1399 || hit.id == 0x139A;
     const bool slider = hit.right - hit.left > 900.0f;
     track_l = hit.left + 333.0f;  // the bar between the arrows
     track_r = hit.right - 128.0f;
@@ -903,11 +1289,29 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (log) REXLOG_INFO("[ac4] mouse menu: steering slider {:X} to the pointer", hit.id);
       continue;
     }
+    // The STABILIZER page's group selector (R FRONT, L FRONT, ...): its arrows are small controls with no id, and the selector
+    // is the button with id 0x413 that Left and Right step once it is focused (not the shoulder buttons, which turn the page).
+    if (hit.id == 0 && hit.right - hit.left < 40.0f && hit.top >= 150.0f && hit.bottom <= 200.0f && Load32(base, dialog) == 0x82044628) {
+      uint32_t selector = 0;
+      const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+      for (uint32_t i = 0; i < cnt && i < 60 && PlausibleGuestPointer(arr); ++i) {
+        const uint32_t c = Load32(base, arr + i * 4);
+        if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x413 && Load32(base, c) == kButtonVtable) selector = c;
+      }
+      if (selector) {
+        focus(0x413, selector);
+        const uint32_t key = mx > 200.0f ? kKeyRight : kKeyLeft;
+        if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER group selector arrow -> key {:X}", key);
+        SendKey(ctx, base, dialog, key);
+        continue;
+      }
+    }
     // A control with no id of its own (the keyboard screen's group selector) steps with the shoulder buttons.
-    const bool tab = hit.id == kTabId || (hit.id == 0 && hit.right - hit.left < 300.0f && hit.bottom - hit.top < 60.0f);
+    const bool tab =hit.id == kTabId || (hit.id == 0 && hit.right - hit.left < 300.0f && hit.bottom - hit.top < 60.0f);
     const bool right_half = mx >= (hit.left + hit.right) * 0.5f;
     const uint32_t key = tab ? (right_half ? kKeyRB : kKeyLB) : !row ? kKeyConfirm : (right_half ? kKeyRight : kKeyLeft);
     if (log) REXLOG_INFO("[ac4] mouse menu: click on {:X} -> key {:X}", hit.id, key);
+    if (Load32(base, dialog) == 0x82023220 && Load32(base, dialog + 0x1C) <= 14) g_popup_pending = dialog;  // the 12-control popup
     SendKey(ctx, base, dialog, key);
   }
   if (steering) {

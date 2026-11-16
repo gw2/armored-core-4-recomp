@@ -1,5 +1,103 @@
 # Changelog
 
+## 0.4.98u
+
+- The garage's STABILIZER and TUNE pages work with the mouse. Their buttons keep no rectangle where the other screens do, so
+  hover found nothing. The game answers a rectangle request for any button (the same call it makes to move its highlight),
+  and that is now the fallback for buttons with no stored rectangle: STABILIZER's rows (HEAD / TOP, HEAD / R SIDE,
+  CORE / R UPPER, LEGS / R UPPER, REMOVE ALL, >>TUNE) and TUNE's eight rows plus >> FINISH hover and click at once.
+  Two other things were in the way: the tracking highlight frame (an id-0 control that moves with the focus) was winning the
+  hit test over the row under it and a click on it was taken for a tab selector, and after the AUTO/MANUAL popup or the
+  tuning panel closed the mouse code kept working on the closed dialog (the game puts the focus back with a call that was
+  not watched, and the page-type dialog was never swapped for the page's own). Now the game's set-focus call is watched
+  too, and with no dialog open the page's own dialog is used.
+  Watched on STABILIZER: CORE / R UPPER, REMOVE ALL, HEAD / TOP and >>TUNE lit under the pointer; on TUNE: ACQUISITION,
+  PRIMAL ARMOR, SPECIAL BOOST and >> FINISH lit, CAPACITY opened the tuning panel (four rows with arrows) and a right click
+  closed it, and >> FINISH took the screen to the FINISH page. BASE, WEAPON and the X window were checked again and still work.
+  Not done: a click on >>TUNE does nothing for the pad either (the page arrow is the way); the SCHEMATICS list hover bug.
+- The tuning panel's bars are set with the mouse: a click on a bar sets it to the step under the pointer (each bar has 50
+  steps), holding the button and moving drags it, and a click on the arrow at either end steps it by one. The panel is run by
+  one persistent command object (vtable 820231B0, seen in the refresh sub_822FAA68) that holds the tuning data (selected row,
+  category, one byte per category and row). The mouse selects the row with the game's own row step (sub_822FB7F0) and changes
+  it with the game's own step (sub_822FB8D8, delta steps), which keeps the points limit and redraws the numbers, the bar and
+  the AC's stats. One more thing was in the way: the X part window's arrow zone (y 362 to 412) lay over the second bar and
+  turned a click there into a Right press, so that zone is left out while the tuning panel is up.
+  Watched (with 200 points given for the test, as this save has none): a click at 40% of the first bar set it to step 21
+  (the bar filled to 42%, EN Output 32819 > 34197, the memory counter went 200 > 179); the arrows stepped it up and down by
+  one; a drag across the third bar ran it from 11 to 50; a click at 80% of the second bar set it to 40.
+  Watched again (60 points given for the test; the build was rebuilt after an earlier test round ran an old binary): a click
+  at the far end of the first bar filled it to 50 (memory 10 / 60), the same click on the second bar gave only the 10 steps
+  left (memory 0 / 60) and a click on the third did nothing; the left arrow gave a point back (1 / 60); in ATTACK the bars
+  and a drag worked and stopped where the points ran out (0 / 60); in STEADINESS a click on the third bar set 26 steps
+  (34 / 60). Three of the eight categories were watched (CAPACITY, ATTACK, STEADINESS); they run the same code.
+- The "Discard tuning adjustments?" prompt (right click in the tuning panel) works with the mouse: its OK button sits in the
+  part window's arrow zone (y 362 to 412, x 510 to 550), so a click on OK was taken for an arrow and pressed Right. The zone
+  is left out for prompts now. Watched: right click, click on OK, back at the category list with the points restored (60 / 60).
+  Not tried: the other five categories' panels.
+
+- Clicks skip the logos and the intro movie again. A dialog left over from the boot (vtable 82041F10, found through the focus
+  history) counted as an open menu during the logos, so the click handler sent the click to the menu code, which had nothing
+  to click, instead of skipping. The logo and movie skips no longer depend on the "menu open" flag. Watched on a fresh launch:
+  a click during the ESRB logo went through the remaining logos to the intro movie (the log shows each logo scene skipped),
+  and a click in the movie went to the title screen (PRESS START BUTTON). Before the fix the same click left the ESRB logo up.
+
+- The STABILIZER page's group selector (R FRONT, L FRONT, R REAR, ...) works with the mouse. A click on its arrows was taken
+  for the shoulder buttons and turned the whole page (the right arrow took the page from STABILIZER to WEAPON), because the
+  arrows are small controls with no id. The selector itself is the button with id 0x413: the mouse now focuses it and sends
+  Left or Right, as the pad does. The left arrow keeps no rectangle, so that spot is picked by position.
+  Watched (virtual pad as the reference, which gives R FRONT > L FRONT on Right): the right arrow went R FRONT > L FRONT >
+  R REAR, the left arrow went back to R FRONT and on to R REAR; MANUAL, the rows and REMOVE ALL lit under the pointer; a hover on a row showed nothing where the pad shows the part window (see below). On TUNE, after the AUTO / MANUAL choice,
+  hover and a click on ATTACK opened its panel. Note: the AUTO / MANUAL popup appears on arriving at STABILIZER and TUNE and
+  has to be answered first (a click outside it does nothing, as on the pad); the bars cannot move on a save with 0 points.
+
+- The COPY and SETTINGS dialogs (AC NAME / CATEGORY / PROTECT / OK / CANCEL) work with the mouse. CATEGORY is a narrower
+  selector than the others, so a click pressed it (A) instead of stepping it: ids 0x1399 and 0x139A now step by half, like
+  the wide rows. Hover on OK and CANCEL moves the game's focus with keys (a focus call does not take there; OK and CANCEL
+  sit side by side, so Left / Right between them). A row without the 0x20 flag cannot take the focus (COPY's PROTECT, and
+  SETTINGS' CATEGORY while PROTECT is on): the pointer leaves it alone, and a click on it does nothing. SETTINGS' PROTECT
+  does take it and flips ON / OFF. The host's keyboard window for AC NAME takes its clicks (ImGui's WantCaptureMouse), so its
+  OK / Cancel can be clicked. After COPY closes, the screen behind it takes the pointer at once. Watched on screen; also
+  watched: SCHEMATICS (category arrows, row hover, the LOAD / COPY / DELETE / SETTINGS menu), "Load this schematic?", PAINT's
+  "No paint data found" (CANCEL, then OK), the test stage's pause menu (CONTINUE / RESTART / TARGET SETTINGS / QUIT TEST and
+  their prompts, right click backs out), the BOOSTER rows and part window arrows, all eight TUNE categories on hover, and the
+  pointer on a 1100x900 and a 1800x700 window.
+- Tested with a completed save (a console save from the Xbox 360 hard drive backup, unpacked with the new
+  tools/stfs_extract.py and put in place for the test only; the user's own save was backed up and put back): TUNE with FRS
+  points (309): bars of CAPACITY (clicks set the bars, the points count 8 > 32 > 66 followed), ACQUISITION, PRIMAL ARMOR, BOOST,
+  SPECIAL BOOST, MOBILITY and STEADINESS all moved by a click (watched, values in red / blue changing), "Discard tuning
+  adjustments?" OK.
+- The MISSION LIST grid (picture tiles with RANK, three to a row, the first row holding one) works with the mouse. The tiles are
+  no controls, so the pointer is matched to them by place; the game keeps the selection in the list object (column, row and
+  first row on show), and the pointer moves it with the pad's own keys until it sits on the tile under it (columns first when
+  going up, since the first row has one tile only; a tile that is not there is given up after a few tries). A click then sends
+  A: "Accept this mission?" opened and right click backed out. Watched: hover on six places (up and down, first tile, the short
+  last row), the click, the wheel moving the selection by rows, and the old CURRENT MISSION screen of a new save still works.
+- After AUTO / MANUAL on TUNE the popup (a stale dialog) kept the pointer, so the categories did nothing; an answered popup is
+  now forgotten.
+- Not watched: bars of the other TUNE categories (0 FRS points), PAINT beyond the "no paint data" question (creating it
+  would write a file), mission list rows past the first (this save has one mission), the multiplayer lobby (no system link
+  yet), SETTINGS' CATEGORY while PROTECT is on, and one crash seen once on confirming "Terminate the test?" with the mouse
+  (not seen again in four tries, nor with the pad; the log is kept as work/crash1.log).
+
+- STABILIZER, more watched: the group selector arrows (R FRONT > L FRONT > L REAR and back), hover on the selector, REMOVE ALL
+  and >>TUNE (a long jump takes about a second, one key per row), a click on the part window's picture picks the option (A on
+  the pad: "EQUIPPED", weight committed) and it is still there after leaving the page and coming back, REMOVE ALL's
+  "Unequip all stabilizers?" (CANCEL keeps, OK removes: weight 15199 > 15139), a click on >>TUNE opens TUNE. Fix: after a
+  flip or a prompt the mouse worked on the part window's own dialog (82044A98) and row clicks hit nothing; it now keeps to
+  the page's dialog (82044628).
+
+- The STABILIZER rows open their part window with the mouse, and its arrows flip through the options. With the pad, moving to
+  a row (HEAD / TOP, CORE / R UPPER, ...) shows a window at the bottom (REMOVE, or the stabilizer's picture, weight, EN
+  cost and rectification) with arrows, and Left / Right on the row flip through the stabilizers owned (GAN01-SS-CUSO,
+  03-ALIYA/CUS1, ...), the AC's numbers updating. The mouse only called the game's focus function, which skips the key
+  handling that makes the window, so nothing showed. On this page the pointer now moves the focus with the Up and Down keys,
+  one per row passed, and a click on the window's left or right arrow sends Left / Right. (I first wrote that the options
+  did not exist in this save: wrong, I had pressed A, which does nothing there; it was the arrows that flip them.)
+  Watched: hover on CORE / R UPPER opened the window (REMOVE), the right arrow showed GAN01-SS-CUSO (the numbers went red:
+  weight 15194 > 15199) and then 03-ALIYA/CUS1, the left arrow went back to GAN01-SS-CUSO; hover on LEGS / R UPPER showed
+  its own window. Not tried: the selector row above, REMOVE ALL and >>TUNE with the new hover, and keeping a chosen part
+  after leaving the page.
+
 ## 0.4.98t
 
 - The garage's part window (X: SELL and DISPLAY) works with the mouse. 0.4.98s sent the mouse to the assembly page underneath
