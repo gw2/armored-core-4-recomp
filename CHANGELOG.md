@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.4.98v
+
+- Selector rows, tab arrows and the Left / Right / shoulder steps no longer go through the virtual pad: the dialog's own message
+  handler (virtual slot 7) is called at once with the key message the pad's press makes ({0x180, key}); each dialog keeps its row
+  values in its own code, so there is no common value setter. PAINT's RGB / HSV / PALLET tabs are pressed directly (the press
+  sets the mode), and their arrows step the row. Watched: GAME OPTIONS' MUSIC row steps left and right, PAINT tabs and arrows
+  (HSV, PALLET, RGB, wrap-round). NOT re-watched after the change: the STABILIZER selector / part-window arrows and hover, the
+  COPY / SETTINGS dialogs, the garage part picker arrows (they now call the handler instead of queueing keys).
+
+- PAINT's SELECT COLOR SET grid selects and presses without the pad: the dialog holds a list object at +0x2C0 (index +0x34 =
+  4 * row + column) that the game's sub_8238A280 sets, and the click is the command 0x834A sent to the menu root
+  (sub_82386000, as the pad's A does). Watched, and compared with the pad: the same colour set was applied, the same page stays.
+
+- The MISSION LIST grid selects with the game's own set-selection call instead of walking there with pad keys: the grid object
+  (list + 0x138) keeps the selected index at +0x34 (3 * row + column) and sub_8238A280(grid, index) sets it; the highlight and
+  the details panel follow at once (watched, six places). The click's press is still a virtual A (see the backlog).
+- Clicks on buttons press them DIRECTLY now, with no virtual pad: the game's own sub_824A4D68(owner, control id) is what A does on a
+  button (it sends the command 0x8036 with the owner's id; found by logging the pad's A press at sub_824A4420). Watched: ACSIS,
+  ASSEMBLY and a prompt's NO from the mission menu. The mission list tile click presses directly too: the pad's A on the list reaches the menu root (the one object of class 82041E68,
+  found once by scanning) as the command 0x81B1, and sub_82386000(root, 0x81B1, 0, 0, 0) sends the same (watched: "Accept this
+  mission?" opened and its CANCEL closed it). Still a pad A: clicks on selector rows (Left / Right), tab arrows and the other key sites in the backlog.
+
+- PAINT with the mouse (watched on the completed console save): the PAINT menu (COLOR, DECAL, EMBLEM, EDIT IMAGE, FINISH), the
+  COLOR page's ALL / BASE / WEAPON / STABILIZER and its part list (COLOR SET, PATTERN, MAIN, SUB, ...) hover and click. On EDIT
+  COLOR the RGB / HSV / PALLET tabs and their arrows work: a click on a tab only moved the focus into the sliders (A), and an
+  id-0 control over each tab won the hit test; the mode is kept at dialog + 0x148 and the row wraps round, so a click steps
+  the row with Left / Right by the right number; the arrows focus the row (the right trigger does that) and step once.
+  The SELECT COLOR SET page (COLOR SET) works too: its tiles (four to a row, four rows) are no controls, so the pointer is matched
+  to them by place and the dialog's own selection (column +0x2F8, row +0x2FC) is walked there with the pad's keys; a click
+  presses A (watched: the AC took the colour set and the page went back to the part list).
+  Not done: the colour sliders (Red / Green / Blue, H / S / V) and the palette grid are no controls the mouse can hit, and
+  where the game keeps the row in focus was not found; DECAL, EMBLEM, EDIT IMAGE and FINISH's prompts are not tried.
+
 ## 0.4.98u
 
 - The garage's STABILIZER and TUNE pages work with the mouse. Their buttons keep no rectangle where the other screens do, so
