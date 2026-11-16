@@ -697,6 +697,21 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       dialog = 0;
     }
   }
+  // A message or question (vtable 82047908) is always on top of whatever is under it, but the tracker above only sees a dialog when
+  // it is pushed onto the list the menus last used: the error messages of the network screens ("No sessions found.") open on the
+  // prompts' own list and the screen underneath stays the one found. The game's own stack of that list says which prompt is up.
+  if (dialog == 0 || Load32(base, dialog) != kPromptVtable) {
+    for (auto [list, d] : Ac4AllDialogs()) {
+      if (!PlausibleGuestPointer(list) || !live(d) || Load32(base, d) != kPromptVtable) continue;
+      const uint32_t n = Load32(base, list + 0x84);
+      bool up = false;
+      for (uint32_t i = 0; i < n && i < 32 && !up; ++i) up = Load32(base, list + 4 + i * 4) == d;
+      if (up) {
+        dialog = d;
+        break;
+      }
+    }
+  }
   if (!dialog) {
     // The dialogs the game last focused something in, newest first: the first that still holds the control it says
     // has the focus, visible.
@@ -1406,7 +1421,9 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     // A control with no id of its own (the keyboard screen's group selector) steps with the shoulder buttons.
     const bool tab =hit.id == kTabId || (hit.id == 0 && hit.right - hit.left < 300.0f && hit.bottom - hit.top < 60.0f);
-    const bool right_half = mx >= (hit.left + hit.right) * 0.5f;
+    // (A selector row of about 650 wide, the match RULES row, keeps its value between two arrows in the right quarter, not at its ends.)
+    const float split = (hit.right - hit.left > 600.0f && hit.right - hit.left < 700.0f) ? hit.left + 0.75f * (hit.right - hit.left) : (hit.left + hit.right) * 0.5f;
+    const bool right_half = mx >= split;
     const uint32_t key = tab ? (right_half ? kKeyRB : kKeyLB) : !row ? kKeyConfirm : (right_half ? kKeyRight : kKeyLeft);
     if (log) REXLOG_INFO("[ac4] mouse menu: click on {:X} -> key {:X}", hit.id, key);
     if (Load32(base, dialog) == 0x82023220 && Load32(base, dialog + 0x1C) <= 14) g_popup_pending = dialog;  // the 12-control popup

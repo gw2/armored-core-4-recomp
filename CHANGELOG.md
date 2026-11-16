@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.98y
+
+- The multiplayer screens work with the mouse (watched, through tools/mp_goto.ps1 which clicks from the title to the MULTIPLAYER
+  menu): title > MULTIPLAYER, "Load game progress data?" YES / NO, the save list and "Load game data?" OK, "Game data loaded." OK,
+  the MULTIPLAYER menu (SYSTEM LINK, SPLIT-SCREEN, SYSTEM hover and click; Xbox Live stays greyed), SYSTEM LINK (ENTER MATCH,
+  CREATE MATCH), CREATE MATCH's RULES row and OK, the SYSTEM screen from there, right click back out everywhere.
+- Fixed: the error messages of the network screens ("No sessions found.") open on the prompts' own list, so the screen under them
+  stayed the one the mouse worked on and its OK button could not be clicked (and a click went through to the screen below). A
+  prompt that the game's own stack says is up now takes the mouse.
+- Fixed: the RULES row (about 650 wide) keeps its value between two arrows in its right quarter, so a click on the left arrow
+  stepped the value forward; its split is now at three quarters of the row (watched: 1 VS 1 > TEAM MATCH 4 > TEAM MATCH 8 and back).
+- Not working, not the mouse: CREATE MATCH's OK runs into the game's own "failed to start the host service" panic and the game
+  crashes (system link is the 0.5.0 work). SPLIT-SCREEN opens "Determine assignments for the Xbox 360 Controllers" which waits for
+  START on a second controller; its CANCEL works with the mouse and returns to the MULTIPLAYER menu. The screen behind it (START,
+  SCHEMATICS, ...) needs a second pad and was not tried.
+
 ## 0.4.98x
 
 - With the pad the mission list's scroll thumb reached the bottom two rows early (the game scales the position by rows minus rows
