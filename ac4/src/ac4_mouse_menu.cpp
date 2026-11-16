@@ -507,10 +507,13 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
       static std::map<uint32_t, float> grid_top;
       if (Load32(base, c + 0x40) == 0) grid_top[c] = g.top;
       const auto known = grid_top.find(c);
-      const float top = known != grid_top.end() ? known->second : 147.0f;
-      const int row = int(std::floor((y - top) / g.pitch));
+      // (The SCHEMATICS list, vtable 82028EB0, keeps some other row's rectangle there: its rows start at 274, 62 apart.)
+      const bool schematics_list = Load32(base, c) == 0x82028EB0;
+      const float top = schematics_list ? 274.0f : known != grid_top.end() ? known->second : 147.0f;
+      const int row = int(std::floor((y - top) / (schematics_list ? 62.0f : g.pitch)));
       if (x >= g.left && x <= g.right && row >= 0 && row < int(g.rows)) {
-        out = {c, Load32(base, c + 4), g.left, top + row * g.pitch, g.right, top + (row + 1) * g.pitch, true, row};
+        const float pitch = schematics_list ? 62.0f : g.pitch;
+        out = {c, Load32(base, c + 4), g.left, top + row * pitch, g.right, top + (row + 1) * pitch, true, row};
         return true;
       }
       continue;
@@ -633,11 +636,13 @@ void KeyOrPad(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
   // Only dialogs watched to take it: GAME OPTIONS (82049030), PAINT's edit colour (82023FD0) and the garage pages (82023220).
   const uint32_t vt = Load32(base, dialog);
   // The COPY / SETTINGS dialog takes keys itself (its slot 7 hands them to the focused button, as the pad's do), without the root.
-  if (vt == 0x82045718 && CallKeyHandler(ctx, base, dialog, key)) return;
+  if ((vt == 0x82045718 || vt == 0x82029058) && CallKeyHandler(ctx, base, dialog, key)) return;
   const bool direct = vt == 0x82049030 || vt == 0x82023FD0 || vt == 0x82023220;
   if (!direct || !root || !CallKeyHandler(ctx, base, root, key)) PushKey(key);
 }
 void SendKey(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
+  // The SCHEMATICS screen takes A and the rest in its own handler too (the root does not reach it).
+  if (Load32(base, dialog) == 0x82029058 && CallKeyHandler(ctx, base, dialog, key)) return;
   // Left / Right / shoulder are for a row or a tab: those go straight to the dialog's handler; the rest (Up / Down for the wheel,
   // A and B for the few places with nothing to press) still queue a pad press.
   if (key == kKeyLeft || key == kKeyRight || key == kKeyLB || key == kKeyRB) KeyOrPad(ctx, base, dialog, key);

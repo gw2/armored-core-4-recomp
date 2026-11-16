@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased (after 0.4.98zb)
+## Unreleased (after 0.4.98zd)
 
+## 0.4.98zd
+
+- Mouse, SCHEMATICS with a big save: the rows hover (the list, vtable 82028EB0, keeps some other row's rectangle where the others keep the first one's, so its rows are placed from y 274, 62 apart) and click (opens LOAD / COPY / DELETE / SETTINGS); the category arrows and the A press go to the screen's own key handler (no pad presses). Watched on the completed console save (10 schematics): hover, wheel, click, MAIN / STOCK-A.
 - Mouse, PAINT: the SELECT IMAGE grid of EMBLEM and EDIT IMAGE (6 columns, grid object vtable 82028AA0, found near the dialog; +0x34 selected, +0x6C first row) takes hover (the game's set-selection call; the preview follows), the wheel (a row at a time, scrolling the view) and click (picks the image; EDIT IMAGE's NEW IMAGE / saved images open their EDIT / COPY / DELETE menu). The click is still a pad press, as is the DECAL tile click (neither key nor command call found; backlog).
 
 ## 0.4.98zb
