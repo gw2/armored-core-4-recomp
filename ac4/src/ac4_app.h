@@ -41,6 +41,7 @@
 #include "ac4_relaunch.h"
 #include "ac4_toast.h"
 #include "ac4_userdata.h"
+#include "ac4_keyboard.h"
 #include "ac4_perf_overlay.h"
 #include "ac4_video_menu.h"
 
@@ -394,6 +395,7 @@ class Ac4App : public rex::ReXApp {
   // Both are rebindable from the F4 settings overlay.
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     Ac4CreatePerfOverlay(drawer);
+    Ac4CreateKeyboardOverlay(drawer);
     rex::ui::RegisterBind("bind_quit", "F10", "Quit the game", [this] {
       if (window()) {
         window()->RequestClose();

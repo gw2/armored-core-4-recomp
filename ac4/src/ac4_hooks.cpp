@@ -25,6 +25,7 @@
 #include <rex/ppc.h>
 
 #include "ac4_hooks.h"
+#include "ac4_keyboard.h"
 #include "ac4_control_menu.h"
 #include "ac4_keys_menu.h"
 #include "ac4_mouse_menu.h"
@@ -427,7 +428,7 @@ REX_HOOK_RAW(sub_824DBE60) {
     ctx.r3.u64 = 1;
     return;
   }
-  Ac4MouseMenuTick(ctx, base);
+  if (!Ac4KeyboardActive()) Ac4MouseMenuTick(ctx, base);
   // The KEYBOARD CONFIGURATION screen: applies a captured key, opens, and handles
   // OK, DEFAULT and back.
   Ac4KeysMenuTick(ctx, base);
@@ -636,8 +637,9 @@ REX_HOOK_RAW(sub_8258A5F8) {
   const uint32_t user = ctx.r3.u32;
   __imp__sub_8258A5F8(ctx, base);
   Ac4LogUser("InputGetState", user, ctx.r3.u64);
-  if (user == 0) Ac4MouseMenuTick(ctx, base);  // also from here: the router is not called while a prompt is up
-  if (state && user == 0) {
+  Ac4KeyboardFilterPad(base, user, state);  // while the on-screen keyboard is up, the pad is its own
+  if (user == 0 && !Ac4KeyboardActive()) Ac4MouseMenuTick(ctx, base);  // also from here: the router is not called while a prompt is up
+  if (state && user == 0 && !Ac4KeyboardActive()) {
     if (const uint16_t extra = Ac4MouseMenuButtons()) {
       base[state + 4] |= uint8_t(extra >> 8);
       base[state + 5] |= uint8_t(extra);
@@ -654,6 +656,7 @@ REX_HOOK_RAW(sub_8258A5F8) {
 REX_HOOK_RAW(sub_8258A620) {
   const uint32_t stroke = ctx.r5.u32;
   __imp__sub_8258A620(ctx, base);
+  if (Ac4KeyboardActive()) ctx.r3.u64 = 4306;  // ERROR_EMPTY: no key presses for the game while the keyboard is up
   if (stroke && ctx.r3.u32 == 0 && g_save_load_open.load() > 0 && REXCVAR_GET(ac4_block_change_storage) &&
       base[stroke] == 0x58 && base[stroke + 1] == 0x02) {
     base[stroke] = base[stroke + 1] = 0;

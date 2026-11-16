@@ -22,6 +22,7 @@ include(generated/rexglue.cmake)
 set(AC4_SOURCES
     src/main.cpp
     src/ac4_hooks.cpp
+    src/ac4_keyboard.cpp
     src/ac4_regulations.cpp
     src/ac4_controllers.cpp
     src/ac4_control_menu.cpp

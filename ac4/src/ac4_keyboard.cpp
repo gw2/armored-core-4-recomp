@@ -1,0 +1,429 @@
+// Armored Core 4 - on-screen keyboard in the game's own style. See ac4_keyboard.h.
+//
+// XamShowKeyboardUI(user, flags, default text, title, description, buffer, buffer length, overlapped) is a thin guest function
+// (sub_8258AC48). It is replaced here: the call opens this keyboard and returns "I/O pending" (997); when the player accepts
+// or cancels, the text is written into the game's buffer and the overlapped record is completed, as the dashboard would.
+// A call with no overlapped record waits for the answer.
+
+#include "ac4_keyboard.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include <imgui.h>
+#include <imgui_internal.h>
+
+#include <rex/cvar.h>
+#include <rex/hook.h>
+#include <rex/ppc.h>
+#include <rex/ui/imgui_dialog.h>
+
+REXCVAR_DEFINE_BOOL(ac4_game_keyboard, true, "AC4",
+                    "Use the game-style on-screen keyboard (controller, mouse, PC keyboard) for names; false: the SDK's small text box");
+REXCVAR_DECLARE(bool, ac4_log_users);
+
+namespace {
+
+constexpr uint32_t kErrorIoPending = 997, kErrorCancelled = 1223, kErrorEmpty = 4306;
+
+// Pad buttons (XINPUT_GAMEPAD wButtons).
+constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008, kStart = 0x0010, kBack = 0x0020, kA = 0x1000,
+                   kB = 0x2000, kX = 0x4000, kY = 0x8000;
+
+enum Pad { kPadUp, kPadDown, kPadLeft, kPadRight, kPadA, kPadB, kPadX, kPadY, kPadStart };
+
+struct Session {
+  bool active = false;
+  bool done = false;
+  bool accepted = false;
+  uint32_t user = 0, buffer = 0, buffer_len = 0, overlapped = 0;
+  std::u16string text, title, description;
+  bool shift = false;
+  int selected = 0;
+};
+
+std::mutex g_mutex;
+std::condition_variable g_cv;
+Session g_session;
+std::deque<int> g_pad_events;       // from the game's pad read
+std::atomic<bool> g_active{false};  // (readable without the lock)
+std::atomic<bool> g_created{false};
+std::atomic<bool> g_wait_release{false};  // after closing: the game sees no buttons until the pad is let go (the closing press is not the game's)
+std::atomic<uint32_t> g_last_user{0};
+uint8_t* g_base = nullptr;
+rex::system::KernelState* g_kernel = nullptr;  // taken on the game thread (the UI thread has none of its own)
+uint16_t g_held = 0;
+std::chrono::steady_clock::time_point g_hold_start{}, g_hold_last{};
+
+std::u16string ReadGuestString(const uint8_t* base, uint32_t addr) {
+  std::u16string s;
+  if (!addr) return s;
+  for (uint32_t i = 0; i < 256; ++i) {
+    const char16_t c = char16_t((uint16_t(base[addr + i * 2]) << 8) | base[addr + i * 2 + 1]);
+    if (!c) break;
+    s.push_back(c);
+  }
+  return s;
+}
+
+// Key layout, in menu space (1280 x 720).
+struct Key {
+  const char* label;
+  enum Kind { kChar, kShift, kSpace, kDelete, kCancel, kOk } kind;
+  char ch;
+  float x, y, w, h;
+  int row;
+};
+std::vector<Key> g_keys;
+
+void BuildKeys() {
+  if (!g_keys.empty()) return;
+  const char* rows[4] = {"1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm,.'"};
+  constexpr float kLeft0 = 244.0f, kTop0 = 292.0f, kW = 72.0f, kH = 50.0f, kGap = 8.0f;
+  static char labels[40][2];
+  int n = 0;
+  for (int r = 0; r < 4; ++r)
+    for (int c = 0; c < 10; ++c) {
+      labels[n][0] = rows[r][c];
+      labels[n][1] = 0;
+      g_keys.push_back({labels[n], Key::kChar, rows[r][c], kLeft0 + c * (kW + kGap), kTop0 + r * (kH + kGap), kW, kH, r});
+      ++n;
+    }
+  const float y = kTop0 + 4 * (kH + kGap) + 6.0f;
+  float x = kLeft0;
+  auto add = [&](const char* label, Key::Kind kind, float w) {
+    g_keys.push_back({label, kind, 0, x, y, w, 46.0f, 4});
+    x += w + kGap;
+  };
+  add("SHIFT", Key::kShift, 140.0f);
+  add("SPACE", Key::kSpace, 260.0f);
+  add("DELETE", Key::kDelete, 140.0f);
+  add("CANCEL", Key::kCancel, 110.0f);
+  add("OK", Key::kOk, 110.0f);
+}
+
+void Finish(bool accepted) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (!g_session.active) return;
+  g_session.accepted = accepted;
+  g_session.done = true;
+}
+
+// Writes the answer and completes the game's request. Runs on the UI thread, once the keyboard is closed.
+void Complete(Session s) {
+  if (s.accepted && g_base && s.buffer && s.buffer_len) {
+    const uint32_t n = std::min<uint32_t>(uint32_t(s.text.size()), s.buffer_len - 1);
+    for (uint32_t i = 0; i < n; ++i) {
+      g_base[s.buffer + i * 2] = uint8_t(uint16_t(s.text[i]) >> 8);
+      g_base[s.buffer + i * 2 + 1] = uint8_t(uint16_t(s.text[i]));
+    }
+    g_base[s.buffer + n * 2] = g_base[s.buffer + n * 2 + 1] = 0;
+  }
+  if (s.overlapped && g_kernel) g_kernel->CompleteOverlappedImmediate(s.overlapped, s.accepted ? 0 : kErrorCancelled);
+  g_wait_release = true;
+  g_last_user = s.user;
+  g_active = false;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_session = Session{};
+  }
+  g_cv.notify_all();
+  if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] keyboard: closed ({}, {} chars)", s.accepted ? "accepted" : "cancelled", s.text.size());
+}
+
+class KeyboardOverlay : public rex::ui::ImGuiDialog {
+ public:
+  explicit KeyboardOverlay(rex::ui::ImGuiDrawer* drawer) : ImGuiDialog(drawer) {}
+
+ protected:
+  void OnDraw(ImGuiIO& io) override {
+    std::deque<int> pad;
+    {
+      std::lock_guard<std::mutex> lock(g_mutex);
+      if (!g_session.active) {
+        last_mouse_ = io.MousePos;
+        return;
+      }
+      if (g_session.done) return;  // (the game thread completes the request: see Ac4KeyboardFilterPad)
+      pad.swap(g_pad_events);
+    }
+    BuildKeys();
+    const float W = io.DisplaySize.x, H = io.DisplaySize.y;
+    const float sc = std::min(W / 1280.0f, H / 720.0f);
+    const float ox = (W - 1280.0f * sc) * 0.5f, oy = (H - 720.0f * sc) * 0.5f;
+    auto P = [&](float x, float y) { return ImVec2(ox + x * sc, oy + y * sc); };
+
+    // ---- input ----
+    std::lock_guard<std::mutex> lock(g_mutex);
+    Session& ses = g_session;
+    auto move = [&](int dx, int dy) {
+      const Key& cur = g_keys[ses.selected];
+      if (dx) {
+        // the next key in the row (wrapping)
+        std::vector<int> row;
+        for (int i = 0; i < int(g_keys.size()); ++i) if (g_keys[i].row == cur.row) row.push_back(i);
+        auto it = std::find(row.begin(), row.end(), ses.selected);
+        const int idx = int(it - row.begin());
+        ses.selected = row[(idx + dx + int(row.size())) % int(row.size())];
+      } else {
+        const int target = (cur.row + dy + 5) % 5;
+        const float cx = cur.x + cur.w * 0.5f;
+        int best = ses.selected;
+        float bd = 1e9f;
+        for (int i = 0; i < int(g_keys.size()); ++i)
+          if (g_keys[i].row == target) {
+            const float d = std::abs(g_keys[i].x + g_keys[i].w * 0.5f - cx);
+            if (d < bd) { bd = d; best = i; }
+          }
+        ses.selected = best;
+      }
+    };
+    const uint32_t maxlen = ses.buffer_len ? ses.buffer_len - 1 : 31;
+    auto press = [&](const Key& k) {
+      switch (k.kind) {
+        case Key::kChar: {
+          if (ses.text.size() >= maxlen) break;
+          char c = k.ch;
+          if (ses.shift && c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
+          ses.text.push_back(char16_t(c));
+          if (ses.shift && k.ch >= 'a' && k.ch <= 'z') ses.shift = false;
+          break;
+        }
+        case Key::kShift: ses.shift = !ses.shift; break;
+        case Key::kSpace: if (ses.text.size() < maxlen) ses.text.push_back(u' '); break;
+        case Key::kDelete: if (!ses.text.empty()) ses.text.pop_back(); break;
+        case Key::kCancel: ses.accepted = false; ses.done = true; break;
+        case Key::kOk: ses.accepted = true; ses.done = true; break;
+      }
+    };
+    auto find_kind = [&](Key::Kind kind) { for (const Key& k : g_keys) if (k.kind == kind) return &k; return (const Key*)nullptr; };
+    for (int e : pad) {
+      switch (e) {
+        case kPadUp: move(0, -1); break;
+        case kPadDown: move(0, 1); break;
+        case kPadLeft: move(-1, 0); break;
+        case kPadRight: move(1, 0); break;
+        case kPadA: press(g_keys[ses.selected]); break;
+        case kPadX: press(*find_kind(Key::kDelete)); break;
+        case kPadY: press(*find_kind(Key::kShift)); break;
+        case kPadStart: press(*find_kind(Key::kOk)); break;
+        case kPadB: press(*find_kind(Key::kCancel)); break;
+      }
+    }
+    // The PC keyboard.
+    // (The drawer hands typed characters and clicks to the dialog only while an ImGui window wants them, so a full-screen window
+    // with a one-pixel text input that always has the focus stands in for them; what is typed into it is taken at once.)
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::SetNextWindowBgAlpha(0.0f);
+    constexpr ImGuiWindowFlags kCatch = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav |
+                                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus;
+    if (ImGui::Begin("##ac4_kb_catch", nullptr, kCatch)) {
+      static char buf[64];
+      static size_t seen = 0;  // how much of buf has been taken (the input keeps its own copy, so it is not cleared each frame)
+      ImGui::SetCursorPos(ImVec2(0, 0));
+      ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
+      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
+      ImGui::SetKeyboardFocusHere();
+      ImGui::SetNextItemWidth(1.0f);
+      ImGui::InputText("##ac4_kb_in", buf, sizeof buf);
+      ImGui::PopStyleColor(2);
+      const size_t n = strlen(buf);
+      if (n < seen) seen = n;  // (BackSpace shortened it)
+      for (size_t i = seen; i < n; ++i)
+        if (buf[i] >= 32 && buf[i] < 127 && ses.text.size() < maxlen) ses.text.push_back(char16_t(buf[i]));
+      seen = n;
+      if (n > 40) { buf[0] = 0; seen = 0; ImGui::ClearActiveID(); }
+      ImGui::InvisibleButton("##ac4_kb_area", io.DisplaySize);  // (so the mouse is over an ImGui item)
+    }
+    ImGui::End();
+    if (ImGui::IsKeyPressed(ImGuiKey_Backspace, true) && !ses.text.empty()) ses.text.pop_back();
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) { ses.accepted = true; ses.done = true; }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { ses.accepted = false; ses.done = true; }
+    // The mouse: moving over a key selects it, a click presses it.
+    const bool moved = io.MousePos.x != last_mouse_.x || io.MousePos.y != last_mouse_.y;
+    last_mouse_ = io.MousePos;
+    int over = -1;
+    for (int i = 0; i < int(g_keys.size()); ++i) {
+      const Key& k = g_keys[i];
+      const ImVec2 a = P(k.x, k.y), b = P(k.x + k.w, k.y + k.h);
+      if (io.MousePos.x >= a.x && io.MousePos.x <= b.x && io.MousePos.y >= a.y && io.MousePos.y <= b.y) over = i;
+    }
+    if (over >= 0 && moved) ses.selected = over;
+    if (over >= 0 && ImGui::IsMouseClicked(0)) { ses.selected = over; press(g_keys[over]); }
+
+    // ---- drawing, in the game's colours ----
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    ImFont* font = ImGui::GetFont();
+    const ImU32 white = IM_COL32(235, 235, 235, 255), grey = IM_COL32(150, 150, 155, 255);
+    dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(0, 0, 0, 170));
+    const ImVec2 pa = P(220, 140), pb = P(1060, 640);
+    dl->AddRectFilledMultiColor(pa, pb, IM_COL32(44, 46, 52, 245), IM_COL32(44, 46, 52, 245), IM_COL32(18, 19, 22, 245), IM_COL32(18, 19, 22, 245));
+    dl->AddRect(pa, pb, IM_COL32(170, 170, 175, 255), 0.0f, 0, 2.0f * sc);
+    dl->AddRect(ImVec2(pa.x + 5 * sc, pa.y + 5 * sc), ImVec2(pb.x - 5 * sc, pb.y - 5 * sc), IM_COL32(90, 90, 95, 255), 0.0f, 0, 1.0f);
+    const std::u16string& title16 = ses.title.empty() ? std::u16string(u"ENTER NAME") : ses.title;
+    std::string title;
+    for (char16_t c : title16) title.push_back(c < 128 ? char(c) : '?');
+    dl->AddText(font, 34.0f * sc, P(246, 152), white, title.c_str());
+    dl->AddLine(P(244, 196), P(1036, 196), grey, 1.0f);
+    // the text field
+    dl->AddRectFilled(P(244, 212), P(1036, 268), IM_COL32(10, 10, 12, 255));
+    dl->AddRect(P(244, 212), P(1036, 268), IM_COL32(120, 120, 125, 255), 0.0f, 0, 1.0f);
+    std::string text;
+    for (char16_t c : ses.text) text.push_back(c < 128 ? char(c) : '?');
+    const bool blink = (int(ImGui::GetTime() * 2.0) & 1) == 0;
+    const std::string shown = text + (blink ? "_" : "");
+    dl->AddText(font, 32.0f * sc, P(258, 222), white, shown.c_str());
+    char count[32];
+    snprintf(count, sizeof count, "%d / %u", int(ses.text.size()), maxlen);
+    const ImVec2 cs = font->CalcTextSizeA(20.0f * sc, 1e9f, 0.0f, count);
+    dl->AddText(font, 20.0f * sc, ImVec2(P(1024, 0).x - cs.x, P(0, 230).y), grey, count);
+    // the keys
+    for (int i = 0; i < int(g_keys.size()); ++i) {
+      const Key& k = g_keys[i];
+      const bool sel = i == ses.selected;
+      const bool lit = k.kind == Key::kShift && ses.shift;
+      const ImVec2 a = P(k.x, k.y), b = P(k.x + k.w, k.y + k.h);
+      if (sel)
+        dl->AddRectFilledMultiColor(a, b, IM_COL32(176, 112, 52, 255), IM_COL32(176, 112, 52, 255), IM_COL32(96, 52, 22, 255), IM_COL32(96, 52, 22, 255));
+      else
+        dl->AddRectFilledMultiColor(a, b, IM_COL32(58, 60, 66, 255), IM_COL32(58, 60, 66, 255), IM_COL32(28, 29, 33, 255), IM_COL32(28, 29, 33, 255));
+      dl->AddRect(a, b, sel ? IM_COL32(236, 160, 84, 255) : (lit ? IM_COL32(236, 160, 84, 255) : IM_COL32(130, 130, 135, 255)), 0.0f, 0, 1.5f);
+      std::string label = k.label;
+      if (k.kind == Key::kChar && ses.shift && k.ch >= 'a' && k.ch <= 'z') label[0] = char(k.ch - 'a' + 'A');
+      const float fs = (k.kind == Key::kChar ? 28.0f : 22.0f) * sc;
+      const ImVec2 ts = font->CalcTextSizeA(fs, 1e9f, 0.0f, label.c_str());
+      dl->AddText(font, fs, ImVec2((a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f), lit && !sel ? IM_COL32(236, 160, 84, 255) : white, label.c_str());
+    }
+    // the hints
+    const char* hints[5] = {"A  TYPE", "X  DELETE", "Y  SHIFT", "START  OK", "B  CANCEL"};
+    for (int i = 0; i < 5; ++i) dl->AddText(font, 20.0f * sc, P(244.0f + i * 160.0f, 604), grey, hints[i]);
+  }
+
+ private:
+  ImVec2 last_mouse_{0, 0};
+};
+
+}  // namespace
+
+void Ac4CreateKeyboardOverlay(rex::ui::ImGuiDrawer* drawer) {
+  new KeyboardOverlay(drawer);
+  g_created = true;
+}
+
+bool Ac4KeyboardActive() { return g_active.load() || g_wait_release.load(); }
+
+void Ac4KeyboardFilterPad(uint8_t* base, uint32_t user, uint32_t state) {
+  if (!g_active.load()) {
+    if (g_wait_release.load() && state && user == g_last_user.load()) {
+      uint32_t any = 0;
+      for (uint32_t o = 4; o < 8; ++o) any |= base[state + o];  // (buttons and triggers; a stick may drift)
+      if (!any) g_wait_release = false;
+      else for (uint32_t o = 4; o < 16; ++o) base[state + o] = 0;
+    }
+    return;
+  }
+  {
+    // The answer is handed to the game from here, on a game thread (the kernel's completion needs one).
+    Session done;
+    {
+      std::lock_guard<std::mutex> lock(g_mutex);
+      if (g_session.active && g_session.done) done = g_session;
+    }
+    if (done.done) {
+      Complete(done);
+      if (state) for (uint32_t o = 4; o < 16; ++o) base[state + o] = 0;  // (this read still carries the closing press)
+      return;
+    }
+  }
+  if (!state) return;
+  uint32_t session_user;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    session_user = g_session.user;
+  }
+  if (user != session_user) return;
+  uint16_t b = uint16_t((uint16_t(base[state + 4]) << 8) | base[state + 5]);
+  const int16_t lx = int16_t((uint16_t(base[state + 8]) << 8) | base[state + 9]);
+  const int16_t ly = int16_t((uint16_t(base[state + 10]) << 8) | base[state + 11]);
+  if (ly > 16000) b |= kUp;
+  if (ly < -16000) b |= kDown;
+  if (lx < -16000) b |= kLeft;
+  if (lx > 16000) b |= kRight;
+  const auto now = std::chrono::steady_clock::now();
+  const uint16_t pressed = uint16_t(b & ~g_held);
+  auto push = [&](uint16_t mask, int ev) {
+    if (pressed & mask) { std::lock_guard<std::mutex> lock(g_mutex); g_pad_events.push_back(ev); }
+  };
+  push(kUp, kPadUp); push(kDown, kPadDown); push(kLeft, kPadLeft); push(kRight, kPadRight);
+  push(kA, kPadA); push(kB, kPadB); push(kX, kPadX); push(kY, kPadY); push(kStart, kPadStart);
+  const uint16_t dirs = kUp | kDown | kLeft | kRight;
+  if (pressed & dirs) { g_hold_start = now; g_hold_last = now; }
+  // a held direction repeats after a short wait
+  if ((b & dirs) && !(pressed & dirs) && now - g_hold_start > std::chrono::milliseconds(380) && now - g_hold_last > std::chrono::milliseconds(85)) {
+    g_hold_last = now;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (b & kUp) g_pad_events.push_back(kPadUp);
+    else if (b & kDown) g_pad_events.push_back(kPadDown);
+    else if (b & kLeft) g_pad_events.push_back(kPadLeft);
+    else if (b & kRight) g_pad_events.push_back(kPadRight);
+  }
+  g_held = b;
+  // the game sees nothing meanwhile
+  for (uint32_t o = 4; o < 16; ++o) base[state + o] = 0;
+}
+
+REX_EXTERN(__imp__sub_8258AC48);
+
+// XamShowKeyboardUI(user, flags, default text, title, description, buffer, buffer length, overlapped)
+REX_HOOK_RAW(sub_8258AC48) {
+  if (!REXCVAR_GET(ac4_game_keyboard) || !g_created.load()) {
+    __imp__sub_8258AC48(ctx, base);
+    return;
+  }
+  const uint32_t user = ctx.r3.u32, deflt = ctx.r5.u32, title = ctx.r6.u32, desc = ctx.r7.u32, buffer = ctx.r8.u32, len = ctx.r9.u32,
+                 overlapped = ctx.r10.u32;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_session.active) {  // one at a time
+      ctx.r3.u64 = kErrorCancelled;
+      return;
+    }
+    g_base = base;
+    g_kernel = REX_KERNEL_STATE();
+    g_session = Session{};
+    g_session.active = true;
+    g_session.user = user;
+    g_session.buffer = buffer;
+    g_session.buffer_len = len;
+    g_session.overlapped = overlapped;
+    g_session.text = ReadGuestString(base, deflt);
+    g_session.title = ReadGuestString(base, title);
+    g_session.description = ReadGuestString(base, desc);
+    if (len && g_session.text.size() >= len) g_session.text.resize(len - 1);
+    g_pad_events.clear();
+    g_held = 0xFFFF;  // the press that opened it is not a press in it
+    g_active = true;
+  }
+  if (REXCVAR_GET(ac4_log_users))
+    REXLOG_INFO("[ac4] keyboard: opened (user {}, buffer {} chars, overlapped {:X})", user, len, overlapped);
+  if (overlapped) {
+    // The request is pending until the answer comes: the game polls the record's result word (997 = pending; anything else = done).
+    base[overlapped] = 0; base[overlapped + 1] = 0; base[overlapped + 2] = uint8_t(kErrorIoPending >> 8); base[overlapped + 3] = uint8_t(kErrorIoPending);
+    ctx.r3.u64 = kErrorIoPending;
+    return;
+  }
+  // no overlapped record: wait for the answer
+  std::unique_lock<std::mutex> lock(g_mutex);
+  g_cv.wait(lock, [] { return !g_session.active; });
+  ctx.r3.u64 = 0;
+}
+
+

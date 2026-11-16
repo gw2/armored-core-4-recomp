@@ -601,7 +601,7 @@ static void SendRootCommand(PPCContext& ctx, uint8_t* base, uint32_t id) {
 // the pad's press makes ({0x180, key}), at once: no pad state, no hold time. (Rows keep their values in each dialog's own code, so
 // there is no common "set the value" call to use instead.)
 static uint32_t MenuRoot(uint8_t* base);
-static bool CallKeyHandler(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
+static bool CallKeyHandler(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key, uint32_t slot_offset = 28) {
   static uint32_t msg = 0;
   if (!msg) {
     ctx.r3.u64 = 0x40;
@@ -619,7 +619,7 @@ static bool CallKeyHandler(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint
   ctx.r3.u64 = dialog;
   ctx.r4.u64 = msg;
   ctx.lr = 0;
-  (rex::runtime::ResolveIndirectFunction(Load32(base, Load32(base, dialog) + 28)))(ctx, base);
+  (rex::runtime::ResolveIndirectFunction(Load32(base, Load32(base, dialog) + slot_offset)))(ctx, base);
   return ctx.r3.u32 != 0;
 }
 namespace {
@@ -631,6 +631,8 @@ void KeyOrPad(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
   // happening: those keys stay pad presses until each one's own handler is found. Backlog.)
   // Only dialogs watched to take it: GAME OPTIONS (82049030), PAINT's edit colour (82023FD0) and the garage pages (82023220).
   const uint32_t vt = Load32(base, dialog);
+  // The COPY / SETTINGS dialog takes keys itself (its slot 7 hands them to the focused button, as the pad's do), without the root.
+  if (vt == 0x82045718 && CallKeyHandler(ctx, base, dialog, key)) return;
   const bool direct = vt == 0x82049030 || vt == 0x82023FD0 || vt == 0x82023220;
   if (!direct || !root || !CallKeyHandler(ctx, base, root, key)) PushKey(key);
 }
@@ -676,6 +678,45 @@ static uint32_t ChapterList(const uint8_t* base, uint32_t scene) {
   const uint32_t shown = Load32(base, list + 0x38), total = Load32(base, list + 0x3C);
   if (shown == 0 || shown > 16 || total == 0 || total > 1000) return 0;
   return list;
+}
+// A key for the control that has the focus on a page: the button's own key handler (virtual slot 8), the one the pad's keys reach.
+// False where the focus is not on a button.
+static bool FocusedControlKey(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
+  const uint32_t fc = Load32(base, dialog + 0x68);
+  const bool r = PlausibleGuestPointer(fc) && Load32(base, fc) == kButtonVtable && CallKeyHandler(ctx, base, fc, key, 32);
+  return r;
+}
+// The STABILIZER page's focus lives in a dialog of its own (vtable 82023508) next to the page dialog: the pad's Left / Right reach
+// the group selector through it. Found by its vtable (and remembered while it still looks alive).
+static uint32_t StabFocusDialog(const uint8_t* base) {
+  // The dialog of that vtable that holds the group selector's control (id 0x442) and is in the game's list of open dialogs (one
+  // is built per group, and the others stay in memory).
+  uint32_t last = 0;
+  for (const auto& [d, list] : Ac4AllDialogs()) {
+    (void)list;
+    if (Load32(base, d) != 0x82023508) continue;
+    const uint32_t arr = Load32(base, d + 0x18), cnt = Load32(base, d + 0x1C);
+    if (!PlausibleGuestPointer(arr) || cnt == 0 || cnt > 400) continue;
+    for (uint32_t i = 0; i < cnt; ++i) {
+      const uint32_t c = Load32(base, arr + i * 4);
+      if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x442) last = d;
+    }
+  }
+  return last;
+}
+static void StabSelectorKey(PPCContext& ctx, uint8_t* base, uint32_t page, uint32_t key) {
+  const uint32_t sd = StabFocusDialog(base);
+  if (sd) {
+    uint32_t sel = 0;
+    const uint32_t arr = Load32(base, sd + 0x18), cnt = Load32(base, sd + 0x1C);
+    for (uint32_t i = 0; i < cnt && i < 400; ++i) {
+      const uint32_t c = Load32(base, arr + i * 4);
+      if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x442) sel = c;
+    }
+    const bool okk = sel && CallKeyHandler(ctx, base, sel, key, 32);
+    if (okk) return;
+  }
+  SendKey(ctx, base, page, key);
 }
 static uint32_t g_last_stab_page = 0;
 static uint32_t g_popup_pending = 0, g_dismissed_popup = 0;
@@ -1388,7 +1429,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
     } else if (Load32(base, dialog) == 0x82044628 && from >= 0 && to >= 0) {
       if (!KeysBusy()) {
-        for (int k = 0; k < std::abs(to - from); ++k) KeyOrPad(ctx, base, dialog, to > from ? kKeyDown : kKeyUp);
+        for (int k = 0; k < std::abs(to - from); ++k) {
+          // A button's own key handler (its virtual slot 8: the one the pad's Down and Up reach) moves the focus to the next row, which
+          // opens the part window as the pad does.
+          const uint32_t fc = Load32(base, dialog + 0x68);
+          if (!(PlausibleGuestPointer(fc) && Load32(base, fc) == kButtonVtable && CallKeyHandler(ctx, base, fc, to > from ? kKeyDown : kKeyUp, 32)))
+            KeyOrPad(ctx, base, dialog, to > from ? kKeyDown : kKeyUp);
+        }
       }
     } else {
       focus(hit.id, hit.control);
@@ -1406,7 +1453,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
                    (base[c + 0x14] & 0x40) != 0;
     }
     if (!has_button) {
-      PushKey(kKeyConfirm);
+      if (!CallKeyHandler(ctx, base, dialog, kKeyConfirm)) PushKey(kKeyConfirm);
       if (log) REXLOG_INFO("[ac4] mouse menu: click on a message with no button -> A");
     }
   }
@@ -1435,7 +1482,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (selector) {
       focus(0x413, selector);
       if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER group selector left arrow -> key {:X}", kKeyLeft);
-      SendKey(ctx, base, dialog, kKeyLeft);
+      StabSelectorKey(ctx, base, dialog, kKeyLeft);
       --left_clicks;
     }
   }
@@ -1443,14 +1490,14 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (left_clicks > 0 && !over && Load32(base, dialog) == 0x82044628 && focused_id >= 0x97 && focused_id <= 0x9A && my >= 540.0f &&
       my <= 615.0f && ((mx >= 400.0f && mx <= 428.0f) || (mx >= 676.0f && mx <= 706.0f))) {
     if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER part window arrow {}", mx > 500.0f ? "right" : "left");
-    SendKey(ctx, base, dialog, mx > 500.0f ? kKeyRight : kKeyLeft);
+    if (!FocusedControlKey(ctx, base, dialog, mx > 500.0f ? kKeyRight : kKeyLeft)) SendKey(ctx, base, dialog, mx > 500.0f ? kKeyRight : kKeyLeft);
     --left_clicks;
   }
   // A click on the part window's picture picks the option shown (A on the pad).
   if (left_clicks > 0 && !over && Load32(base, dialog) == 0x82044628 && focused_id >= 0x97 && focused_id <= 0x9A && my >= 480.0f &&
       my <= 670.0f && mx >= 432.0f && mx <= 672.0f) {
     if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER part window picture -> A");
-    SendKey(ctx, base, dialog, kKeyConfirm);
+    if (!FocusedControlKey(ctx, base, dialog, kKeyConfirm)) SendKey(ctx, base, dialog, kKeyConfirm);
     --left_clicks;
   }
   // PAINT's EDIT COLOR mode arrows (beside RGB / HSV / PALLET): Left / Right on the mode row, which a press of the right
@@ -1508,7 +1555,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         focus(0x413, selector);
         const uint32_t key = mx > 200.0f ? kKeyRight : kKeyLeft;
         if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER group selector arrow -> key {:X}", key);
-        SendKey(ctx, base, dialog, key);
+        StabSelectorKey(ctx, base, dialog, key);
         continue;
       }
     }
