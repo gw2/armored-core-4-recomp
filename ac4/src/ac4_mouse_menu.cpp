@@ -270,6 +270,7 @@ REX_EXTERN(__imp__sub_823A6240);
 REX_EXTERN(__imp__sub_82386000);  // menu root (vtable 82041E68): receive a command(root, id, code, a, b)
 REX_EXTERN(__imp__sub_824A4D68);  // dialog: press the control with this id(dialog, id): what A does on a button
 REX_EXTERN(__imp__sub_8238A280);
+REX_EXTERN(__imp__sub_823961C8);  // PAINT edit colour: set the mode (dialog, 0 RGB / 1 HSV / 2 PALLET), which switches the panel
 REX_EXTERN(__imp__sub_824A7CC0);  // control: tell its owner a notification(control, code)
 REX_EXTERN(__imp__sub_824A7D10);  // control: pass a message on to its owner's handler(control, message)  // list: set the selected index(list, index)
 // The logos before the intro movie (FROM, SEGA, the publisher's and the rating's) are scenes whose message handler
@@ -718,6 +719,35 @@ static void StabSelectorKey(PPCContext& ctx, uint8_t* base, uint32_t page, uint3
   }
   SendKey(ctx, base, page, key);
 }
+// PAINT's PALLET page turns (1 / 4) when the selection goes past its first or last row: the selection is put on that edge row and
+// the step made (as for the colour sets), here through the edit dialog's own key handler.
+static void PalettePage(PPCContext& ctx, uint8_t* base, uint32_t dialog, bool up) {
+  const uint32_t pan = Load32(base, dialog + 0x140), list = pan + 0x150;
+  if (!PlausibleGuestPointer(pan) || Load32(base, list + 0x30) != 36) return;
+  const int col = int(Load32(base, list + 0x34)) % 12;
+  ctx.r3.u64 = pan;
+  ctx.r4.u64 = 0x1FEA;
+  sub_824A6C08(ctx, base);
+  ctx.r3.u64 = list;
+  ctx.r4.u64 = uint32_t(up ? col : 24 + col);
+  __imp__sub_8238A280(ctx, base);
+  const bool ok = CallKeyHandler(ctx, base, pan, up ? kKeyUp : kKeyDown);
+  (void)ok;
+}
+// PAINT's DECAL and EMBLEM image lists (IMAGES, with a scroll bar and arrows) are a list object (vtable 82028108, id 0x2B02) near the
+// page dialog: +0x30 is the scroll state (+4 selected, +8 rows shown, +0xC rows in all, +0x10 first row), the tiles are 100 apart from
+// y 238 and 81 wide from x 162 (menu space). Found by its vtable near the dialog, and remembered while it stays valid.
+static uint32_t ImageList(const uint8_t* base, uint32_t dialog) {
+  static uint32_t cached = 0, cached_for = 0;
+  if (cached && Load32(base, cached) == 0x82028108 && Load32(base, cached + 4) == 0x2B02 && cached_for == dialog) return cached;
+  cached = 0;
+  cached_for = dialog;
+  if (!dialog) return 0;
+  const uint32_t lo = dialog > 0x40000 ? dialog - 0x40000 : dialog, hi = dialog + 0x40000;
+  for (uint32_t a = lo & ~15u; a < hi && !cached; a += 16)
+    if (Load32(base, a) == 0x82028108 && Load32(base, a + 4) == 0x2B02 && Load32(base, a + 0x38) > 0 && Load32(base, a + 0x38) < 32) cached = a;
+  return cached;
+}
 static uint32_t g_last_stab_page = 0;
 static uint32_t g_popup_pending = 0, g_dismissed_popup = 0;
 
@@ -1164,6 +1194,75 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
     }
   }
+  // PAINT's PALLET page: a grid of 36 colour tiles (12 across, 3 down; 1 / 4 pages) in the panel the edit-colour dialog keeps at +0x140.
+  // The panel holds a list object at +0x150 like the colour sets' (+0x30 count, +0x34 selected = 12 * row + column); the game's
+  // sub_8238A280(list, index) selects a tile. Tiles are 45 apart from (148, 549) (their centres) in menu space, about 28 square.
+  if (Load32(base, dialog) == 0x82023FD0 && Load32(base, dialog + 0x148) == 2) {
+    const uint32_t pan = Load32(base, dialog + 0x140), list = pan + 0x150;
+    if (PlausibleGuestPointer(pan) && Load32(base, list + 0x30) == 36 && Load32(base, list + 0x48) == 12) {
+      int col = -1, row_hit = -1;
+      const float gx = 134.0f, gy = 535.0f;
+      if (inside && mx >= gx && my >= gy) {
+        const float fx = (mx - gx) / 45.0f, fy = (my - gy) / 35.0f;
+        col = int(fx); row_hit = int(fy);
+        if (col > 11 || row_hit > 2 || (fx - col) > 0.66f || (fy - row_hit) > 0.8f) col = row_hit = -1;
+      }
+      if (inside && g_left_clicks.load() > 0 && mx >= 380.0f && mx <= 410.0f && ((my >= 514.0f && my <= 530.0f) || (my >= 641.0f && my <= 657.0f))) {
+        g_left_clicks = 0;
+        PalettePage(ctx, base, dialog, my < 580.0f);
+      }
+      if (col >= 0 && row_hit >= 0) {
+        static float last_px = -1000, last_py = -1000;
+        const bool clicking = g_left_clicks.load() > 0;
+        const bool pm = std::abs(mx - last_px) > 3.0f || std::abs(my - last_py) > 3.0f;
+        const int idx = 12 * row_hit + col;
+        if (pm || clicking) {
+          last_px = mx; last_py = my;
+          // The focus goes into the palette the way A on the mode row takes it there (that is a press of the PALLET tab's control).
+          {
+            const uint32_t df = Load32(base, dialog + 0x68);
+            if (PlausibleGuestPointer(df) && Load32(base, df + 4) >= 0x1FD6 && Load32(base, df + 4) <= 0x1FD8) {
+              SendRootCommand(ctx, base, 0x8354);  // what A on the mode row sends: the focus goes into the palette
+            }
+          }
+          if (int(Load32(base, list + 0x34)) != idx) {
+            ctx.r3.u64 = list;
+            ctx.r4.u64 = uint32_t(idx);
+            __imp__sub_8238A280(ctx, base);
+          }
+          if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: palette tile {} {}", idx, clicking ? "clicked" : "selected");
+        }
+        if (clicking) {
+          g_left_clicks = 0;
+          SendRootCommand(ctx, base, 0x8357);  // what A on a palette tile sends: the colour is taken
+
+        }
+      }
+    }
+  }
+  // The image list's tiles: hover selects the tile under the pointer (the game's own set-selection call), a click presses it.
+  if (const uint32_t il = ImageList(base, dialog)) {
+    const int32_t shown = int32_t(Load32(base, il + 0x38)), total = int32_t(Load32(base, il + 0x3C)), first = std::max(int32_t(Load32(base, il + 0x40)), 0);
+    const int row = int(std::floor((my - 238.0f) / 100.0f));
+    if (inside && mx >= 162.0f && mx <= 243.0f && my >= 238.0f && row >= 0 && row < shown && (my - 238.0f) - 100.0f * row <= 82.0f && first + row < total) {
+      const int32_t index = first + row;
+      static float lx = -1000, ly = -1000;
+      const bool pm = std::abs(mx - lx) > 3.0f || std::abs(my - ly) > 3.0f;
+      const bool click = g_left_clicks.load() > 0;
+      if (pm || click) {
+        lx = mx; ly = my;
+        if (int32_t(Load32(base, il + 0x34)) != index) {
+          Store32(base, il + 0x34, uint32_t(index));  // (as the other scroll lists' rows: the game's set call does not suit this list)
+          MouseSelected(il + 0x30, index, first);
+          if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: image tile {} selected", index);
+        }
+      }
+      if (click) {
+        g_left_clicks = 0;
+        PushKey(kKeyConfirm);  // (still a pad press: neither the root's nor the dialog's key call opens the tile's menu; backlog)
+      }
+    }
+  }
   // PAINT's SELECT COLOR SET page (dialog 82023F40): a grid of colour-set tiles (four to a row, four rows) that are no controls. The
   // dialog holds a list object at +0x2C0 like the mission list's (count +0x30, selected index +0x34 = 4 * row + column,
   // column +0x38, row +0x3C, columns +0x48), and the game's sub_8238A280(list, index) sets it. The pointer is matched to a tile by
@@ -1500,13 +1599,75 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (!FocusedControlKey(ctx, base, dialog, kKeyConfirm)) SendKey(ctx, base, dialog, kKeyConfirm);
     --left_clicks;
   }
+  // PAINT's EDIT COLOR sliders (RGB and HSV modes). The three rows are buttons (ids 0x1FE0 to 0x1FE2 for RGB, 0x1FE3 to 0x1FE5 for HSV) of
+  // a panel dialog the edit-colour dialog keeps at +0x138 (RGB) and +0x13C (HSV). Left / Right on the focused row change its value by one;
+  // the values are in the panel: RGB as bytes of the word at +0x138 (red first), HSV as three floats from +0x138. The row's bar is
+  // 236 to 595 wide with an arrow at each end. The pointer takes the focus of the row it is over; a click or drag on the bar steps the
+  // value to the pointer (one handler call per unit), a click on an arrow steps once.
+  if (Load32(base, dialog) == 0x82023FD0 && Load32(base, dialog + 0x148) <= 1) {
+    const uint32_t mode = Load32(base, dialog + 0x148);
+    const uint32_t panel = Load32(base, dialog + (mode == 0 ? 0x138 : 0x13C));
+    static bool dragging = false;
+    static int drag_row = -1;
+    if (!g_left_down.load()) dragging = false;
+    int row = -1;
+    uint32_t row_ctl = 0;
+    if (PlausibleGuestPointer(panel) && inside) {
+      const uint32_t arr = Load32(base, panel + 0x18), cnt = Load32(base, panel + 0x1C);
+      for (uint32_t i = 0; i < cnt && i < 80 && PlausibleGuestPointer(arr); ++i) {
+        const uint32_t c = Load32(base, arr + i * 4);
+        if (!PlausibleGuestPointer(c) || Load32(base, c) != kButtonVtable) continue;
+        const uint32_t id = Load32(base, c + 4), id0 = mode == 0 ? 0x1FE0u : 0x1FE3u;
+        if (id < id0 || id > id0 + 2) continue;
+        float l, t, r, b;
+        if (ControlRect(base, c, l, t, r, b) && mx >= l && mx <= r && my >= t && my <= b) { row = int(id - id0); row_ctl = c; }
+      }
+    }
+    auto value_of = [&](int rw) -> int {
+      if (mode == 0) return int((Load32(base, panel + 0x138) >> (24 - 8 * rw)) & 0xFF);
+      const uint32_t bits = Load32(base, panel + 0x138 + 4 * rw);
+      float f;
+      std::memcpy(&f, &bits, 4);
+      return int(std::lround(f));
+    };
+    const int vmax[2][3] = {{255, 255, 255}, {360, 100, 100}};
+    auto step_to = [&](int rw, int target) {
+      // The panel's own key handler moves the focused row by one per call; a burst per frame follows the pointer.
+      const int cur = value_of(rw);
+      for (int k = 0; k < std::min(std::abs(target - cur), 24); ++k) CallKeyHandler(ctx, base, panel, cur < target ? kKeyRight : kKeyLeft);
+    };
+    if (row >= 0 && (moved || left_clicks > 0)) {
+      ctx.r3.u64 = panel;
+      ctx.r4.u64 = row_ctl;
+      sub_824A6C78(ctx, base);
+    }
+    if (left_clicks > 0 && row >= 0) {
+      left_clicks = 0;
+      g_left_clicks = 0;
+      if (mx >= 236.0f && mx <= 595.0f) {
+        dragging = true;
+        drag_row = row;
+      } else if (mx < 236.0f && mx >= 200.0f) {
+        CallKeyHandler(ctx, base, panel, kKeyLeft);
+      } else if (mx > 595.0f && mx <= 630.0f) {
+        CallKeyHandler(ctx, base, panel, kKeyRight);
+      }
+      if (log) REXLOG_INFO("[ac4] mouse menu: PAINT slider row {} clicked at {:.0f}", row, mx);
+    }
+    if (dragging && drag_row >= 0) {
+      const float f = std::clamp((mx - 236.0f) / (595.0f - 236.0f), 0.0f, 1.0f);
+      const int target = int(std::lround(f * vmax[mode][drag_row]));
+      if (value_of(drag_row) != target) step_to(drag_row, target);
+    }
+  }
   // PAINT's EDIT COLOR mode arrows (beside RGB / HSV / PALLET): Left / Right on the mode row, which a press of the right
   // trigger takes the focus to when it is somewhere else.
   if (left_clicks > 0 && !over && Load32(base, dialog) == 0x82023FD0 && my >= 455.0f && my <= 500.0f &&
       ((mx >= 218.0f && mx <= 242.0f) || (mx >= 548.0f && mx <= 574.0f))) {
     if (log) REXLOG_INFO("[ac4] mouse menu: PAINT mode arrow {}", mx > 400.0f ? "right" : "left");
-    if (!(focused_id >= 0x1FD6 && focused_id <= 0x1FD8)) SendKey(ctx, base, dialog, 0x5807);
-    SendKey(ctx, base, dialog, mx > 400.0f ? kKeyRight : kKeyLeft);
+    ctx.r3.u64 = dialog;  // (the setter wraps the mode round: -1 is PALLET, 3 is RGB)
+    ctx.r4.u64 = uint32_t(int(Load32(base, dialog + 0x148)) + (mx > 400.0f ? 1 : -1));
+    __imp__sub_823961C8(ctx, base);
     --left_clicks;
   }
   // Sliders: pressing on the track steers the slider to the pointer, for as long as the button is down and until it
@@ -1558,6 +1719,16 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         StabSelectorKey(ctx, base, dialog, key);
         continue;
       }
+    }
+    // PAINT's EDIT COLOR mode tabs (RGB / HSV / PALLET, ids 0x1FD6 to 0x1FD8): the mode (dialog + 0x148) is changed with Left / Right on
+    // the row, so a click on a tab steps the mode to it.
+    if (Load32(base, dialog) == 0x82023FD0 && hit.id >= 0x1FD6 && hit.id <= 0x1FD8) {
+      const int want = int(hit.id - 0x1FD6);
+      ctx.r3.u64 = dialog;
+      ctx.r4.u64 = uint32_t(want);
+      __imp__sub_823961C8(ctx, base);
+      if (log) REXLOG_INFO("[ac4] mouse menu: PAINT mode tab {}", want);
+      continue;
     }
     // A control with no id of its own (the keyboard screen's group selector) steps with the shoulder buttons.
     const bool tab =hit.id == kTabId || (hit.id == 0 && hit.right - hit.left < 300.0f && hit.bottom - hit.top < 60.0f);
@@ -1638,6 +1809,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   uint32_t scroll_obj = 0;
   if (const uint32_t list = VisibleListOf(base, dialog)) scroll_obj = list + 0x30;
   else if (const uint32_t cl = ChapterList(base, scene)) scroll_obj = cl + 0x30;
+  else if (const uint32_t il2 = ImageList(base, dialog)) scroll_obj = il2 + 0x30;
   else if (scene && Load32(base, scene + 0x12C) == 1) {
     const uint32_t lo = Load32(base, scene + 0x108);
     if (PlausibleGuestPointer(lo) && Load32(base, lo + 0x198) == 3 && Load32(base, lo + 0x19C) == 3 && Load32(base, lo + 0x1B4) == 4) {
@@ -1693,6 +1865,12 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         g_scroll_first = first;
         g_bar_dirty = true;
         if (log) REXLOG_INFO("[ac4] mouse menu: wheel scrolls the view: first row {} of {} (selected {})", first, total, selected);
+      }
+    } else if (dialog != 0 && Load32(base, dialog) == 0x82023FD0 && Load32(base, dialog + 0x148) == 2) {
+      static auto last_pflip = std::chrono::steady_clock::time_point{};
+      if (std::chrono::steady_clock::now() - last_pflip > std::chrono::milliseconds(250)) {
+        last_pflip = std::chrono::steady_clock::now();
+        PalettePage(ctx, base, dialog, wheel > 0);
       }
     } else if (dialog != 0 && Load32(base, dialog) == 0x82023F40 && Load32(base, dialog + 0x308) == 4) {
       // PAINT's COLOR SET grid is paged (1 / 4): the wheel turns the page and leaves the pointer's choice alone. The game turns
