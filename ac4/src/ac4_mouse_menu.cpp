@@ -271,6 +271,7 @@ REX_EXTERN(__imp__sub_823A6240);
 REX_EXTERN(__imp__sub_82386000);  // menu root (vtable 82041E68): receive a command(root, id, code, a, b)
 REX_EXTERN(__imp__sub_824A4D68);  // dialog: press the control with this id(dialog, id): what A does on a button
 REX_EXTERN(__imp__sub_8238A280);
+REX_EXTERN(__imp__sub_82386490);  // menu root: receive a message(root, msg, 0, 0x10, 0x20): what the pad's keys arrive as
 REX_EXTERN(__imp__sub_823961C8);  // PAINT edit colour: set the mode (dialog, 0 RGB / 1 HSV / 2 PALLET), which switches the panel
 REX_EXTERN(__imp__sub_824A7CC0);  // control: tell its owner a notification(control, code)
 REX_EXTERN(__imp__sub_824A7D10);  // control: pass a message on to its owner's handler(control, message)  // list: set the selected index(list, index)
@@ -1035,8 +1036,24 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const bool on_left = mx >= 393.0f && mx <= 440.0f, on_right = mx >= 670.0f && mx <= 717.0f;
     if ((on_left || on_right) && g_left_clicks.load() > 0) {
       g_left_clicks = 0;
-      // (A pad press: the dialog's and the root's key handlers only move the slot cursor here and do not change the part. Backlog.)
-      PushKey(on_right ? kKeyRight : kKeyLeft);
+      // The pad's Left / Right reach the menu root as the message {0x180, key} through sub_82386490(root, msg, 0, 0x10, 0x20) (found by
+      // tracing the game's calls during a pad press); the root's slot-7 handler (CallKeyHandler) only moves the slot cursor here.
+      const uint32_t root = MenuRoot(base);
+      static uint32_t pick_msg = 0;
+      if (!pick_msg) {
+        ctx.r3.u64 = 0x40; ctx.r4.u64 = 0; ctx.r5.u64 = 0;
+        sub_821F6198(ctx, base);
+        pick_msg = ctx.r3.u32;
+      }
+      if (root && pick_msg) {
+        for (int i = 0; i < 12; ++i) Store32(base, pick_msg + 4 * i, 0);
+        Store32(base, pick_msg, 0x180);
+        Store32(base, pick_msg + 4, on_right ? kKeyRight : kKeyLeft);
+        ctx.r3.u64 = root; ctx.r4.u64 = pick_msg; ctx.r5.u64 = 0; ctx.r6.u64 = 0x10; ctx.r7.u64 = 0x20; ctx.lr = 0;
+        __imp__sub_82386490(ctx, base);
+      } else {
+        PushKey(on_right ? kKeyRight : kKeyLeft);
+      }
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part picker arrow {}", on_right ? "right" : "left");
     }
   }

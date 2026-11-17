@@ -2,7 +2,7 @@
 
 ## Unreleased (0.4.99 candidate)
 
-- Fix (0.4.98zi): the ACSIS part picker arrows (the ones beside the part's picture) did nothing since 0.4.98v: they called the dialog's key handler, which only moves the slot cursor on that screen (the earlier build, 0.4.98u, and this one use a pad press, and the part changes again; found by building the older versions of the mouse code). Back to a pad press for these two arrows only (backlog).
+- Fix (0.4.98zi): the ACSIS part picker arrows (the ones beside the part's picture) did nothing since 0.4.98v: they called the dialog's key handler, which only moves the slot cursor on that screen (the earlier build, 0.4.98u, and this one use a pad press, and the part changes again; found by building the older versions of the mouse code). Then (0.4.98zj) the pad press was removed too: a call trace of the game during a pad press (every function in the garage and menu code logged, compared with a quiet window) showed the pad's Left / Right reach the menu root as the message {0x180, key} through sub_82386490(root, msg, 0, 0x10, 0x20), which fires the picker's own step. The arrows now send exactly that (watched: part steps forward and back on CORE).
 
 - Fix (0.4.98zh): clicking a save row on LOAD GAME dropped the game back to PRESS START (0.4.98ze sent the row's A straight to the list's handler, which acts as a cancel on that screen). That path is now only used in split-screen; the mouse reaches the mission menu again (title, LOAD GAME, No. 1, OK, "Game data loaded.").
 
