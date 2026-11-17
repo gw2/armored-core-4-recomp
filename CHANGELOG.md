@@ -1,9 +1,8 @@
 # Changelog
 
-## Unreleased (after 0.4.98ze)
+## 0.4.98ze
 
 - SPLIT-SCREEN: both players' saves load on join (player 1's own data goes into the split-screen object too, so the PLAYER 01 panel shows YODA / Heero Yuy rather than the default AC) and "Game data loaded." is answered by the game itself, so nothing needs pressing. Watched: PLAYER 01 YODA, PLAYER 02 GAN01-SUNSHINE-L. With the mouse: START > "Commence multiplayer match?" YES starts the match (the PAUSE > Terminate battle? OK came back to the menu), MAP and TIME selectors (arrows step, a click picks), SCHEMATICS / SYSTEM choosers, a click on player 2's LOAD GAME row (the list screen's own key handler takes the A), and the right click back on those screens.
-## 0.4.98ze
 
 ## 0.4.98zd
 
