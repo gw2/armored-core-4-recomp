@@ -631,12 +631,14 @@ REX_HOOK_RAW(sub_82380180) {
 // sub_8258A5F8(user, state): XamInputGetState. wButtons is a big-endian word
 // at offset 4 of the state; X is 0x4000.
 void Ac4LogUser(const char* call, uint32_t user, uint64_t result);
+void Ac4SplitProgress(PPCContext& ctx, uint8_t* base);
 
 REX_HOOK_RAW(sub_8258A5F8) {
   const uint32_t state = ctx.r4.u32;
   const uint32_t user = ctx.r3.u32;
   __imp__sub_8258A5F8(ctx, base);
   Ac4LogUser("InputGetState", user, ctx.r3.u64);
+  if (user == 0) Ac4SplitProgress(ctx, base);
   Ac4KeyboardFilterPad(base, user, state);  // while the on-screen keyboard is up, the pad is its own
   if (user == 0 && !Ac4KeyboardActive()) Ac4MouseMenuTick(ctx, base);  // also from here: the router is not called while a prompt is up
   if (state && user == 0 && !Ac4KeyboardActive()) {

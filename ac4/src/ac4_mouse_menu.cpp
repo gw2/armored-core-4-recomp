@@ -47,6 +47,7 @@ REX_EXTERN(__imp__sub_824A6C08);
 REX_EXTERN(__imp__sub_823AFC68);  // slider: fill a bar to a fraction of its frame(dialog, bar, frame, f1)
 REX_EXTERN(sub_821F6198);  // operator new(size, file, line)
 
+bool Ac4SplitScreenActive(const uint8_t* base);  // ac4_profiles.cpp: the split-screen session is up
 namespace {
 
 constexpr float kMenuWidth = 1280.0f, kMenuHeight = 720.0f;
@@ -643,6 +644,10 @@ void KeyOrPad(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
 void SendKey(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
   // The SCHEMATICS screen takes A and the rest in its own handler too (the root does not reach it).
   if (Load32(base, dialog) == 0x82029058 && CallKeyHandler(ctx, base, dialog, key)) return;
+  if (key == kKeyBack && Ac4SplitScreenActive(base)) {  // (a screen player 2 owns reads player 2's pad: ours is not heard)
+    const bool ok = CallKeyHandler(ctx, base, dialog, key);
+    if (ok) return;
+  }
   // Left / Right / shoulder are for a row or a tab: those go straight to the dialog's handler; the rest (Up / Down for the wheel,
   // A and B for the few places with nothing to press) still queue a pad press.
   if (key == kKeyLeft || key == kKeyRight || key == kKeyLB || key == kKeyRB) KeyOrPad(ctx, base, dialog, key);
@@ -1515,7 +1520,9 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (list_move != 0) Store32(base, hit.control + 0x34, uint32_t(top + hit.row));
       MouseSelected(hit.control + 0x30, top + hit.row, int32_t(Load32(base, hit.control + 0x40)));
       if (log) REXLOG_INFO("[ac4] mouse menu: click on list row {}", hit.row);
-      SendKey(ctx, base, dialog, kKeyConfirm);
+      // The list screen's own key handler takes the A (a screen owned by player 2 reads player 2's pad, so a press of ours would not reach it).
+      const bool handled = CallKeyHandler(ctx, base, dialog, kKeyConfirm);
+      if (!handled) SendKey(ctx, base, dialog, kKeyConfirm);
     }
   }
 

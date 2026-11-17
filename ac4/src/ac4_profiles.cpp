@@ -6,6 +6,7 @@
 // back, once for each different (call, player, result), so the next step can be designed from facts.
 
 #include <atomic>
+#include "ac4_hooks.h"
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -45,7 +46,8 @@ REX_EXTERN(__imp__sub_8235F648);
 REX_EXTERN(__imp__sub_8235F2C8);
 REX_EXTERN(__imp__sub_82318C40);
 REX_EXTERN(__imp__sub_82318B40);
-REX_EXTERN(__imp__sub_82318550);  // split-screen: writes a player's panel text (self, player, data + 0x2E4C, data + 4)
+REX_EXTERN(__imp__sub_82318550);
+REX_EXTERN(__imp__sub_824A4D68);  // dialog: press the control with this id(dialog, id)  // split-screen: writes a player's panel text (self, player, data + 0x2E4C, data + 4)
 REX_EXTERN(__imp__sub_823182D8);
 REX_EXTERN(__imp__sub_82318238);  // split-screen: asks "Load 1P data?" (state 6)  // split-screen: connect player 2 and load their data
 REX_EXTERN(__imp__sub_82960678);  // WSAEventSelect(socket, event, mask)
@@ -283,13 +285,15 @@ static void RequestStorageDevice(PPCContext& ctx, uint8_t* base, uint32_t user) 
 // Asks the game's storage scene to load player 2's newest save into player 2's data, the way its SYSTEM > LOAD GAME does after a slot is
 // chosen: it fills the scene's request fields (user +380, target data +360, slot +9112, request +21872/+21876/+21880/+21884) and its
 // per-frame update (sub_824CFAB0) carries the request out.
-static void RequestPlayer2Load(uint8_t* base, uint32_t split) {
+static void RequestPlayerLoad(uint8_t* base, uint32_t split, uint32_t user) {
   constexpr uint32_t kScene = 0x82B34CD8;
   auto put = [&](uint32_t a, uint32_t v) { base[a] = uint8_t(v >> 24); base[a + 1] = uint8_t(v >> 16); base[a + 2] = uint8_t(v >> 8); base[a + 3] = uint8_t(v); };
-  if (Be32(base, kScene + 21884) != 0) return;  // the scene is busy
-  const uint32_t data = split + 0x260;  // player 2's data sits inside the split-screen object (player 1's is pointed to from +0x258)
-  if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: loading player 2's newest save into {:X}", data);
-  put(kScene + 380, 1);
+  if (Be32(base, kScene + 21872) != 0) return;  // the scene is busy
+  // Player 2's data sits inside the split-screen object; player 1's is pointed to from +0x258.
+  const uint32_t data = user == 1 ? split + 0x260 : Be32(base, split + 0x258);
+  if (data < 0x83000000u || data >= 0x88000000u) return;
+  if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: loading player {}'s newest save into {:X}", user + 1, data);
+  put(kScene + 380, user);
   put(kScene + 360, data);
   put(kScene + 9112, 0);
   put(kScene + 21872, 4);
@@ -297,7 +301,8 @@ static void RequestPlayer2Load(uint8_t* base, uint32_t split) {
   put(kScene + 21880, 1);
   put(kScene + 21884, 3);
 }
-static std::atomic<int> g_p2_wait{0};  // frames since player 2's device was asked for (0 = nothing pending)
+static std::atomic<int> g_p2_wait{0};
+static std::atomic<int> g_p2_phase{0};  // 1: player 1's data is being loaded, 2: player 2's  // frames since player 2's device was asked for (0 = nothing pending)
 REX_HOOK_RAW(sub_82318238) {
   const uint32_t self = ctx.r3.u32;
   if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: the \"Load 1P data?\" question comes up (flag +31D4 {}, state {})", Be32(base, self + 0x31D4), Be32(base, self + 0x31D0));
@@ -313,35 +318,102 @@ REX_HOOK_RAW(sub_82318238) {
   if (REXCVAR_GET(ac4_split_force_p2)) return;
   __imp__sub_82318238(ctx, base);
 }
-// The split-screen object's per-frame step. With a device request pending, give the storage thread a moment and then run the game's
-// own connect-and-load.
-REX_HOOK_RAW(sub_82318C40) {
-  const uint32_t self = ctx.r3.u32;
+static std::atomic<uint32_t> g_split_self{0};
+static std::atomic<uint32_t> g_split_vt{0};
+// Runs every frame from the storage scene's update (the split-screen object's own step stops being called while its loads run): sees the
+// loads through, answers "Game data loaded." and redraws the panels.
+static void ProgressSplitLoads(PPCContext& ctx, uint8_t* base) {
+  const uint32_t self = g_split_self.load();
   const int w = g_p2_wait.load();
-  if (w > 0 && w < 40) { g_p2_wait.store(w + 1); }
-  if (w >= 100) {  // player 2's load was started: once the scene is idle again, redraw player 2's panel from the loaded data
+  if (!self || w < 100) return;
+  {
     g_p2_wait.store(w + 1);
-    const bool idle = Be32(base, 0x82B34CD8 + 21884) == 0;  // (it stays busy until "Game data loaded." is dismissed)
-    if (w > 130 && (idle || w % 30 == 0)) {
+    // (the scene runs its request through +21872 / +21880 and has them back at 0 when it is done; +21884 stays 3 afterwards)
+    const bool idle = Be32(base, 0x82B34CD8 + 21872) == 0 && Be32(base, 0x82B34CD8 + 21880) == 0;
+    static bool answered = false;
+    if (w < 160) answered = false;
+    if (w >= 160 && w < 1200 && !answered) {
+      // "Game data loaded." stays up until OK: the load was started here, so it is answered here, the way a click on OK does
+      // (the prompt's button is pressed by its owner).
+      const uint32_t top = Ac4TopDialog(base);
+      if (top && Be32(base, top) == 0x82047908) {
+        const uint32_t arr = Be32(base, top + 0x18), cnt = Be32(base, top + 0x1C);
+        for (uint32_t i = 0; i < cnt && i < 40; ++i) {
+          const uint32_t c = Be32(base, arr + i * 4);
+          if (c && Be32(base, c) == 0x820438B8 && Be32(base, c + 4) != 0xFFFFFFFFu && (base[c + 0x14] & 0x40)) {
+            ctx.r3.u64 = Be32(base, c + 0xC);
+            ctx.r4.u64 = Be32(base, c + 4);
+            __imp__sub_824A4D68(ctx, base);
+            answered = true;
+            if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: \"Game data loaded.\" answered");
+            break;
+          }
+        }
+        ctx.r3.u64 = self;
+      }
+    }
+    if (g_p2_phase.load() == 1 && idle && w > 170) {
+      RequestPlayerLoad(base, self, 1);
+      g_p2_phase.store(2);
+      g_p2_wait.store(100);
+      answered = false;
+      ctx.r3.u64 = self;
+      return;
+    }
+    if (g_p2_phase.load() == 2 && w > 130 && (idle || w % 30 == 0)) {
       if (idle) g_p2_wait.store(0);
       const uint32_t data = self + 0x260;
       ctx.r3.u64 = self; ctx.r4.u64 = 1; ctx.r5.u64 = data + 0x2E4C; ctx.r6.u64 = data + 4;
       __imp__sub_82318550(ctx, base);
+      {  // player 1's panel too (it is written before player 1's own data is in, and shows the default AC otherwise)
+        const uint32_t d1 = Be32(base, self + 0x258);
+        if (d1 >= 0x83000000u && d1 < 0x88000000u) {
+          ctx.r3.u64 = self; ctx.r4.u64 = 0; ctx.r5.u64 = d1 + 0x2E4C; ctx.r6.u64 = d1 + 4;
+          __imp__sub_82318550(ctx, base);
+        }
+      }
       ctx.r3.u64 = self;
       if (idle && REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: player 2's panel redrawn");
     } else if (w > 1500) g_p2_wait.store(0);
   }
+}
+// The split-screen object's per-frame step. With a device request pending, give the storage thread a moment and then run the game's
+// own connect-and-load.
+REX_HOOK_RAW(sub_82318C40) {
+  const uint32_t self = ctx.r3.u32;
+  g_split_self = self;
+  g_split_vt = Be32(base, self);
+  const int w = g_p2_wait.load();
+  if (w > 0 && w < 40) { g_p2_wait.store(w + 1); }
   if (w == 40) {
     g_p2_wait.store(41);
     if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: loading player 2's own data");
     ctx.r3.u64 = self;
     __imp__sub_82318B40(ctx, base);
     if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: loaded; flag +31D4 {}, state {}", Be32(base, self + 0x31D4), Be32(base, self + 0x31D0));
-    RequestPlayer2Load(base, self);
+    RequestPlayerLoad(base, self, 0);  // player 1's panel needs player 1's data in the split-screen object too
+    g_p2_phase.store(1);
     g_p2_wait.store(Be32(base, 0x82B34CD8 + 21884) == 3 ? 100 : 0);
     return;
   }
   __imp__sub_82318C40(ctx, base);
 }
 
+// Called every frame from the pad read (the split-screen object's own step stops while its saves load): sees player 1's and
+// player 2's loads through.
+void Ac4SplitProgress(PPCContext& ctx, uint8_t* base) {
+  if (!g_split_self.load() || g_p2_wait.load() < 100) return;
+  const uint64_t r3 = ctx.r3.u64, r4 = ctx.r4.u64, r5 = ctx.r5.u64, r6 = ctx.r6.u64, lr = ctx.lr, sp = ctx.r1.u64;
+  ctx.r1.u64 = sp - 0x100;
+  ProgressSplitLoads(ctx, base);
+  ctx.r1.u64 = sp; ctx.r3.u64 = r3; ctx.r4.u64 = r4; ctx.r5.u64 = r5; ctx.r6.u64 = r6; ctx.lr = lr;
+}
 
+// True while the split-screen object (the screens of the second player's session) is up: the object keeps its vtable and "player 2's
+// data loaded" flag while it lives.
+bool Ac4SplitScreenActive(const uint8_t* base) {
+  const uint32_t self = g_split_self.load();
+  if (!self) return false;
+  const uint32_t vt = (uint32_t(base[self]) << 24) | (uint32_t(base[self + 1]) << 16) | (uint32_t(base[self + 2]) << 8) | base[self + 3];
+  return vt != 0 && vt == g_split_vt.load() && Be32(const_cast<uint8_t*>(base), self + 0x31D4) == 1;
+}
