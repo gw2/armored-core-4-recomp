@@ -1035,7 +1035,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const bool on_left = mx >= 393.0f && mx <= 440.0f, on_right = mx >= 670.0f && mx <= 717.0f;
     if ((on_left || on_right) && g_left_clicks.load() > 0) {
       g_left_clicks = 0;
-      KeyOrPad(ctx, base, dialog, on_right ? kKeyRight : kKeyLeft);
+      // (A pad press: the dialog's and the root's key handlers only move the slot cursor here and do not change the part. Backlog.)
+      PushKey(on_right ? kKeyRight : kKeyLeft);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part picker arrow {}", on_right ? "right" : "left");
     }
   }

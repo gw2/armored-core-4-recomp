@@ -2,6 +2,8 @@
 
 ## Unreleased (0.4.99 candidate)
 
+- Fix (0.4.98zi): the ACSIS part picker arrows (the ones beside the part's picture) did nothing since 0.4.98v: they called the dialog's key handler, which only moves the slot cursor on that screen (the earlier build, 0.4.98u, and this one use a pad press, and the part changes again; found by building the older versions of the mouse code). Back to a pad press for these two arrows only (backlog).
+
 - Fix (0.4.98zh): clicking a save row on LOAD GAME dropped the game back to PRESS START (0.4.98ze sent the row's A straight to the list's handler, which acts as a cancel on that screen). That path is now only used in split-screen; the mouse reaches the mission menu again (title, LOAD GAME, No. 1, OK, "Game data loaded.").
 
 - Checked with the mouse, no code change: COPY of a schematic (new name from the on-screen keyboard with SHIFT, CATEGORY, PROTECT, OK: schematic 11 appeared) and SETTINGS (category MAIN > STOCK-A saved: the schematic moved lists); DELETE refuses the schematic in use as the game says; the STABILIZER part window's picture click equips a part (EQUIPPED, weights change); the LOAD GAME list's wheel and scroll thumb; keyboard Esc cancels and Enter accepts.
