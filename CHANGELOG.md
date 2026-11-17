@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (0.4.99 candidate)
+## 0.4.99
+
+- Mouse-navigable menus: every menu screen works with the mouse (hover, click, wheel, arrows, slider drags, right click back), with no simulated pad presses except START on the title screen and in movies. See the entries below (0.4.98x to 0.4.98zk) for the screens. What was not re-tested after the last change (0.4.98zk) and the screens still pad / keyboard only are in the ROADMAP backlog.
 
 - Mouse menus, no more simulated pad presses (0.4.98zk): every key the mouse sends (Left / Right / Up / Down / A / B, the wheel's steps, row hover on STABILIZER and COPY / SETTINGS, slider steps, the X and Y mouse buttons) now goes to the game as the message {0x180, key} to the menu root (sub_82386490), the route the pad's own keys take, with no virtual pad state or button hold. Only START (the title screen, movies) is still a pad press. Slider dragging sends a step message every 12 ms instead of holding a direction, and the drag now follows the bar being moved (GAME OPTIONS draws four bars, the value of the last one drawn was read before: MUSIC now drags to 5 %, 59 % and 91 %). The STABILIZER group arrows also work while a row's part window is open (Up steps back to the selector first). Watched: ACSIS part picker arrows, slot hover, STABILIZER rows and arrows and AUTO / MANUAL prompt, SETTINGS rows / arrows / OK / CANCEL, GAME OPTIONS arrows and drag.
 
