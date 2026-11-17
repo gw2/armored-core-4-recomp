@@ -765,7 +765,7 @@ static uint32_t ImageGrid(const uint8_t* base, uint32_t dialog) {
   if (cached_for == dialog && cached && Load32(base, cached) == 0x82028AA0) return cached;
   cached_for = dialog;
   cached = 0;
-  if (!dialog || Load32(base, dialog) != 0x82044628) return 0;
+  if (!dialog || (Load32(base, dialog) != 0x82044628 && Load32(base, dialog) != 0x82028AF8)) return 0;
   for (uint32_t a = (dialog > 0x40000 ? dialog - 0x40000 : dialog) & ~15u; a < dialog + 0x40000 && !cached; a += 16)
     if (Load32(base, a) == 0x82028AA0 && Load32(base, a + 0x48) == 6) cached = a;
   return cached;
@@ -1316,7 +1316,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
       if (click) {
         g_left_clicks = 0;
-        PushKey(kKeyConfirm);  // (still a pad press: the grid's own A state was not found)
+        SendKey(ctx, base, Load32(base, ig + 0xC), kKeyConfirm);  // (A as a key to the grid's owner)
       }
     }
   }
@@ -1797,7 +1797,11 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const uint32_t key = tab ? (right_half ? kKeyRB : kKeyLB) : !row ? kKeyConfirm : (right_half ? kKeyRight : kKeyLeft);
     if (log) REXLOG_INFO("[ac4] mouse menu: click on {:X} -> key {:X}", hit.id, key);
     if (Load32(base, dialog) == 0x82023220 && Load32(base, dialog + 0x1C) <= 14) g_popup_pending = dialog;  // the 12-control popup
-    if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && Load32(base, hit.control) == kButtonVtable &&
+    if (key == kKeyConfirm && hit.id >= 0x2B0C && hit.id <= 0x2B10 && PlausibleGuestPointer(hit.control) && Load32(base, hit.control) == kButtonVtable) {
+      // DECAL's tile menu (SELECT / MOVE / LEVEL UP / LEVEL DOWN / REMOVE): its owner takes A as a key.
+      SendKey(ctx, base, Load32(base, hit.control + 0xC), key);
+      if (log) REXLOG_INFO("[ac4] mouse menu: DECAL menu {:X} via key to its owner", hit.id);
+    } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && Load32(base, hit.control) == kButtonVtable &&
         PlausibleGuestPointer(Load32(base, hit.control + 0xC))) {
       // What A does on a button: its owner presses the control with its id (the same call, no pad involved).
       ctx.r3.u64 = Load32(base, hit.control + 0xC);
