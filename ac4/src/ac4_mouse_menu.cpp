@@ -1526,7 +1526,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       MouseSelected(hit.control + 0x30, top + hit.row, int32_t(Load32(base, hit.control + 0x40)));
       if (log) REXLOG_INFO("[ac4] mouse menu: click on list row {}", hit.row);
       // The list screen's own key handler takes the A (a screen owned by player 2 reads player 2's pad, so a press of ours would not reach it).
-      const bool handled = CallKeyHandler(ctx, base, dialog, kKeyConfirm);
+      const bool handled = Ac4SplitScreenActive(base) && CallKeyHandler(ctx, base, dialog, kKeyConfirm);  // (only there: on LOAD GAME the handler's A drops back to the title)
       if (!handled) SendKey(ctx, base, dialog, kKeyConfirm);
     }
   }
