@@ -334,9 +334,20 @@ REX_HOOK_RAW(sub_8234A4E0) {
 // A slider's fraction is what the game hands its fill function; the mouse reads it to steer the slider.
 REX_HOOK_RAW(sub_823AFC68) {
   const double fraction = ctx.f1.f64;
+  const uint32_t bar = ctx.r4.u32;
   __imp__sub_823AFC68(ctx, base);
-  g_slider_value = fraction;
-  ++g_slider_updates;
+  // Several bars are drawn on one screen (GAME OPTIONS has four), each with its own fraction: the value steered is that of the bar
+  // whose fraction last changed (the one the steps move), not of whichever was drawn last.
+  static std::map<uint32_t, double> seen;
+  static std::mutex seen_mutex;
+  std::lock_guard<std::mutex> lock(seen_mutex);
+  auto it = seen.find(bar);
+  const bool changed = it == seen.end() ? seen.size() > 0 && false : std::abs(it->second - fraction) > 1e-6;
+  seen[bar] = fraction;
+  if (changed || seen.size() == 1) {
+    g_slider_value = fraction;
+    ++g_slider_updates;
+  }
 }
 
 // A control's rectangle: the screens' buttons keep it at +0x54, some (the mission menu's) at +0x64.
@@ -603,6 +614,25 @@ static void SendRootCommand(PPCContext& ctx, uint8_t* base, uint32_t id) {
   __imp__sub_82386000(ctx, base);
 }
 
+// The pad's keys reach the game as the message {0x180, key} sent to the menu root through sub_82386490(root, msg, 0, 0x10, 0x20)
+// (found by tracing the game's calls during a pad press). Sending that is what a press does, without any pad state.
+static bool RootKey(PPCContext& ctx, uint8_t* base, uint32_t key) {
+  const uint32_t root = MenuRoot(base);
+  static uint32_t msg = 0;
+  if (!root) return false;
+  if (!msg) {
+    ctx.r3.u64 = 0x40; ctx.r4.u64 = 0; ctx.r5.u64 = 0;
+    sub_821F6198(ctx, base);
+    msg = ctx.r3.u32;
+  }
+  if (!msg) return false;
+  for (int i = 0; i < 12; ++i) Store32(base, msg + 4 * i, 0);
+  Store32(base, msg, 0x180);
+  Store32(base, msg + 4, key);
+  ctx.r3.u64 = root; ctx.r4.u64 = msg; ctx.r5.u64 = 0; ctx.r6.u64 = 0x10; ctx.r7.u64 = 0x20; ctx.lr = 0;
+  __imp__sub_82386490(ctx, base);
+  return true;
+}
 // Left / Right / shoulder on a row or tab: the dialog's own message handler (virtual slot 7) is called with the same key message
 // the pad's press makes ({0x180, key}), at once: no pad state, no hold time. (Rows keep their values in each dialog's own code, so
 // there is no common "set the value" call to use instead.)
@@ -639,8 +669,8 @@ void KeyOrPad(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
   const uint32_t vt = Load32(base, dialog);
   // The COPY / SETTINGS dialog takes keys itself (its slot 7 hands them to the focused button, as the pad's do), without the root.
   if ((vt == 0x82045718 || vt == 0x82029058) && CallKeyHandler(ctx, base, dialog, key)) return;
-  const bool direct = vt == 0x82049030 || vt == 0x82023FD0 || vt == 0x82023220;
-  if (!direct || !root || !CallKeyHandler(ctx, base, root, key)) PushKey(key);
+  (void)root;
+  if (!RootKey(ctx, base, key)) PushKey(key);  // the pad's own route: the message to the menu root
 }
 void SendKey(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
   // The SCHEMATICS screen takes A and the rest in its own handler too (the root does not reach it).
@@ -916,6 +946,22 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
   } restore{ctx, r3, r4, r5, r6, lr};
 
+  {  // Keys queued for the menus go to the game as messages (RootKey); only those it cannot take stay for the pad path.
+    std::deque<uint32_t> take;
+    {
+      std::lock_guard<std::mutex> qlock(g_queue_mutex);
+      take.swap(g_queue);
+    }
+    std::deque<uint32_t> keep;
+    for (uint32_t key : take) {
+      if (key == kKeyStart || !RootKey(ctx, base, key)) keep.push_back(key);
+    }
+    if (!keep.empty()) {
+      std::lock_guard<std::mutex> qlock(g_queue_mutex);
+      for (auto it = keep.rbegin(); it != keep.rend(); ++it) g_queue.push_front(*it);
+    }
+  }
+
   const auto [w, h] = g_window_size();
   if (w == 0 || h == 0) return;
   const float scale = std::min(float(w) / kMenuWidth, float(h) / kMenuHeight);
@@ -1036,24 +1082,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const bool on_left = mx >= 393.0f && mx <= 440.0f, on_right = mx >= 670.0f && mx <= 717.0f;
     if ((on_left || on_right) && g_left_clicks.load() > 0) {
       g_left_clicks = 0;
-      // The pad's Left / Right reach the menu root as the message {0x180, key} through sub_82386490(root, msg, 0, 0x10, 0x20) (found by
-      // tracing the game's calls during a pad press); the root's slot-7 handler (CallKeyHandler) only moves the slot cursor here.
-      const uint32_t root = MenuRoot(base);
-      static uint32_t pick_msg = 0;
-      if (!pick_msg) {
-        ctx.r3.u64 = 0x40; ctx.r4.u64 = 0; ctx.r5.u64 = 0;
-        sub_821F6198(ctx, base);
-        pick_msg = ctx.r3.u32;
-      }
-      if (root && pick_msg) {
-        for (int i = 0; i < 12; ++i) Store32(base, pick_msg + 4 * i, 0);
-        Store32(base, pick_msg, 0x180);
-        Store32(base, pick_msg + 4, on_right ? kKeyRight : kKeyLeft);
-        ctx.r3.u64 = root; ctx.r4.u64 = pick_msg; ctx.r5.u64 = 0; ctx.r6.u64 = 0x10; ctx.r7.u64 = 0x20; ctx.lr = 0;
-        __imp__sub_82386490(ctx, base);
-      } else {
-        PushKey(on_right ? kKeyRight : kKeyLeft);
-      }
+      if (!RootKey(ctx, base, on_right ? kKeyRight : kKeyLeft)) PushKey(on_right ? kKeyRight : kKeyLeft);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part picker arrow {}", on_right ? "right" : "left");
     }
   }
@@ -1657,6 +1686,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     if (selector) {
       focus(0x413, selector);
+      if (focused_id >= 0x97 && focused_id <= 0x9C) for (uint32_t k = focused_id - 0x97 + 1; k > 0; --k) PushKey(kKeyUp);
       if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER group selector left arrow -> key {:X}", kKeyLeft);
       StabSelectorKey(ctx, base, dialog, kKeyLeft);
       --left_clicks;
@@ -1791,6 +1821,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
       if (selector) {
         focus(0x413, selector);
+        // From a row (its part window open) the pad goes Up to the selector first; the keys are queued in order.
+        if (focused_id >= 0x97 && focused_id <= 0x9C) for (uint32_t k = focused_id - 0x97 + 1; k > 0; --k) PushKey(kKeyUp);
         const uint32_t key = mx > 200.0f ? kKeyRight : kKeyLeft;
         if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER group selector arrow -> key {:X}", key);
         StabSelectorKey(ctx, base, dialog, key);
@@ -1862,7 +1894,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
       g_hold = 0;
     } else if (std::abs(diff) > 0.06) {
-      g_hold = diff > 0 ? 0x0008 : 0x0004;  // far away: hold the direction down, the game repeats it
+      // far away: a step message every few milliseconds (what a held direction makes the game do), no pad button held
+      static auto last_far_step = sclock::time_point{};
+      g_hold = 0;
+      if (now - last_far_step > std::chrono::milliseconds(12)) {
+        last_far_step = now;
+        if (!RootKey(ctx, base, diff > 0 ? kKeyRight : kKeyLeft)) g_hold = diff > 0 ? 0x0008 : 0x0004;
+      }
     } else {
       g_hold = 0;
       const bool answered = updates != steer_wait;
