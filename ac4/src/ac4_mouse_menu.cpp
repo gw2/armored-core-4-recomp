@@ -1281,7 +1281,12 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
       if (click) {
         g_left_clicks = 0;
-        PushKey(kKeyConfirm);  // (still a pad press: no key or command call found opens the tile's menu; backlog)
+        {
+          uint32_t sc = 0;
+          for (uint32_t a2 = (il > 0x40000 ? il - 0x40000 : il) & ~15u; a2 < il + 0x40000 && !sc; a2 += 16) if (Load32(base, a2) == 0x82028090u) sc = a2;
+          if (sc) Store32(base, sc + 0x30, 1);  // the scene's "open the tile menu" request, which its update takes (what A sets)
+          else PushKey(kKeyConfirm);
+        }
       }
     }
   }
@@ -1311,7 +1316,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
       if (click) {
         g_left_clicks = 0;
-        PushKey(kKeyConfirm);  // (still a pad press: the activation command was not found; backlog)
+        PushKey(kKeyConfirm);  // (still a pad press: the grid's own A state was not found)
       }
     }
   }
