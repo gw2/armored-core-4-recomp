@@ -1,0 +1,13 @@
+services:
+  ac4-server:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ac4-data:/data
+    # Behind your own reverse proxy (it must set X-Forwarded-For), uncomment:
+    # environment:
+    #   AC4_TRUST_PROXY: "1"
+volumes:
+  ac4-data:

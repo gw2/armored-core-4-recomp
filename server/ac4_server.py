@@ -17,7 +17,7 @@ API (JSON):
   GET    /v1/leaderboard?limit=N                                 -> [{rank, name, rating, wins, losses}]
   GET    /v1/health
 """
-import argparse, hashlib, json, re, secrets, sqlite3, threading, time
+import argparse, os, hashlib, json, re, secrets, sqlite3, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -268,10 +268,10 @@ def serve(port=8080, db="leaderboard.db", trust_proxy=False, host="0.0.0.0"):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--db", default="leaderboard.db")
-    ap.add_argument("--trust-proxy", action="store_true", help="take the client address from X-Forwarded-For (only behind your own proxy)")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("AC4_PORT", "8080")))
+    ap.add_argument("--db", default=os.environ.get("AC4_DB", "leaderboard.db"))
+    ap.add_argument("--trust-proxy", action="store_true", default=os.environ.get("AC4_TRUST_PROXY") == "1", help="take the client address from X-Forwarded-For (only behind your own proxy)")
     a = ap.parse_args()
     srv, _ = serve(a.port, a.db, a.trust_proxy)
-    print(f"ac4 server on port {a.port}")
+    print(f"ac4 server on port {a.port}, database {a.db}", flush=True)
     srv.serve_forever()

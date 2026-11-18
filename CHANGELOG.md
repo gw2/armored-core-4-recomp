@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.5a
+
+The server runs in a Docker container.
+
+- server\Dockerfile (python:3.13-slim, runs as an unprivileged user, database on the /data volume, a health check on /v1/health), server\docker-compose.yml (port 8080, a named volume ac4-data, restart unless-stopped) and .dockerignore. Start it with `docker compose up -d --build` in the server folder. Settings by environment: AC4_PORT, AC4_DB, AC4_TRUST_PROXY=1.
+- Watched: the container built and started; a player was registered, a match listed and fetched over localhost:8080; after `docker compose restart` the registered players were still in the database on the volume; the process runs as "ac4". The test volume was removed afterwards.
+- Found: the server saw the host as 172.19.0.1 (Docker Desktop's NAT address), not the real client. A server on a Linux host with a published port normally sees real addresses; behind a reverse proxy set AC4_TRUST_PROXY=1 (the proxy must set X-Forwarded-For). Check that the listed address is the real one before relying on it.
+- Not done: HTTPS (put a reverse proxy in front for the internet); running it on a public machine.
+
 ## 0.5.5
 
 The server side for matchmaking and leaderboards: the server only (serverc4_server.py); the game does not talk to it yet.
