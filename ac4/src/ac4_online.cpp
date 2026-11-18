@@ -1,13 +1,18 @@
 // Armored Core 4 - ONLINE: connect to a match by IP address. See ac4_online.h.
 //
-// The MULTIPLAYER menu's first button was "Xbox Live" (greyed out: there is no Xbox Live). It is now ONLINE:
-//   - The game greys the button unless a "network state" word reads 2 (signed in to Live). That word is built by sub_8235F0F0 for the
-//     menu's own two readers (return addresses 82325754 and 8232994C); it is made 2 there, so the button is lit and selectable.
-//   - Its label and help text come from the text table (ids 10110 and 10120): the text lookup (sub_8249C270) answers ours.
-//   - Pressing it (the button's key handler, sub_82388E08, with key 5800 for the control with id 1B58) opens the on-screen keyboard for
-//     the host's address instead of the game's Xbox Live path. Accepted, the SYSTEM LINK button is pressed for the player: the
-//     SYSTEM LINK screen (ENTER MATCH / CREATE MATCH) follows, with the session search sent to that address (see ac4_netlog.cpp)
-//     instead of being broadcast on the LAN. An empty address means "host": CREATE MATCH, and others type this PC's address.
+// The MULTIPLAYER menu's first button was "Xbox Live" (greyed out: there is no Xbox Live). It is now ONLINE and opens the game's own
+// Xbox Live menu (RANKED MATCH, PLAYER MATCH, TRADE, LEADERBOARDS); PLAYER MATCH has QUICK MATCH, CUSTOM MATCH and CREATE MATCH.
+//   - The game greys the button unless a "network state" word reads 2 (signed in to Live): it is made 2 for the menu's own readers
+//     (sub_8235F0F0 from return addresses 82325754 and 8232994C). The regulation manager's "latest file downloaded" flag (+0x118) is set at
+//     the title (ac4_hooks.cpp) so PLAYER MATCH does not refuse.
+//   - The label and help texts come from the text table (ids 10110 and 10120): the text lookup (sub_8249C270) answers ours.
+//   - Pressing ONLINE (the "press the control with this id" call sub_824A4D68, which the pad's A ends in and the mouse code calls
+//     through Ac4OnlineButton) asks the match-select scene (sub_82329D48, scene + page) for the Xbox Live page: the game's own press
+//     would fail its Xbox Live checks. RANKED MATCH, TRADE and LEADERBOARDS need Xbox Live and do nothing.
+//   - QUICK MATCH and CUSTOM MATCH ask for the host's address with the on-screen keyboard; CREATE MATCH hosts. The Xbox Live buttons
+//     would start Xbox Live sessions, so the player's path to the working system link ones is taken for them: back to the MULTIPLAYER
+//     menu (page 0), SYSTEM LINK pressed, then ENTER MATCH or CREATE MATCH (ids 1B78 and 1B79 on its own dialog). The session search
+//     then goes to the typed address instead of a LAN broadcast (see ac4_netlog.cpp).
 //   - Pressing SYSTEM LINK itself goes back to the LAN broadcast.
 
 #include "ac4_online.h"
@@ -36,11 +41,13 @@
 
 REXCVAR_DEFINE_BOOL(ac4_online, true, "AC4", "MULTIPLAYER: the Xbox Live button is ONLINE, connecting to a match by IP address");
 REXCVAR_DEFINE_STRING(ac4_online_host, "", "AC4", "ONLINE: the address the keyboard starts with (empty: the last one typed)");
+REXCVAR_DEFINE_INT32(ac4_debug_page, -1, "AC4", "Testing: once the MULTIPLAYER menu is up, ask the game's match-select scene for this page (1 = the Xbox Live submenu); -1: off");
 REXCVAR_DEFINE_BOOL(ac4_online_ask, true, "AC4", "ONLINE: ask for the address with the keyboard (false: use ac4_online_host at once, for tests)");
 
 REX_EXTERN(__imp__sub_8235F0F0);
 REX_EXTERN(__imp__sub_8249C270);
 REX_EXTERN(__imp__sub_82388E08);
+REX_EXTERN(__imp__sub_82329D48);  // the match-select scene: go to a page (scene, page)
 REX_EXTERN(__imp__sub_824A4D68);  // press the control with an id on a dialog (what A does on a button; the mouse calls it too)
 
 namespace {
@@ -134,23 +141,20 @@ std::string NormalizeIp(const std::string& t) {
   return octets == 4 ? out : t;
 }
 
+// The address typed for a search (QUICK MATCH / CUSTOM MATCH). An empty one asks again.
 void Accepted(const std::string& typed) {
   std::string host = NormalizeIp(Trim(typed));
-  uint32_t ip = 0;
-  if (!host.empty()) {
-    ip = Resolve(host);
-    if (!ip) {
-      REXLOG_INFO("[ac4] online: '{}' is not an address", host);
-      AskAddress(u"That is not an address. Try 203.0.113.7");
-      return;
-    }
+  uint32_t ip = host.empty() ? 0 : Resolve(host);
+  if (!ip) {
+    REXLOG_INFO("[ac4] online: '{}' is not an address", host);
+    AskAddress(host.empty() ? u"Type the host's IP address" : u"That is not an address. Try 203.0.113.7");
+    return;
   }
   SaveLastHost(host);
   g_host_ip = ip;
   g_active = true;
-  g_pending = 1;
-  REXLOG_INFO("[ac4] online: {} ({}.{}.{}.{})", host.empty() ? "hosting (no address typed)" : "connecting to " + host, ip >> 24, (ip >> 16) & 255,
-              (ip >> 8) & 255, ip & 255);
+  g_pending = 3;  // search
+  REXLOG_INFO("[ac4] online: searching at {} ({}.{}.{}.{})", host, ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
 }
 
 void AskAddress(const std::u16string& note) {
@@ -162,13 +166,19 @@ void AskAddress(const std::u16string& note) {
     REXLOG_INFO("[ac4] online: the keyboard is busy");
 }
 
-void OnlinePressed() {
-  if (!REXCVAR_GET(ac4_online_ask)) {
-    const std::string host = REXCVAR_GET(ac4_online_host);
-    Accepted(host == "-" ? "" : host);  // ("-": no address, host a match; an empty command-line value is not taken)
+void StartSearch() {
+  if (!REXCVAR_GET(ac4_online_ask)) {  // (testing: the address comes from ac4_online_host)
+    Accepted(REXCVAR_GET(ac4_online_host));
     return;
   }
-  AskAddress(u"Host's IP address. Empty: host a match");
+  AskAddress(u"Host's IP address");
+}
+
+void StartHost() {
+  g_host_ip = 0;
+  g_active = true;
+  g_pending = 4;  // host
+  REXLOG_INFO("[ac4] online: hosting");
 }
 
 // Guest copies of the texts (UTF-16, big-endian), made once.
@@ -199,6 +209,17 @@ uint32_t FindButton(const uint8_t* base, uint32_t dialog, uint32_t id) {
   return 0;
 }
 
+// The open dialog that holds a button with this id (0 if none): the second menu (ENTER MATCH / CREATE MATCH, QUICK / CUSTOM / CREATE) is a
+// dialog of its own that is not always the one the menus report as the top one.
+uint32_t DialogWithButton(const uint8_t* base, uint32_t id, uint32_t not_this) {
+  for (const auto& [a, b] : Ac4AllDialogs()) {
+    for (uint32_t d : {a, b}) {
+      if (d != not_this && FindButton(base, d, id)) return d;
+    }
+  }
+  return 0;
+}
+
 }  // namespace
 
 bool Ac4OnlineActive() { return g_active.load(); }
@@ -222,33 +243,67 @@ REX_HOOK_RAW(sub_8249C270) {
   else if (id == kTextSystemLinkMatch && g_active.load()) ctx.r3.u32 = GuestText(base, 2, u"ONLINE MATCH");
 }
 
-// A button's key handler (control, message {0x180, key, 0, 0}).
-REX_HOOK_RAW(sub_82388E08) {
-  const uint32_t ctl = ctx.r3.u32, msg = ctx.r4.u32;
-  if (REXCVAR_GET(ac4_online) && ctl && msg && Load32(base, ctl) == kButtonVtable && Load32(base, msg) == 0x180 && Load32(base, msg + 4) == 0x5800) {
-    const uint32_t id = Load32(base, ctl + 4);
-    if (id == kLiveButtonId) {
-      REXLOG_INFO("[ac4] online: ONLINE pressed");
-      OnlinePressed();
-      ctx.r3.u64 = 1;
-      return;
-    }
-    if (id == kSystemLinkButtonId && !g_pressing.load()) g_active = false;  // the player's own SYSTEM LINK: the LAN broadcast again
-  }
-  __imp__sub_82388E08(ctx, base);
-}
+// The match-select scene (scene object, page): remembered, and what the pages are called here (watched, the state word at +0x30D3C):
+// 0 = the MULTIPLAYER menu, 1 = the Xbox Live menu, 2 = the second menu: PLAYER MATCH (QUICK / CUSTOM / CREATE MATCH) with the scene's
+// flag at +0x1B0 clear, SYSTEM LINK (ENTER / CREATE MATCH) with it set.
+std::atomic<uint32_t> g_scene{0};
+std::atomic<bool> g_in_live{false};  // between pressing ONLINE and the SYSTEM LINK press that takes over (our own or the player's)
+constexpr uint32_t kPageWord = 0x30D3C, kSystemLinkFlag = 0x1B0;
+constexpr uint32_t kRankedId = 0x1B6C, kTradeId = 0x1B6E, kLeaderboardsId = 0x1B6F;      // the Xbox Live menu (PLAYER MATCH is 0x1B6D)
+constexpr uint32_t kQuickId = 0x1B7A, kCustomId = 0x1B76, kCreateId = 0x1B77;           // PLAYER MATCH
+constexpr uint32_t kEnterMatchId = 0x1B78, kCreateMatchId = 0x1B79;                      // SYSTEM LINK (watched: its own dialog, focus on these)
 
 // A button press on a dialog (dialog, id): true when ONLINE took it. (The mouse calls this too: it presses buttons without the hook.)
 bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id) {
-  if (!REXCVAR_GET(ac4_online) || (id != kLiveButtonId && id != kSystemLinkButtonId)) return false;
-  if (!FindButton(base, dialog, kLiveButtonId) || !FindButton(base, dialog, kSystemLinkButtonId)) return false;
-  if (id == kLiveButtonId) {
-    REXLOG_INFO("[ac4] online: ONLINE pressed");
-    OnlinePressed();
+  if (!REXCVAR_GET(ac4_online)) return false;
+  const uint32_t scene = g_scene.load();
+  if (!scene) return false;
+  // The MULTIPLAYER menu.
+  if ((id == kLiveButtonId || id == kSystemLinkButtonId) && FindButton(base, dialog, kLiveButtonId) && FindButton(base, dialog, kSystemLinkButtonId)) {
+    if (id == kLiveButtonId) {
+      // ONLINE opens the game's own Xbox Live menu: the scene is asked for that page, as the press would after its Xbox Live checks
+      // (which fail without Live: "Lost connection to Xbox Live").
+      REXLOG_INFO("[ac4] online: ONLINE pressed: Xbox Live menu");
+      g_pending = 2;
+      g_in_live = true;
+      return true;
+    }
+    g_in_live = false;
+    if (!g_pressing.load()) g_active = false;  // the player's own SYSTEM LINK: the LAN broadcast again
+    return false;
+  }
+  const uint32_t page = Load32(base, scene + kPageWord);
+  // The Xbox Live menu: only PLAYER MATCH goes anywhere here (the others need Xbox Live).
+  if (g_in_live.load() && page == 1 && (id == kRankedId || id == kTradeId || id == kLeaderboardsId) && FindButton(base, dialog, id)) {
+    REXLOG_INFO("[ac4] online: {:X} needs Xbox Live: not available", id);
     return true;
   }
-  if (!g_pressing.load()) g_active = false;  // the player's own SYSTEM LINK: the LAN broadcast again
+  // PLAYER MATCH (not SYSTEM LINK: the scene's flag is clear): its three buttons become the system link search and create.
+  if (g_in_live.load() && page == 2 && FindButton(base, dialog, kCreateId)) {
+    if (id == kQuickId || id == kCustomId) {
+      REXLOG_INFO("[ac4] online: {} MATCH pressed: asking for the address", id == kQuickId ? "QUICK" : "CUSTOM");
+      StartSearch();
+      return true;
+    }
+    if (id == kCreateId) {
+      REXLOG_INFO("[ac4] online: CREATE MATCH pressed");
+      StartHost();
+      return true;
+    }
+  }
   return false;
+}
+
+// A button's key handler (control, message {0x180, key, 0, 0}): the pad's A and the keyboard's Enter.
+REX_HOOK_RAW(sub_82388E08) {
+  const uint32_t ctl = ctx.r3.u32, msg = ctx.r4.u32;
+  if (REXCVAR_GET(ac4_online) && ctl && msg && Load32(base, ctl) == kButtonVtable && Load32(base, msg) == 0x180 && Load32(base, msg + 4) == 0x5800) {
+    if (Ac4OnlineButton(base, Load32(base, ctl + 0xC), Load32(base, ctl + 4))) {
+      ctx.r3.u64 = 1;
+      return;
+    }
+  }
+  __imp__sub_82388E08(ctx, base);
 }
 
 // dialog, id: the player pressed a button (A on it).
@@ -260,17 +315,88 @@ REX_HOOK_RAW(sub_824A4D68) {
   __imp__sub_824A4D68(ctx, base);
 }
 
-// Called from the pad read on the game thread: presses SYSTEM LINK once the address is in.
+REX_HOOK_RAW(sub_82329D48) {
+  g_scene = ctx.r3.u32;
+  __imp__sub_82329D48(ctx, base);
+}
+
+// Called from the pad read on the game thread: carries out what a press asked for once the screen is ready.
 void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
-  if (g_pending.load() != 1 || Ac4KeyboardActive()) return;
+  const uint32_t scene = g_scene.load();
+  if (!scene) return;
+  static uint32_t last_page = 0xFFFFFFFF, last_flag = 0xFFFFFFFF;
+  const uint32_t page = Load32(base, scene + kPageWord), flag = Load32(base, scene + kSystemLinkFlag);
+  if (page != last_page || flag != last_flag) {
+    last_page = page; last_flag = flag;
+    REXLOG_INFO("[ac4] online: scene {:08X} state: page {} system-link flag {}", scene, page, flag);
+  }
+  static bool debug_done = false;
   const uint32_t top = Ac4TopDialog(base);
-  if (!top || !FindButton(base, top, kSystemLinkButtonId)) return;  // (the MULTIPLAYER menu is not up)
-  g_pending = 0;
-  g_pressing = true;
-  ctx.r3.u64 = top;
-  ctx.r4.u64 = kSystemLinkButtonId;
-  ctx.lr = 0;
-  __imp__sub_824A4D68(ctx, base);
-  g_pressing = false;
-  REXLOG_INFO("[ac4] online: pressed SYSTEM LINK for the player");
+  if (!debug_done && REXCVAR_GET(ac4_debug_page) >= 0 && top && FindButton(base, top, kSystemLinkButtonId)) {
+    debug_done = true;
+    REXLOG_INFO("[ac4] online: asking the scene {:08X} for page {}", scene, REXCVAR_GET(ac4_debug_page));
+    ctx.r3.u64 = scene;
+    ctx.r4.u64 = uint32_t(REXCVAR_GET(ac4_debug_page));
+    ctx.lr = 0;
+    __imp__sub_82329D48(ctx, base);
+  }
+  const int pending = g_pending.load();
+  if (pending == 0 || Ac4KeyboardActive() || !top) return;
+  static int step = 0, wait = 0;
+  static uint32_t root = 0;
+  if (pending == 2) {  // ONLINE: the Xbox Live menu (from the MULTIPLAYER menu)
+    if (!FindButton(base, top, kLiveButtonId)) return;
+    g_pending = 0;
+    Store32(base, scene + kSystemLinkFlag, 0);
+    ctx.r3.u64 = scene;
+    ctx.r4.u64 = 1;
+    ctx.lr = 0;
+    __imp__sub_82329D48(ctx, base);
+    REXLOG_INFO("[ac4] online: went to the Xbox Live menu");
+    return;
+  }
+  // 3 = search, 4 = host: the game's own Xbox Live buttons would start Xbox Live sessions, so the player's path to the working ones is
+  // taken for them: back to the MULTIPLAYER menu (the scene asked for page 0), SYSTEM LINK pressed, and then ENTER MATCH or CREATE MATCH.
+  if (pending == 3 || pending == 4) {
+    if (step == 0) {
+      Store32(base, scene + kSystemLinkFlag, 0);
+      ctx.r3.u64 = scene;
+      ctx.r4.u64 = 0;
+      ctx.lr = 0;
+      __imp__sub_82329D48(ctx, base);
+      step = 1;
+      wait = 20;
+      return;
+    }
+    if (step == 1) {  // wait for the MULTIPLAYER menu, then press SYSTEM LINK
+      if (--wait > 0 || !FindButton(base, top, kLiveButtonId) || !FindButton(base, top, kSystemLinkButtonId)) return;
+      root = top;
+      g_pressing = true;
+      ctx.r3.u64 = top;
+      ctx.r4.u64 = kSystemLinkButtonId;
+      ctx.lr = 0;
+      __imp__sub_824A4D68(ctx, base);
+      g_pressing = false;
+      g_in_live = false;
+      step = 2;
+      wait = 30;
+      return;
+    }
+    // step 2: the SYSTEM LINK menu (another dialog than the MULTIPLAYER menu, with ENTER MATCH and CREATE MATCH): press the one asked for
+    if (--wait > 0) return;
+    uint32_t match_dialog = FindButton(base, top, kEnterMatchId) && top != root ? top : DialogWithButton(base, kEnterMatchId, root);
+    static int logged = 0;
+    if (logged++ % 60 == 0) REXLOG_INFO("[ac4] online: waiting for the SYSTEM LINK menu (dialog {:08X}, top {:08X}, root {:08X})", match_dialog, top, root);
+    if (!match_dialog || !FindButton(base, match_dialog, kCreateMatchId)) return;
+    const uint32_t id = pending == 3 ? kEnterMatchId : kCreateMatchId;
+    step = 0;
+    g_pending = 0;
+    g_pressing = true;
+    ctx.r3.u64 = match_dialog;
+    ctx.r4.u64 = id;
+    ctx.lr = 0;
+    __imp__sub_824A4D68(ctx, base);
+    g_pressing = false;
+    REXLOG_INFO("[ac4] online: pressed {} for the player", pending == 3 ? "ENTER MATCH" : "CREATE MATCH");
+  }
 }

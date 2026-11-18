@@ -176,6 +176,7 @@ REX_HOOK_RAW(sub_82205200) {
 // (see ac4_regulations.cpp), so always take the game's own "no check needed"
 // path: advance the scene straight to state 8, as its branch at 0x8235D3B0
 // does.
+REXCVAR_DECLARE(bool, ac4_online);
 REX_EXTERN(sub_8235C930);  // TitleScene::SetState(this, state)
 
 //
@@ -195,6 +196,10 @@ REX_HOOK_RAW(sub_8235D268) {
   if (manager != 0) {
     const uint8_t one_be[4] = {0, 0, 0, 1};
     std::memcpy(base + manager + kAcceptedFlagOffset, one_be, sizeof(one_be));
+    // ONLINE: the Xbox Live submenu (RANKED / PLAYER MATCH ...) refuses with "The Regulations file has not been fully checked"
+    // unless the "latest file downloaded" flag (+0x118) is set. The complete archive is on disk (ac4_regulations.cpp), so the
+    // file is as checked as it can be.
+    if (REXCVAR_GET(ac4_online)) std::memcpy(base + manager + 0x118, one_be, sizeof(one_be));
   }
   REXLOG_INFO("[ac4] title: skipping the Xbox Live regulation check (manager {:08X})", manager);
   Ac4KeysTitlePassed();

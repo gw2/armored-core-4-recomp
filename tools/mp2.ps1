@@ -25,7 +25,9 @@ $env:NAV_NOLAUNCH = "1"
 $toMp = "title; go 642,585 300; until top dialog is now 5s; wait 700; go 546,382 300; until hiding the CHANGE STORAGE 15s; wait 500; go 640,230 400; wait 900; go 546,382 300; wait 3000; go 640,382 800"
 $env:NAV_PID = "$($a.Id)"; $env:NAV_LOG = "$root\ac4\run.log"
 $press = if ($Online) { "go 210,164 1500" } else { "go 210,226 1500" }   # ONLINE or SYSTEM LINK
-& powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps "$toMp; $press; go 210,250 2500; go 209,636 1500; wait 4000; shot mp2_a"
+# ONLINE: Xbox Live menu > PLAYER MATCH > CREATE MATCH (the port then presses SYSTEM LINK and CREATE MATCH itself); SYSTEM LINK: CREATE MATCH
+$aSteps = if ($Online) { "$press; go 210,222 1500; go 210,336 7000; go 209,636 1500; wait 4000; shot mp2_a" } else { "$press; go 210,250 2500; go 209,636 1500; wait 4000; shot mp2_a" }
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps "$toMp; $aSteps"
 $env:NAV_PID = "$($b.Id)"; $env:NAV_LOG = "C:\Users\GW2\ac4_prof_b\b.log"
-$enter = if ($NoEnter) { "" } else { "; $press; go 210,171 6000; shot mp2_b" }
+$enter = if ($NoEnter) { "" } elseif ($Online) { "; $press; go 210,222 1500; go 210,259 9000; shot mp2_b" } else { "; $press; go 210,171 6000; shot mp2_b" }   # (ONLINE: PLAYER MATCH > CUSTOM MATCH: the port asks / uses the address, presses SYSTEM LINK and ENTER MATCH)
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps "$toMp$enter"

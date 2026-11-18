@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.2
+
+ONLINE now opens the game's own Xbox Live menu, and the address is asked inside it (when a search starts), not before it.
+
+- ONLINE (the old Xbox Live button) opens the Xbox Live menu: RANKED MATCH, PLAYER MATCH, TRADE, LEADERBOARDS, with the game's own title picture and help texts. PLAYER MATCH opens QUICK MATCH / CUSTOM MATCH / CREATE MATCH. RANKED MATCH, TRADE and LEADERBOARDS need Xbox Live and do nothing.
+- QUICK MATCH and CUSTOM MATCH ask for the host's address (the keyboard, as before, on the numpad) and then search there; CREATE MATCH hosts, with no question. The Xbox Live buttons would start Xbox Live sessions (watched: CUSTOM MATCH left a "searching" box up for ever with no socket opened; CREATE MATCH's OK did nothing because its REGULATIONS list is empty), so the port does what a player would to reach the working system link path: it asks the scene for the MULTIPLAYER menu, presses SYSTEM LINK, then ENTER MATCH (or CREATE MATCH). The SYSTEM LINK screen shows for a moment on the way; its title picture still says SYSTEM LINK.
+- PLAYER MATCH was refused ("The Regulations file has not been fully checked") until the regulation manager's "latest file downloaded" flag (+0x118) is set; it is now set at the title when ac4_online is on (the full archive is installed from disk).
+- Found while working: the SYSTEM LINK dialog's buttons are ids 1B78 (ENTER MATCH) and 1B79 (CREATE MATCH); the scene object's state word at +0x30D3C is the page (0 MULTIPLAYER, 1 Xbox Live, 2 PLAYER MATCH, 3 SYSTEM LINK) and +0x1B0 is a transition state, not a mode flag. Setting ac4_debug_page=N asks the scene for page N once the MULTIPLAYER menu is up (testing).
+- Watched (two copies on one PC, tools\mp2.ps1 -Online): A: ONLINE, PLAYER MATCH, CREATE MATCH reaches the lobby ("ONLINE MATCH"); B: ONLINE, PLAYER MATCH, CUSTOM MATCH with the address 127.0.0.1 finds the match and joins the lobby (members Unknown and Heero Yuy). Not watched: the keyboard prompt in this flow with a real typed address (ac4_online_ask=false was used), QUICK MATCH, READY and START through this flow (the lobby is the same as 0.5.1), the pad, the title picture "Xbox Live" at the top of the menu (it is a texture in match.xpr / match.tpf, not text: not changed yet).
+
 ## 0.5.1c
 
 The on-screen keyboard only shows up with a controller (INPUT DEVICE: CONTROLLER or KEY + CON), and a bug in 0.5.1b's numpad is fixed.
