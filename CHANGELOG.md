@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+SYSTEM LINK works between two copies of the game: find a match, join, share a lobby, READY, START, and the mission loads and runs on both (no code change since 0.4.99b; this marks the milestone).
+
+- Tested with tools\mp2.ps1 on one PC (see 0.4.99a and 0.4.99b for the details).
+- Still open, moved to the ROADMAP: movement and shots crossing between the copies, the other AC appearing on screen, the end of the match and the return to the lobby, copy B's black AC, two real PCs (a real LAN broadcast is untested).
+
 ## 0.4.99b
 
 SYSTEM LINK: a match starts and runs between the two copies (no code change; tested with tools\mp2.ps1).

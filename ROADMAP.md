@@ -146,7 +146,7 @@ Goal: two or more players on the port can play versus matches without Xbox Live.
 Plan (decided 2026-11-14):
 
 - **0.4.99: mouse-navigable menus** (done; the leftovers are in the minor backlog).
-- **0.5.0: SYSTEM LINK working between two copies of the game** running on the same PC or on a LAN. The
+- **0.5.0: SYSTEM LINK working between two copies of the game** (done: a match starts and runs; the in-match checks are open below) running on the same PC or on a LAN. The
   game already has a SYSTEM LINK path (the console version found another console over Ethernet): its
   screen opens since 0.4.98 (ENTER MATCH finds no sessions, CREATE MATCH opens the rules screen), so the
   work is to make a created match visible to a second copy and to run a match.
