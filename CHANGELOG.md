@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1c
+
+The on-screen keyboard only shows up with a controller (INPUT DEVICE: CONTROLLER or KEY + CON), and a bug in 0.5.1b's numpad is fixed.
+
+- With INPUT DEVICE set to KEYBOARD (pads ignored) there are no on-screen keys: the game's name requests (AC NAME, player names) go to the SDK's own text box, and ONLINE's address request is just the text field with the PC keyboard typing into it (any text, so a host name works; ENTER accepts, ESC cancels). With CONTROLLER or KEY + CON the keyboard with its keys (and the numpad for the address) is as before.
+- Fix: 0.5.1b's numpad had room for 10 key labels but 11 keys, which overwrote the flag that tells the game the keyboard is open. OK and CANCEL then never completed the request (the keyboard drew, took clicks and typing, but the game never got the answer and a second press of ONLINE said "the keyboard is busy"). Found by logging the flag over time (it read true on the first frame and false half a second later with nothing pressed).
+- Watched: with the mouse, ONLINE then the numpad 1 2 7 0 0 1 and OK: "connecting to 127.0.0.1" and the SYSTEM LINK screen. With INPUT DEVICE KEYBOARD (launched with --mnk_mode=true --ac4_keyboard_only=true): ONLINE shows only the text field; typing 1 9 2 a b with the PC keyboard shows 192ab; ESC returns to the MULTIPLAYER menu with nothing else popping up; ENTER with the saved address goes on to the SYSTEM LINK screen. Not watched: a name request (AC NAME) with INPUT DEVICE KEYBOARD going to the SDK's text box, the pad's Y switch on the numpad.
+
 ## 0.5.1b
 
 The on-screen keyboard has a numpad for typing an IP address (ONLINE).

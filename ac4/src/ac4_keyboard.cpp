@@ -29,6 +29,7 @@
 REXCVAR_DEFINE_BOOL(ac4_game_keyboard, true, "AC4",
                     "Use the game-style on-screen keyboard (controller, mouse, PC keyboard) for names; false: the SDK's small text box");
 REXCVAR_DECLARE(bool, ac4_log_users);
+REXCVAR_DECLARE(bool, ac4_keyboard_only);  // INPUT DEVICE: KEYBOARD (pads ignored): no on-screen keys, the PC keyboard types
 
 namespace {
 
@@ -115,7 +116,7 @@ void BuildKeys() {
 std::vector<Key> g_keys_num;
 void BuildKeysNum() {
   if (!g_keys_num.empty()) return;
-  static char labels[10][2];
+  static char labels[12][2];  // (11 keys: 1 to 9, the dot and 0)
   constexpr float kLeft0 = 450.0f, kTop0 = 292.0f, kW = 120.0f, kH = 50.0f, kGap = 10.0f;
   const char* grid[4] = {"123", "456", "789", ".0<"};  // (< is DELETE)
   int n = 0;
@@ -291,6 +292,10 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       }
     };
     auto find_kind = [&](Key::Kind kind) { for (const Key& k : layout()) if (k.kind == kind) return &k; return (const Key*)nullptr; };
+    // INPUT DEVICE: KEYBOARD. The on-screen keys are for the pad (CONTROLLER, KEY + CON); with the keyboard alone an address request
+    // is just the text field and the PC keyboard types into it (names go to the SDK's own text box, see the hook below).
+    const bool compact = ses.callback && REXCVAR_GET(ac4_keyboard_only);
+    if (compact) pad.clear();
     for (int e : pad) {
       switch (e) {
         case kPadUp: move(0, -1); break;
@@ -340,7 +345,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     last_mouse_ = io.MousePos;
     int over = -1;
     const std::vector<Key>& keys = layout();
-    for (int i = 0; i < int(keys.size()); ++i) {
+    for (int i = 0; i < int(keys.size()) && !compact; ++i) {
       const Key& k = keys[i];
       const ImVec2 a = P(k.x, k.y), b = P(k.x + k.w, k.y + k.h);
       if (io.MousePos.x >= a.x && io.MousePos.x <= b.x && io.MousePos.y >= a.y && io.MousePos.y <= b.y) over = i;
@@ -353,7 +358,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     ImFont* font = ImGui::GetFont();
     const ImU32 white = IM_COL32(235, 235, 235, 255), grey = IM_COL32(150, 150, 155, 255);
     dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(0, 0, 0, 170));
-    const ImVec2 pa = P(220, 140), pb = P(1060, 640);
+    const ImVec2 pa = P(220, 140), pb = P(1060, compact ? 330 : 640);
     dl->AddRectFilledMultiColor(pa, pb, IM_COL32(44, 46, 52, 245), IM_COL32(44, 46, 52, 245), IM_COL32(18, 19, 22, 245), IM_COL32(18, 19, 22, 245));
     dl->AddRect(pa, pb, IM_COL32(170, 170, 175, 255), 0.0f, 0, 2.0f * sc);
     dl->AddRect(ImVec2(pa.x + 5 * sc, pa.y + 5 * sc), ImVec2(pb.x - 5 * sc, pb.y - 5 * sc), IM_COL32(90, 90, 95, 255), 0.0f, 0, 1.0f);
@@ -382,7 +387,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     dl->AddText(font, 20.0f * sc, ImVec2(P(1024, 0).x - cs.x, P(0, 230).y), grey, count);
     // the keys
     const std::vector<Key>& shown_keys = layout();
-    for (int i = 0; i < int(shown_keys.size()); ++i) {
+    for (int i = 0; i < int(shown_keys.size()) && !compact; ++i) {
       const Key& k = shown_keys[i];
       const bool sel = i == ses.selected;
       const bool lit = k.kind == Key::kShift && ses.shift;
@@ -400,7 +405,12 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     }
     // the hints
     const char* hints[5] = {"A  TYPE", "X  DELETE", ses.numeric ? "Y  ABC" : "Y  SHIFT", "START  OK", "B  CANCEL"};
-    for (int i = 0; i < 5; ++i) dl->AddText(font, 20.0f * sc, P(244.0f + i * 160.0f, 604), grey, hints[i]);
+    if (compact) {
+      dl->AddText(font, 20.0f * sc, P(244, 290), grey, "ENTER  OK");
+      dl->AddText(font, 20.0f * sc, P(420, 290), grey, "ESC  CANCEL");
+    } else {
+      for (int i = 0; i < 5; ++i) dl->AddText(font, 20.0f * sc, P(244.0f + i * 160.0f, 604), grey, hints[i]);
+    }
   }
 
  private:
@@ -490,7 +500,7 @@ bool Ac4KeyboardRequest(const std::u16string& title, const std::u16string& descr
   g_session.title = title;
   g_session.description = description;
   g_session.callback = std::move(done);
-  g_session.numeric = numeric;
+  g_session.numeric = numeric && !REXCVAR_GET(ac4_keyboard_only);  // (typing on the PC keyboard: the dots are the player's own)
   g_pad_events.clear();
   g_held = 0xFFFF;  // the press that opened it is not a press in it
   g_active = true;
@@ -501,7 +511,7 @@ REX_EXTERN(__imp__sub_8258AC48);
 
 // XamShowKeyboardUI(user, flags, default text, title, description, buffer, buffer length, overlapped)
 REX_HOOK_RAW(sub_8258AC48) {
-  if (!REXCVAR_GET(ac4_game_keyboard) || !g_created.load()) {
+  if (!REXCVAR_GET(ac4_game_keyboard) || !g_created.load() || REXCVAR_GET(ac4_keyboard_only)) {
     __imp__sub_8258AC48(ctx, base);
     return;
   }
