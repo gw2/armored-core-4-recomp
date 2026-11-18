@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1a
+
+ONLINE discovery tested through a NAT with Docker (no code change; tools
+at_test.ps1 and tools
+atnet\joiner.py).
+
+- Setup: the game runs as an ONLINE host on this PC (CREATE MATCH). In Docker Desktop, a stand-in joiner (a Python script sending the game's 12-byte session search from source port 5003) sits behind a Linux router container (iptables MASQUERADE with --random, so the source port is rewritten); the router's outside faces the host through host.docker.internal.
+- Watched: the router's outside saw the search leave as 172.28.0.2:39449 (not 5003) and the 361-byte announcement come back to that port; the joiner received it (exit code 0). The host logged the search as coming from a changed address and port (Docker Desktop adds its own NAT: 127.0.0.1:51070 here) and answered exactly that address and port ("[broadcast sent to a peer]"), so the answer survives a NAT that changes the source port.
+- What it does not cover: the real game as the joiner, the session on port 5002 and the match traffic on 6001 across a NAT, a real router, or more than two players. pfSense and OPNsense cannot run in Docker (FreeBSD needs a VM), and both game copies on one PC would not cross a router anyway.
+- Found while building it: a container on two Docker networks gets its default route through the last network joined (here the LAN side), so the "router" sent traffic back out the wrong way and nothing was translated (the router's MASQUERADE counter stayed at 0). The script now sets the router's default route through the outside gateway; check the counter and the router's tcpdump when changing it.
+
 ## 0.5.1
 
 ONLINE: connect to a match by IP address. The "Xbox Live" button of the MULTIPLAYER menu (greyed out: there is no Xbox Live) is now ONLINE. New file ac4/src/ac4_online.cpp.
