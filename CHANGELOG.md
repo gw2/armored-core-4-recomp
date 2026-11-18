@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.99b
+
+SYSTEM LINK: a match starts and runs between the two copies (no code change; tested with tools\mp2.ps1).
+
+- Correction to 0.4.99a: the mouse does press READY on the joined side. The click had missed only because the joined side's lobby has fewer buttons (READY sits lower than on the host's), so my test coordinate hit nothing (menu y 184 instead of 158).
+- Watched: B READY (its row shows Ready), A START ("Starting Sortie"), then both copies load the mission and reach the battle: A shows its own AC with the other player's score (2P 45670), B shows the mirror (1P 36892), the timers agree to within two seconds (04:18 / 04:16) and both copies stay responsive, with match traffic on port 6001 (56-byte packets, header F5 01 00 01) beside the 5002 session packets.
+- Not checked: that movement and shots cross between the copies (no pad input was sent), the other AC appearing on screen, the end of the match and the return to the lobby, ending with the user's controller, two real PCs. Copy B draws its AC as a black silhouette (copy A's looks right); not investigated (copy B has a fresh shader cache and a different profile).
+
 ## 0.4.99a
 
 SYSTEM LINK: two copies of the game on one PC find each other, join and share a lobby (0.5.0 work, first part). New file ac4/src/ac4_netlog.cpp.

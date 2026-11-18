@@ -157,7 +157,8 @@ Plan (decided 2026-11-14):
 - [x] Research: whether the game has any LAN/system-link path, or is Live-only (it has one: MULTIPLAYER > SYSTEM LINK > ENTER MATCH / CREATE MATCH; split-screen also exists)
 - [x] 0.5.0: two copies on one PC see each other's created match (system link discovery: the SDK's sockets, broadcast, XNet key/address calls) (done in 0.4.99a: ENTER MATCH finds a created match, see the CHANGELOG)
 - [x] 0.5.0: join the match and reach the lobby (two copies on one PC, 0.4.99a; tools\mp2.ps1)
-- [ ] 0.5.0: READY from the joined side, START from the host, and a full match between two copies (the loading and in-match packets are not traced yet; log with --ac4_log_net=true; the mouse does not press READY on the joined side: "click hit nothing" with the lobby dialog 82044628 on copy B; ac4_net_peers and ac4_net_ip are for two copies on one PC, with nothing set a real LAN broadcast is used, untested between two PCs)
+- [x] 0.5.0: READY, START and the mission loads on both copies (0.4.99b)
+- [ ] 0.5.0: check a full match between two copies: movement and shots crossing, the other AC visible, the end of the match and the return to the lobby; copy B draws its AC black (find out why); two real PCs (a real LAN broadcast is untested; ac4_net_ip / ac4_net_peers are for two copies on one PC, with nothing set the PC's LAN address is used)
 - [ ] Both players forced onto the same regulation version
 - [ ] 0.5.1: direct connection by IP address
 - [ ] 0.5.1: possibly peer-to-peer matchmaking (finding matches over the internet, NAT traversal)
