@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.4
+
+Leftovers of the ONLINE menu: the title strip reads ONLINE, the Live-only buttons say so, and more of the flow was watched.
+
+- The title strip of the ONLINE menu said "Xbox Live". It is a picture in match.xpr (the 512x128 Xbox 360 texture number 9: tiled, byte-swapped DXT5; the data starts 12 bytes after the header size), not text. The menu patch (ac4_menu_patch.cpp) now also rebuilds the "match" bundle in the cache folder: the lettering of the "ONLINE" strip that the 512x512 atlas (texture 1) already has is pasted on the title strip's own gradient, and only the 46 x 9 blocks it touches are written again; anything unexpected in the file and the bundle is left as the game has it. Built from the player's own game files at install time; none of the game's pictures is stored in the project. (The SYSTEM LINK title picture is unchanged.) Tools: tools\xtex.py (decode of the XPR2 textures), tools\title_proto.py (the prototype of the edit).
+- RANKED MATCH, TRADE and LEADERBOARDS (they need Xbox Live) now show "Not available: this needs Xbox Live." as their help text; pressing them still does nothing. (Greying the buttons like the game greys a button was tried: the flag the game sets on its own greyed Xbox Live button was already set on these, so it changed nothing.)
+- tools\mp2.ps1: -Quick (copy B joins with QUICK MATCH instead of CUSTOM MATCH) and -PortB n (copy B uses another port than A).
+- Watched (two copies on one PC): QUICK MATCH finds the host (the form's CONNECT) and joins the lobby (members Unknown and Heero Yuy); READY on B shows "Ready" in the host's lobby; START on the host starts the mission on both copies (each shows its own AC, its AP, the timer, and the other player's AP: "2P 45670" / "1P 36892"). With a virtual pad: the form's ADDRESS opened the numpad, X deleted, the digits 10.0.0.5 were typed and START accepted them; CONNECT BY changed to DNS NAME with right, ADDRESS then opened the full keyboard and "localhost" was typed with the pad. A different port on the two sides: copy B says "No sessions found. Select Create Match to create a new session, or try again later." (the game's own message). The title strip reads ONLINE on the game screen.
+- Not verified: the AC moving on one copy was seen once (the stick forward moved copy A's AC away) but the other copy's view of that AC, shots, damage and the end of the match were not; copy B's AC black; the PC keyboard on the form (a real keyboard would have had to be used); MATCHMAKING (no server); more than two players; two real PCs.
+
 ## 0.5.3
 
 A connect form for ONLINE: choose how to connect, see the address, set a port; the keyboard only comes up when a row is chosen.

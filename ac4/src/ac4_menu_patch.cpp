@@ -58,7 +58,7 @@ using Bytes = std::vector<uint8_t>;
 
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 28";
+constexpr char kStamp[] = "ac4-system-menu-patch 29";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -1392,6 +1392,135 @@ struct BundleFile {
   Bytes data;
 };
 
+
+// ---- the Xbox Live title picture: "Xbox Live" becomes "ONLINE" ----
+// match.xpr holds the MULTIPLAYER screens' pictures as Xbox 360 textures (tiled, 16-bit byte-swapped DXT blocks). The title strip
+// "Xbox Live" is the top strip of the 512x128 texture number 9; the atlas number 1 (512x512) already has an "ONLINE" strip drawn in the
+// same style. The lettering of that strip is pasted on the title strip's own background, and only the blocks it touches are written
+// again, so the rest of the file stays as it is.
+uint32_t TiledOffset(uint32_t x, uint32_t y, uint32_t width, uint32_t log2_bpp) {
+  width = (width + 31) & ~31u;
+  const uint32_t macro = ((x >> 5) + (y >> 5) * (width >> 5)) << (log2_bpp + 7);
+  const uint32_t micro = ((x & 7) + ((y & 0xE) << 2)) << log2_bpp;
+  const uint32_t off = macro + ((micro & ~0xFu) << 1) + (micro & 0xF) + ((y & 1) << 4);
+  return ((off & ~0x1FFu) << 3) + ((y & 16) << 7) + ((off & 0x1C0) << 2) + (((((y & 8) >> 2) + (x >> 3)) & 3) << 6) + (off & 0x3F);
+}
+
+struct XprTexture {
+  uint32_t width = 0, height = 0, format = 0;
+  size_t base = 0;  // file offset of the texels
+};
+
+bool FindXprTexture(const Bytes& x, uint32_t index, XprTexture& t) {
+  if (x.size() < 32 || std::memcmp(x.data(), "XPR2", 4) != 0) return false;
+  const uint32_t count = Be32(x, 12);
+  if (index >= count || 16 + size_t(index + 1) * 16 > x.size()) return false;
+  if (std::memcmp(x.data() + 16 + size_t(index) * 16, "TX2D", 4) != 0) return false;
+  const uint32_t off = Be32(x, 16 + size_t(index) * 16 + 4);
+  if (size_t(off) + 52 > x.size()) return false;
+  const uint32_t d1 = Be32(x, off + 44), d2 = Be32(x, off + 48);
+  t.format = d1 & 0x3F;
+  t.width = (d2 & 0x1FFF) + 1;
+  t.height = ((d2 >> 13) & 0x1FFF) + 1;
+  t.base = size_t(Be32(x, 4)) + 12 + ((d1 >> 12) << 12);
+  return t.base + size_t(t.width / 4) * (t.height / 4) * 16 <= x.size();
+}
+
+struct Rgb { int r, g, b; };
+
+Rgb Color565(uint16_t v) {
+  const int r = (v >> 11) & 31, g = (v >> 5) & 63, b = v & 31;
+  return {(r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)};
+}
+
+// The block's file offset (the block is 16 bytes: alpha, then 8 bytes of colours; each 16-bit word is stored byte-swapped).
+size_t BlockOffset(const XprTexture& t, uint32_t bx, uint32_t by) { return t.base + TiledOffset(bx, by, t.width / 4, 4); }
+
+Rgb TexelAt(const Bytes& x, const XprTexture& t, uint32_t px, uint32_t py) {
+  const size_t o = BlockOffset(t, px / 4, py / 4) + 8;
+  uint8_t b[8];
+  for (int i = 0; i < 8; i += 2) { b[i] = x[o + i + 1]; b[i + 1] = x[o + i]; }
+  const uint16_t c0 = uint16_t(b[0] | (b[1] << 8)), c1 = uint16_t(b[2] | (b[3] << 8));
+  const uint32_t bits = b[4] | (b[5] << 8) | (b[6] << 16) | (uint32_t(b[7]) << 24);
+  const Rgb p0 = Color565(c0), p1 = Color565(c1);
+  Rgb pal[4] = {p0, p1, {0, 0, 0}, {0, 0, 0}};
+  if (c0 > c1) {
+    pal[2] = {(2 * p0.r + p1.r) / 3, (2 * p0.g + p1.g) / 3, (2 * p0.b + p1.b) / 3};
+    pal[3] = {(p0.r + 2 * p1.r) / 3, (p0.g + 2 * p1.g) / 3, (p0.b + 2 * p1.b) / 3};
+  } else {
+    pal[2] = {(p0.r + p1.r) / 2, (p0.g + p1.g) / 2, (p0.b + p1.b) / 2};
+  }
+  return pal[(bits >> (2 * ((py % 4) * 4 + (px % 4)))) & 3];
+}
+
+// Writes the colour half of a block (the alpha half is left as it is).
+void PutColorBlock(Bytes& x, const XprTexture& t, uint32_t bx, uint32_t by, const Rgb (&p)[16]) {
+  int lo = 0, hi = 0;
+  auto lum = [](const Rgb& c) { return 0.3 * c.r + 0.59 * c.g + 0.11 * c.b; };
+  for (int i = 1; i < 16; ++i) {
+    if (lum(p[i]) < lum(p[lo])) lo = i;
+    if (lum(p[i]) > lum(p[hi])) hi = i;
+  }
+  auto to565 = [](const Rgb& c) { return uint16_t(((c.r >> 3) << 11) | ((c.g >> 2) << 5) | (c.b >> 3)); };
+  uint16_t c0 = to565(p[hi]), c1 = to565(p[lo]);
+  if (c0 == c1) { if (c0 > 0) --c1; else c0 = 1; }
+  if (c0 < c1) std::swap(c0, c1);
+  const Rgb p0 = Color565(c0), p1 = Color565(c1);
+  const Rgb pal[4] = {p0, p1, {(2 * p0.r + p1.r) / 3, (2 * p0.g + p1.g) / 3, (2 * p0.b + p1.b) / 3},
+                      {(p0.r + 2 * p1.r) / 3, (p0.g + 2 * p1.g) / 3, (p0.b + 2 * p1.b) / 3}};
+  uint32_t bits = 0;
+  for (int i = 0; i < 16; ++i) {
+    int best = 0, best_d = 1 << 30;
+    for (int k = 0; k < 4; ++k) {
+      const int d = (p[i].r - pal[k].r) * (p[i].r - pal[k].r) + (p[i].g - pal[k].g) * (p[i].g - pal[k].g) + (p[i].b - pal[k].b) * (p[i].b - pal[k].b);
+      if (d < best_d) { best_d = d; best = k; }
+    }
+    bits |= uint32_t(best) << (2 * i);
+  }
+  const uint8_t b[8] = {uint8_t(c0), uint8_t(c0 >> 8), uint8_t(c1), uint8_t(c1 >> 8), uint8_t(bits), uint8_t(bits >> 8), uint8_t(bits >> 16), uint8_t(bits >> 24)};
+  const size_t o = BlockOffset(t, bx, by) + 8;
+  for (int i = 0; i < 8; i += 2) { x[o + i] = b[i + 1]; x[o + i + 1] = b[i]; }
+}
+
+bool PatchTitleBanner(std::vector<BundleFile>& files) {
+  BundleFile* xpr = nullptr;
+  for (BundleFile& f : files) {
+    if (f.name.size() > 4 && f.name.compare(f.name.size() - 4, 4, ".xpr") == 0) xpr = &f;
+  }
+  if (!xpr) return false;
+  XprTexture title, atlas;
+  if (!FindXprTexture(xpr->data, 9, title) || title.width != 512 || title.height != 128 || title.format != 0x14) return false;  // DXT5
+  if (!FindXprTexture(xpr->data, 1, atlas) || atlas.width != 512 || atlas.height != 512 || atlas.format != 0x13) return false;   // DXT3
+  Bytes& x = xpr->data;
+  // Where the old and the new lettering are (watched on the decoded pictures): "Xbox Live" at x 154..329, y 15..43 of the strip;
+  // "ONLINE" at x 110..256, y 75..102 of the atlas; clean background rows 10 (strip) and 70 (atlas).
+  constexpr int kDx = 58, kDy = -60;  // atlas x + 58, y - 60 = strip position (the two centres line up)
+  constexpr int kX0 = 152, kX1 = 336, kY0 = 12, kY1 = 48;
+  // Not the picture expected? Leave the file alone.
+  auto dark = [](const Rgb& c) { return c.r + c.g + c.b < 180; };
+  bool old_text = false, new_text = false;
+  for (int y = 16; y < 40 && !old_text; ++y) for (int xx = 160; xx < 320; ++xx) if (dark(TexelAt(x, title, xx, y))) { old_text = true; break; }
+  for (int y = 78; y < 100 && !new_text; ++y) for (int xx = 112; xx < 256; ++xx) if (dark(TexelAt(x, atlas, xx, y))) { new_text = true; break; }
+  const Rgb ref = TexelAt(x, title, 200, 10);
+  if (!old_text || !new_text || ref.r < 150) return false;
+  for (int by = kY0 / 4; by < kY1 / 4; ++by) {
+    for (int bx = kX0 / 4; bx < kX1 / 4; ++bx) {
+      Rgb p[16];
+      for (int j = 0; j < 4; ++j) {
+        for (int i = 0; i < 4; ++i) {
+          const int px = bx * 4 + i, py = by * 4 + j;
+          const Rgb bg_t = TexelAt(x, title, px, 10);
+          const Rgb bg_s = TexelAt(x, atlas, px - kDx, 70), p_s = TexelAt(x, atlas, px - kDx, py - kDy);
+          auto mix = [](int bt, int ps, int bs) { return std::clamp(bs ? int(std::lround(double(bt) * ps / bs)) : bt, 0, 255); };
+          p[j * 4 + i] = {mix(bg_t.r, p_s.r, bg_s.r), mix(bg_t.g, p_s.g, bg_s.g), mix(bg_t.b, p_s.b, bg_s.b)};
+        }
+      }
+      PutColorBlock(x, title, bx, by, p);
+    }
+  }
+  return true;
+}
+
 bool Fail(const char* why) {
   REXLOG_WARN("[ac4] menu: System menu not patched ({}); the added rows will be missing.", why);
   return false;
@@ -1404,7 +1533,8 @@ namespace {
 // Patches the layout inside one menu bundle (name.000, .001, ...) and writes
 // the result to the cache folder, where the game prefers it to its own copy.
 bool InstallBundle(const std::filesystem::path& game_root, const std::filesystem::path& title_cache,
-                   const std::string& bundle, const std::function<bool(Layout&)>& patch) {
+                   const std::string& bundle, const std::function<bool(Layout&)>& patch,
+                   const std::function<bool(std::vector<BundleFile>&)>& patch_files = nullptr) {
   std::error_code ec;
   const auto source_dir = game_root / kBundleFolder;
   const auto dest_dir = title_cache / kBundleFolder;
@@ -1499,6 +1629,7 @@ bool InstallBundle(const std::filesystem::path& game_root, const std::filesystem
     return Fail("the layout is not as expected");
   }
   drb->data = layout.Build();
+  if (patch_files && !patch_files(files)) return Fail("the pictures are not as expected");
 
   // Rebuild the parts that hold files, and the index.
   std::map<uint32_t, Bytes> payloads;
@@ -1562,5 +1693,7 @@ bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
   // SAVE GAME, LOAD GAME and DELETE GAME lose their CHANGE STORAGE hint. If
   // this one fails the game simply keeps its own copy.
   InstallBundle(game_root, title_cache, "menusystem", BlankStorageHint);
+  // The MULTIPLAYER screens: the title strip "Xbox Live" reads ONLINE (the button is called that).
+  InstallBundle(game_root, title_cache, "match", [](Layout&) { return true; }, PatchTitleBanner);
   return system_menu;
 }

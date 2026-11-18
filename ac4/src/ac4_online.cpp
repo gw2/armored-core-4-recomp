@@ -153,6 +153,7 @@ std::string NormalizeIp(const std::string& t) {
   return octets == 4 ? out : t;
 }
 
+std::atomic<bool> g_in_live{false};  // between pressing ONLINE and the SYSTEM LINK press that takes over (our own or the player's)
 std::atomic<int> g_port{5003};  // ONLINE: the game's discovery port (5003 by default); its other ports move by the same amount
 
 void AskConnect(bool host, const std::string& error);
@@ -210,7 +211,7 @@ void StartHost() {
 
 // Guest copies of the texts (UTF-16, big-endian), made once.
 uint32_t GuestText(uint8_t* base, int which, const char16_t* text) {
-  static uint32_t addr[3] = {0, 0, 0};
+  static uint32_t addr[4] = {0, 0, 0, 0};
   if (!addr[which]) {
     size_t n = 0;
     while (text[n]) ++n;
@@ -268,6 +269,7 @@ REX_HOOK_RAW(sub_8249C270) {
   if (!REXCVAR_GET(ac4_online)) return;
   if (id == kTextOnline) ctx.r3.u32 = GuestText(base, 0, u"ONLINE");
   else if (id == kTextOnlineHelp) ctx.r3.u32 = GuestText(base, 1, u"Connect to a match over the internet\nby typing the host's IP address");
+  else if ((id == 10320 || id == 10322 || id == 10323) && g_in_live.load()) ctx.r3.u32 = GuestText(base, 3, u"Not available: this needs Xbox Live.");  // (RANKED MATCH, TRADE, LEADERBOARDS)
   else if (id == kTextSystemLinkMatch && g_active.load()) ctx.r3.u32 = GuestText(base, 2, u"ONLINE MATCH");
 }
 
@@ -275,7 +277,6 @@ REX_HOOK_RAW(sub_8249C270) {
 // 0 = the MULTIPLAYER menu, 1 = the Xbox Live menu, 2 = the second menu: PLAYER MATCH (QUICK / CUSTOM / CREATE MATCH) with the scene's
 // flag at +0x1B0 clear, SYSTEM LINK (ENTER / CREATE MATCH) with it set.
 std::atomic<uint32_t> g_scene{0};
-std::atomic<bool> g_in_live{false};  // between pressing ONLINE and the SYSTEM LINK press that takes over (our own or the player's)
 constexpr uint32_t kPageWord = 0x30D3C, kSystemLinkFlag = 0x1B0;
 constexpr uint32_t kRankedId = 0x1B6C, kTradeId = 0x1B6E, kLeaderboardsId = 0x1B6F;      // the Xbox Live menu (PLAYER MATCH is 0x1B6D)
 constexpr uint32_t kQuickId = 0x1B7A, kCustomId = 0x1B76, kCreateId = 0x1B77;           // PLAYER MATCH

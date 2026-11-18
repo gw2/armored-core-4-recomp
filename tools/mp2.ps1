@@ -5,7 +5,7 @@
 #                      A's address (127.0.0.1) and ENTER MATCH. Add -Announce to make A announce a private address (10.9.9.9), as a host
 #                      behind NAT does: B must reach it with the address typed instead.
 # Logs: A ac4\run.log, B C:\Users\GW2\ac4_prof_b\b.log. The windows are 1280x720 and share the mouse, so do not touch it meanwhile.
-param([switch]$NoEnter, [switch]$Online, [switch]$Announce, [switch]$NoForm, [int]$Port = 0, [string]$BHost = '127.0.0.1')
+param([switch]$NoEnter, [switch]$Online, [switch]$Announce, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$PortB = 0, [string]$BHost = '127.0.0.1')
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
 $dir = Split-Path $exe
@@ -17,6 +17,7 @@ if (-not $Online) { $common += '--ac4_net_peers=127.0.0.1,127.0.0.2' }
 $extraA = @(); $extraB = @()
 # (the connect form is used: B's form starts with the last address, 127.0.0.1 in online.txt; add -NoForm to skip it with the test settings)
 if ($Online -and $Port) { $extraA += "--ac4_online_port=$Port"; $extraB += "--ac4_online_port=$Port" }   # (the form's PORT starts with it: both sides use the same shifted ports)
+if ($Online -and $PortB) { $extraB = @($extraB | Where-Object { $_ -notlike '--ac4_online_port=*' }) + "--ac4_online_port=$PortB" }   # (a different port on B: the two cannot find each other)
 if ($Online) { $extraB += "--ac4_online_host=$BHost" }   # (the form's address starts with it)
 if ($Online -and $NoForm) { $extraA += '--ac4_online_ask=false'; $extraB += '--ac4_online_ask=false' }
 if ($Announce) { $extraA += '--ac4_net_announce=10.9.9.9' }
@@ -32,5 +33,5 @@ $press = if ($Online) { "go 210,164 1500" } else { "go 210,226 1500" }   # ONLIN
 $aSteps = if ($Online) { "$press; go 210,222 1500; go 210,336 2000; " + $(if ($NoForm) { "wait 5000" } else { "go 344,333 6000" }) + "; go 209,636 1500; wait 4000; shot mp2_a" } else { "$press; go 210,250 2500; go 209,636 1500; wait 4000; shot mp2_a" }
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps "$toMp; $aSteps"
 $env:NAV_PID = "$($b.Id)"; $env:NAV_LOG = "C:\Users\GW2\ac4_prof_b\b.log"
-$enter = if ($NoEnter) { "" } elseif ($Online) { "; $press; go 210,222 1500; go 210,259 2000; " + $(if ($NoForm) { "wait 7000" } else { "go 344,461 9000" }) + "; shot mp2_b" } else { "; $press; go 210,171 6000; shot mp2_b" }   # (ONLINE: PLAYER MATCH > CUSTOM MATCH: the port asks / uses the address, presses SYSTEM LINK and ENTER MATCH)
+$enter = if ($NoEnter) { "" } elseif ($Online) { "; $press; go 210,222 1500; go 210,$(if ($Quick) { 182 } else { 259 }) 2000; " + $(if ($NoForm) { "wait 7000" } else { "go 344,461 9000" }) + "; shot mp2_b" } else { "; $press; go 210,171 6000; shot mp2_b" }   # (ONLINE: PLAYER MATCH > CUSTOM MATCH: the port asks / uses the address, presses SYSTEM LINK and ENTER MATCH)
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps "$toMp$enter"
