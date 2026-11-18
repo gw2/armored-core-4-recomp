@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.5b
+
+The server is running on the TrueNAS box for testing the client side.
+
+- Deployed with docker compose to /mnt/SSD1TB/ac4-server on the NAS (192.168.1.29), port 8080, restart unless-stopped. From the PC: /v1/health answered, a player registered, a match was listed and fetched; the listing showed the PC's real address (192.168.1.199), so the Docker NAT problem of Docker Desktop does not happen there. A test player "LanTest" is in its database (it has no games, so it is not on the leaderboard).
+- Plain HTTP, LAN only: not exposed to the internet.
+
 ## 0.5.5a
 
 The server runs in a Docker container.
