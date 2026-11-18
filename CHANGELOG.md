@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.5
+
+The server side for matchmaking and leaderboards: the server only (serverc4_server.py); the game does not talk to it yet.
+
+- serverc4_server.py: Python standard library only (HTTP + JSON + SQLite). Players register once for a name and a secret key (only a hash of the key is stored). A host lists its match (the server takes the host's address from the connection, so a host cannot list someone else's address); the listing lives 60 seconds and is kept alive by heartbeats, with the player count; searchers get the open matches (not full, same game version). The server never carries game traffic: the game connects to the listed address and port as ONLINE does now.
+- Leaderboard: players who join a match register with the server; after the match each of the two players reports win or loss, and the result is counted only when the two reports agree (one win, one loss). Rating is Elo-style (start 1000, 24-point K). Both claiming a win is not counted. This stops a single player from inventing wins; it does not stop two players agreeing to cheat together.
+- Limits: 3 listings per address, 20 registrations per address per hour, names of 1 to 24 simple characters, bodies of 4 KB. --trust-proxy takes the client address from X-Forwarded-For (only behind your own proxy).
+- Tests: server	est_server.py (6 tests: listing, heartbeat, expiry, removal, authentication, validation, results counted only when both agree, a disagreement, the listing limit); run with `python -I server	est_server.py`.
+- Not done: the game's side (the MATCHMAKING row of the connect form, QUICK MATCH asking the server, the host listing its match, reporting the result, a LEADERBOARDS screen); where the server runs; NAT traversal (a host behind a router still has to forward its port); the server's address is not yet a setting.
+
 ## 0.5.4
 
 Leftovers of the ONLINE menu: the title strip reads ONLINE, the Live-only buttons say so, and more of the flow was watched.

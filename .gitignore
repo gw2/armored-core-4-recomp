@@ -15,3 +15,6 @@
 /ac4/codegen_console.txt
 CMakeUserPresets.json
 __pycache__/
+
+server/*.db
+server/__pycache__/

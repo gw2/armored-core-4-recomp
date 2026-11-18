@@ -165,6 +165,10 @@ Plan (decided 2026-11-14):
 - [ ] 0.5.0: check a full match between two copies: movement and shots crossing, the other AC visible, the end of the match and the return to the lobby; copy B draws its AC black (find out why); two real PCs (a real LAN broadcast is untested; ac4_net_ip / ac4_net_peers are for two copies on one PC, with nothing set the PC's LAN address is used)
 - [ ] Both players forced onto the same regulation version
 - [ ] 0.5.1: direct connection by IP address
+- [x] 0.5.5: matchmaking + leaderboard server (serverc4_server.py, tested): listings with heartbeat, results counted when both players agree
+- [ ] 0.5.6: the game's side of matchmaking: server address setting, the form's MATCHMAKING row, QUICK MATCH asks the server, the host lists its match and heartbeats, joining registers
+- [ ] 0.5.7: results reported to the server at the end of a match; a LEADERBOARDS screen (the Xbox Live LEADERBOARDS button is "not available" today)
+- [ ] Matchmaking: NAT traversal (a host behind a router still forwards its port); where the server runs
 - [ ] 0.5.1: possibly peer-to-peer matchmaking (finding matches over the internet, NAT traversal)
 - [ ] Stand in for the Live services the lobby depends on if they turn out to be needed (profile sign-in, "latest regulations" gate)
 - [ ] Test a full match between two PCs
