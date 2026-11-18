@@ -6,6 +6,8 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
+#include <string>
 
 #include <rex/ui/imgui_drawer.h>
 
@@ -18,3 +20,8 @@ bool Ac4KeyboardActive();
 // Called from the pad read (XamInputGetState): while the keyboard is up, the pad's buttons go to it and the game sees none.
 // `state` is the guest XINPUT_STATE (wButtons at +4, big-endian).
 void Ac4KeyboardFilterPad(uint8_t* base, uint32_t user, uint32_t state);
+
+// Opens the keyboard for the port's own use (the ONLINE address, see ac4_online.cpp). `done(accepted, text)` runs on a game thread
+// when the keyboard closes. False if a keyboard is already up. The text is limited to max_chars - 1 characters.
+bool Ac4KeyboardRequest(const std::u16string& title, const std::u16string& description, const std::u16string& initial,
+                        uint32_t max_chars, std::function<void(bool, const std::u16string&)> done);

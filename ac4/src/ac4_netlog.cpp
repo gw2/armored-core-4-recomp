@@ -11,7 +11,9 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <chrono>
 #include <cstring>
+#include <mutex>
 #include <random>
 #include <vector>
 #include <string>
@@ -23,6 +25,8 @@
 #include <rex/system/kernel_state.h>
 #include <rex/system/xsocket.h>
 
+#include "ac4_online.h"
+
 REXCVAR_DEFINE_BOOL(ac4_log_net, false, "AC4", "Log every socket and XNet call the game makes (testing)");
 
 REXCVAR_DEFINE_BOOL(ac4_net_link, true, "AC4", "SYSTEM LINK: report an Ethernet link to the game (the SDK reports none, so the game never tried the network)");
@@ -31,6 +35,8 @@ REXCVAR_DEFINE_BOOL(ac4_net_reuse, true, "AC4", "SYSTEM LINK: bind sockets with 
 
 REXCVAR_DEFINE_STRING(ac4_net_ip, "", "AC4",
                       "SYSTEM LINK: this copy's own IPv4 address (empty: the PC's LAN address). Two copies on one PC use 127.0.0.1 and 127.0.0.2");
+REXCVAR_DEFINE_STRING(ac4_net_announce, "", "AC4",
+                      "SYSTEM LINK / ONLINE: the address this copy announces in its XNADDR instead of its own (testing: a host behind NAT announces a private address)");
 REXCVAR_DEFINE_STRING(ac4_net_peers, "", "AC4",
                       "SYSTEM LINK: comma-separated addresses the session search is sent to instead of a LAN broadcast (empty: broadcast), e.g. 127.0.0.1,127.0.0.2");
 
@@ -129,6 +135,24 @@ std::vector<uint32_t> Peers() {
   }
   return out;
 }
+// ONLINE host: the game answers a search with a broadcast on the LAN, which never reaches a player on the internet. The answer is
+// sent to whoever searched instead: the sources of the 12-byte search datagrams seen in the last few seconds.
+struct Searcher { uint32_t ip; uint16_t port; std::chrono::steady_clock::time_point at; };
+std::mutex g_searchers_mutex;
+std::vector<Searcher> g_searchers;
+void NoteSearcher(uint32_t ip, uint16_t port) {
+  std::lock_guard<std::mutex> lock(g_searchers_mutex);
+  const auto now = std::chrono::steady_clock::now();
+  for (auto& s : g_searchers) if (s.ip == ip && s.port == port) { s.at = now; return; }
+  g_searchers.push_back({ip, port, now});
+}
+std::vector<std::pair<uint32_t, uint16_t>> RecentSearchers() {
+  std::lock_guard<std::mutex> lock(g_searchers_mutex);
+  std::vector<std::pair<uint32_t, uint16_t>> out;
+  const auto now = std::chrono::steady_clock::now();
+  for (const auto& s : g_searchers) if (now - s.at < std::chrono::seconds(5)) out.push_back({s.ip, s.port});
+  return out;
+}
 void PutIp(uint8_t* base, uint32_t a, uint32_t ip) {
   base[a] = uint8_t(ip >> 24); base[a + 1] = uint8_t(ip >> 16); base[a + 2] = uint8_t(ip >> 8); base[a + 3] = uint8_t(ip);
 }
@@ -191,7 +215,9 @@ REX_HOOK_RAW(sub_829605F8) {
 REX_HOOK_RAW(sub_82960658) {
   const uint32_t s = ctx.r3.u32, buf = ctx.r4.u32, len = ctx.r5.u32, flags = ctx.r6.u32, to = ctx.r7.u32;
   const bool is_broadcast = to && Be32(base, to + 4) == 0xFFFFFFFFu;
-  if (to && !REXCVAR_GET(ac4_net_ip).empty()) {
+  const uint32_t online_host = Ac4OnlineHostIp();  // ONLINE: the address typed by the player
+  const bool online = Ac4OnlineActive();
+  if (to && (!REXCVAR_GET(ac4_net_ip).empty() || online)) {
     // This copy has its own address (two copies on one PC): the SDK turns the destination of every datagram on a socket flagged for
     // broadcast into the broadcast address (the send then fails as unreachable from a loopback address), so the datagram is sent
     // straight from the host socket: to the peers instead of a broadcast, to the given address otherwise.
@@ -200,15 +226,21 @@ REX_HOOK_RAW(sub_82960658) {
     to_in.sin_family = AF_INET;
     to_in.sin_port = htons(uint16_t((base[to + 2] << 8) | base[to + 3]));
     int sent = -1, e = 0;
-    std::vector<uint32_t> dests;
-    if (is_broadcast) dests = Peers(); else dests.push_back(Be32(base, to + 4));
-    for (uint32_t d : dests) {
+    const uint16_t to_port = uint16_t((base[to + 2] << 8) | base[to + 3]);
+    std::vector<std::pair<uint32_t, uint16_t>> dests;
+    if (is_broadcast && online_host) dests.push_back({online_host, to_port});  // ONLINE: the search goes to the typed address
+    else if (is_broadcast && online) dests = RecentSearchers();                // ONLINE host: the answer goes to whoever searched
+    else if (is_broadcast) { for (uint32_t d : Peers()) dests.push_back({d, to_port}); }
+    else dests.push_back({Be32(base, to + 4), to_port});
+    for (const auto& [d, port] : dests) {
       to_in.sin_addr.s_addr = htonl(d);
+      to_in.sin_port = htons(port);
       const int r = sendto(static_cast<SOCKET>(h), reinterpret_cast<const char*>(base + buf), int(len), int(flags), reinterpret_cast<sockaddr*>(&to_in), sizeof to_in);
       if (r >= 0) sent = r; else e = WSAGetLastError();
       if (On()) REXLOG_INFO("[ac4] net: sendto({}, {} bytes to {}.{}.{}.{}:{}{}) = {} (host error {}) : {}", s, len, d >> 24, (d >> 16) & 255, (d >> 8) & 255, d & 255,
-                            ntohs(to_in.sin_port), is_broadcast ? " [search broadcast to a peer]" : "", r, r < 0 ? e : 0, Hex(base, buf, len));
+                            port, is_broadcast ? " [broadcast sent to a peer]" : "", r, r < 0 ? e : 0, Hex(base, buf, len));
     }
+    if (dests.empty() && is_broadcast) sent = int(len);  // nobody to tell: the broadcast is "sent"
     ctx.r3.s64 = sent >= 0 ? sent : -1;
     return;
   }
@@ -247,6 +279,7 @@ REX_HOOK_RAW(sub_82960638) {
   // The SDK stores the sender's port already in network order into a big-endian field, so the game would read it byte-swapped
   // (5003 as 35603). Swap it back.
   if (r > 0 && from) std::swap(base[from + 2], base[from + 3]);
+  if (r == 12 && from && Ac4OnlineActive() && Ac4OnlineHostIp() == 0) NoteSearcher(Be32(base, from + 4), uint16_t((base[from + 2] << 8) | base[from + 3]));
   if (On() && r > 0) REXLOG_INFO("[ac4] net: recvfrom({}) = {} bytes from {} : {}", s, r, Addr(base, from), Hex(base, buf, uint32_t(r)));
 }
 
@@ -287,7 +320,11 @@ REX_HOOK_RAW(sub_827B7F28) {
   const uint32_t xn = ctx.r3.u32, kid = ctx.r4.u32, ina = ctx.r5.u32;
   __imp__sub_827B7F28(ctx, base);
   // The SDK reports failure (1) and leaves the output alone; the address is the XNADDR's own (a LAN or loopback address).
-  if (REXCVAR_GET(ac4_net_link) && xn && ina) { std::memcpy(base + ina, base + xn, 4); ctx.r3.s64 = 0; }
+  if (REXCVAR_GET(ac4_net_link) && xn && ina) {
+    // ONLINE: the host announces its own (LAN) address, which a player on the internet cannot reach: its address is the one typed.
+    if (const uint32_t host = Ac4OnlineHostIp()) PutIp(base, ina, host); else std::memcpy(base + ina, base + xn, 4);
+    ctx.r3.s64 = 0;
+  }
   if (On()) REXLOG_INFO("[ac4] net: XNetXnAddrToInAddr(xnaddr {}, kid {}) = {} (in_addr {})", Hex(base, xn, 36), Hex(base, kid, 8), ctx.r3.s32, ina ? Hex(base, ina, 4) : "");
 }
 
@@ -301,7 +338,10 @@ REX_HOOK_RAW(sub_827B7F40) {
 REX_HOOK_RAW(sub_827B7F98) {
   const uint32_t xn = ctx.r3.u32;
   __imp__sub_827B7F98(ctx, base);
-  if (REXCVAR_GET(ac4_net_link) && xn) FillXnAddr(base, xn, LocalIp());
+  if (REXCVAR_GET(ac4_net_link) && xn) {
+    const uint32_t announce = ParseIp(REXCVAR_GET(ac4_net_announce));
+    FillXnAddr(base, xn, announce ? announce : LocalIp());
+  }
   if (On()) REXLOG_INFO("[ac4] net: XNetGetTitleXnAddr() = {:X} (xnaddr {})", ctx.r3.u32, Hex(base, xn, 36));
 }
 

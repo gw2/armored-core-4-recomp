@@ -8,6 +8,7 @@
 // own, and the ones added in this port) reacts just as it does to a pad.
 
 #include "ac4_mouse_menu.h"
+#include "ac4_online.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1856,7 +1857,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       // What A does on a button: its owner presses the control with its id (the same call, no pad involved).
       ctx.r3.u64 = Load32(base, hit.control + 0xC);
       ctx.r4.u64 = Load32(base, hit.control + 4);
-      __imp__sub_824A4D68(ctx, base);
+      if (!Ac4OnlineButton(base, uint32_t(ctx.r3.u32), uint32_t(ctx.r4.u32))) __imp__sub_824A4D68(ctx, base);
       if (log) REXLOG_INFO("[ac4] mouse menu: pressed {:X} directly", hit.id);
     } else if (key == kKeyLeft || key == kKeyRight || key == kKeyLB || key == kKeyRB) {
       KeyOrPad(ctx, base, dialog, key);

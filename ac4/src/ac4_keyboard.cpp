@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -45,6 +46,7 @@ struct Session {
   bool accepted = false;
   uint32_t user = 0, buffer = 0, buffer_len = 0, overlapped = 0;
   std::u16string text, title, description;
+  std::function<void(bool, const std::u16string&)> callback;  // a request made by the port itself (no guest buffer)
   bool shift = false;
   int selected = 0;
 };
@@ -127,6 +129,7 @@ void Complete(Session s) {
     g_base[s.buffer + n * 2] = g_base[s.buffer + n * 2 + 1] = 0;
   }
   if (s.overlapped && g_kernel) g_kernel->CompleteOverlappedImmediate(s.overlapped, s.accepted ? 0 : kErrorCancelled);
+  const auto callback = s.callback;
   g_wait_release = true;
   g_last_user = s.user;
   g_active = false;
@@ -135,6 +138,7 @@ void Complete(Session s) {
     g_session = Session{};
   }
   g_cv.notify_all();
+  if (callback) callback(s.accepted, s.text);
   if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] keyboard: closed ({}, {} chars)", s.accepted ? "accepted" : "cancelled", s.text.size());
 }
 
@@ -272,6 +276,12 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     std::string title;
     for (char16_t c : title16) title.push_back(c < 128 ? char(c) : '?');
     dl->AddText(font, 34.0f * sc, P(246, 152), white, title.c_str());
+    if (ses.callback && !ses.description.empty()) {  // (the port's own requests carry a note: what to type)
+      std::string note;
+      for (char16_t c : ses.description) note.push_back(c < 128 ? char(c) : '?');
+      const float tw = font->CalcTextSizeA(34.0f * sc, 1e9f, 0.0f, title.c_str()).x;
+      dl->AddText(font, 19.0f * sc, ImVec2(P(246, 0).x + tw + 24.0f * sc, P(0, 164).y), grey, note.c_str());
+    }
     dl->AddLine(P(244, 196), P(1036, 196), grey, 1.0f);
     // the text field
     dl->AddRectFilled(P(244, 212), P(1036, 268), IM_COL32(10, 10, 12, 255));
@@ -378,6 +388,26 @@ void Ac4KeyboardFilterPad(uint8_t* base, uint32_t user, uint32_t state) {
   g_held = b;
   // the game sees nothing meanwhile
   for (uint32_t o = 4; o < 16; ++o) base[state + o] = 0;
+}
+
+bool Ac4KeyboardRequest(const std::u16string& title, const std::u16string& description, const std::u16string& initial,
+                        uint32_t max_chars, std::function<void(bool, const std::u16string&)> done) {
+  if (!g_created.load()) return false;
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (g_session.active) return false;
+  g_session = Session{};
+  g_session.active = true;
+  g_session.user = 0;
+  g_session.buffer_len = max_chars;
+  g_session.text = initial;
+  if (max_chars && g_session.text.size() >= max_chars) g_session.text.resize(max_chars - 1);
+  g_session.title = title;
+  g_session.description = description;
+  g_session.callback = std::move(done);
+  g_pad_events.clear();
+  g_held = 0xFFFF;  // the press that opened it is not a press in it
+  g_active = true;
+  return true;
 }
 
 REX_EXTERN(__imp__sub_8258AC48);

@@ -150,14 +150,17 @@ Plan (decided 2026-11-14):
   game already has a SYSTEM LINK path (the console version found another console over Ethernet): its
   screen opens since 0.4.98 (ENTER MATCH finds no sessions, CREATE MATCH opens the rules screen), so the
   work is to make a created match visible to a second copy and to run a match.
-- **0.5.1: connect by IP address, and possibly peer-to-peer matchmaking** (a way to find matches without
-  being on the same LAN).
+- **0.5.1: connect by IP address** (done: the "Xbox Live" button is ONLINE; two copies on one PC tested), **and possibly
+  peer-to-peer matchmaking** (a way to find matches without typing an address; needs a small server: see the CHANGELOG 0.5.1 notes).
 
 - [ ] Research: what the game's online mode needs from Xbox Live (sign-in, sessions, matchmaking, NAT, voice) and what the SDK already provides for networking
 - [x] Research: whether the game has any LAN/system-link path, or is Live-only (it has one: MULTIPLAYER > SYSTEM LINK > ENTER MATCH / CREATE MATCH; split-screen also exists)
 - [x] 0.5.0: two copies on one PC see each other's created match (system link discovery: the SDK's sockets, broadcast, XNet key/address calls) (done in 0.4.99a: ENTER MATCH finds a created match, see the CHANGELOG)
 - [x] 0.5.0: join the match and reach the lobby (two copies on one PC, 0.4.99a; tools\mp2.ps1)
 - [x] 0.5.0: READY, START and the mission loads on both copies (0.4.99b)
+- [x] 0.5.1: the "Xbox Live" button of the MULTIPLAYER menu is ONLINE: lit, with its own help text; it asks for the host's address with the on-screen keyboard (empty = host) and goes on to the SYSTEM LINK screen; the search is sent to that address, the host answers whoever searched, and the lobby calls the match ONLINE MATCH (two copies on one PC, mouse and pad, also with a host that announces a private address; tools\mp2.ps1 -Online [-Announce])
+- [ ] 0.5.1: ONLINE over a real network: two PCs (host forwards UDP 5001 to 5003, 5020 and 6001 on its router, or both use a VPN such as Radmin / ZeroTier / Tailscale); the host's reply goes to the searcher's address and port as seen (so a NAT that changes the source port should work), but nothing has crossed a NAT yet. Only a joiner that talks to the host alone is handled (a third player's address in the lobby is their private one)
+- [ ] 0.5.1: ONLINE's SYSTEM LINK screen still says SYSTEM LINK in its title picture and the ENTER MATCH help text (the lobby says ONLINE MATCH); a better flow would press ENTER MATCH itself when an address is typed and CREATE MATCH when it is empty
 - [ ] 0.5.0: check a full match between two copies: movement and shots crossing, the other AC visible, the end of the match and the return to the lobby; copy B draws its AC black (find out why); two real PCs (a real LAN broadcast is untested; ac4_net_ip / ac4_net_peers are for two copies on one PC, with nothing set the PC's LAN address is used)
 - [ ] Both players forced onto the same regulation version
 - [ ] 0.5.1: direct connection by IP address

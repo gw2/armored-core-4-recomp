@@ -29,6 +29,7 @@
 #include "ac4_control_menu.h"
 #include "ac4_keys_menu.h"
 #include "ac4_mouse_menu.h"
+#include "ac4_online.h"
 #include "ac4_video_menu.h"
 
 REXCVAR_DECLARE(int32_t, video_mode_width);
@@ -640,6 +641,7 @@ REX_HOOK_RAW(sub_8258A5F8) {
   Ac4LogUser("InputGetState", user, ctx.r3.u64);
   if (user == 0) Ac4SplitProgress(ctx, base);
   Ac4KeyboardFilterPad(base, user, state);  // while the on-screen keyboard is up, the pad is its own
+  if (user == 0) Ac4OnlineTick(ctx, base);
   if (user == 0 && !Ac4KeyboardActive()) Ac4MouseMenuTick(ctx, base);  // also from here: the router is not called while a prompt is up
   if (state && user == 0 && !Ac4KeyboardActive()) {
     if (const uint16_t extra = Ac4MouseMenuButtons()) {
