@@ -18,7 +18,7 @@ $extraA = @(); $extraB = @()
 # (the connect form is used: B's form starts with the last address, 127.0.0.1 in online.txt; add -NoForm to skip it with the test settings)
 if ($Online -and $Port) { $extraA += "--ac4_online_port=$Port"; $extraB += "--ac4_online_port=$Port" }   # (the form's PORT starts with it: both sides use the same shifted ports)
 if ($Online -and $PortB) { $extraB = @($extraB | Where-Object { $_ -notlike '--ac4_online_port=*' }) + "--ac4_online_port=$PortB" }   # (a different port on B: the two cannot find each other)
-if ($Online) { $extraB += "--ac4_online_host=$BHost" }   # (the form's address starts with it)
+if ($Online) { $extraB += "--ac4_online_host=$BHost", '--ac4_online_dir=C:/Users/GW2/ac4_prof_b' }   # (the form's address starts with it)
 if ($Online -and $NoForm) { $extraA += '--ac4_online_ask=false'; $extraB += '--ac4_online_ask=false' }
 # -Server http://host:port: MATCHMAKING. A lists its match on the server (CREATE MATCH), B's QUICK / CUSTOM MATCH takes the server's first match
 # (B reaches A at 127.0.0.1 instead of the listed LAN address). With -NoForm the server setting is used at once, otherwise the form is used.

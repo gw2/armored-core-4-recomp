@@ -25,6 +25,11 @@ MATCH_TTL = 60          # seconds a listing lives without a heartbeat
 RESULT_TTL = 3600       # seconds a finished match accepts reports
 MAX_BODY = 4096
 NAME_RE = re.compile(r"^[\w .\-]{1,24}$")
+TEXT_RE = re.compile(r"[^\w .\-]")
+
+
+def plain(value, n):
+    return TEXT_RE.sub("", str(value))[:n]
 MAX_LISTINGS_PER_IP = 3
 REGISTER_PER_IP_HOUR = 20
 
@@ -88,8 +93,8 @@ class Store:
             mid = secrets.token_hex(6)
             self.matches[mid] = dict(
                 id=mid, host_id=pid, host_name=pname, ip=ip, port=port,
-                name=str(body.get("name", ""))[:32], rules=str(body.get("rules", ""))[:32],
-                version=str(body.get("version", ""))[:16], max_players=max(2, min(4, int(body.get("max_players", 2)))),
+                name=plain(body.get("name", ""), 32), rules=plain(body.get("rules", ""), 32),
+                version=plain(body.get("version", ""), 16), max_players=max(2, min(4, int(body.get("max_players", 2)))),
                 players=1, participants={pid}, expires=time.time() + MATCH_TTL, closed=0, finished=0)
             return mid
 

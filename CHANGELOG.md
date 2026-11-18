@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.7
+
+A list of the matches on the server, to choose from (CUSTOM MATCH with MATCHMAKING).
+
+- CUSTOM MATCH with CONNECT BY MATCHMAKING now opens a MATCH LIST screen in the game's style: one row per open match (host name, the match's name, players, address and port), JOIN, REFRESH and BACK buttons. Pad: up / down choose, A or START join, X refreshes, B goes back; mouse: pointing at a row chooses it, a click joins it, the buttons work; PC keyboard: arrows, Enter, F5, Esc. BACK returns to the form, REFRESH asks the server again. QUICK MATCH still joins the first match without a list.
+- The server only stores plain text in a match's name, rules and version (letters, digits, space . _ -): the game reads the JSON by hand. (server tests: 7.)
+- Fix: both copies of the game on one PC shared online.txt and online_key.txt (they sit next to the saves, which is one folder for the player), so the second copy read the first's mode, and signed in to the server with the first's key. Hosting no longer overwrites the search's mode and address in online.txt. For two copies on one PC the setting ac4_online_dir keeps both files in another folder (tools\mp2.ps1 sets it for copy B). A single player is unaffected.
+- Watched (two copies on one PC, the server on the TrueNAS, with two extra test listings): B's CUSTOM MATCH showed the list with three matches (Dummy1, Dummy2, PilotA); pointing at the PilotA row highlighted it and a click joined the lobby of A (the log names the match id the server gave to PilotA); REFRESH reloaded the list (two matches once A's listing had gone); BACK returned to the form; QUICK MATCH joined the first match on the list (Dummy1's, which pointed at the same 127.0.0.1) and reached the lobby.
+- Not verified: the pad and PC keyboard on the list (they share the code of the form's events); more than 7 matches (scrolling: written, not seen); the listings' players count stays 1 (the host does not tell the server); two real PCs; every listing in the test pointed at 127.0.0.1 (a test setting), so which row was joined was read from the log, not from a different lobby.
+
 ## 0.5.6
 
 The game's side of matchmaking: CONNECT BY MATCHMAKING finds a match on the server, and a host can list its match there.

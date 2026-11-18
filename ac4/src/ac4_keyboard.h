@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include <rex/ui/imgui_drawer.h>
 
@@ -39,4 +40,12 @@ struct Ac4ConnectResult {
   bool list = true;        // hosting: list the match on the server
   std::string error;       // shown at the top of the form
 };
+// The list of matches the matchmaking server knows (CUSTOM MATCH). `done(index)` runs on a game thread: the chosen match (0 or more),
+// -1 for BACK, -2 for REFRESH. False if the keyboard or form is already up.
+struct Ac4MatchEntry {
+  std::string host_name, name, address;
+  int port = 0, players = 1, max_players = 2;
+};
+bool Ac4MatchListRequest(std::vector<Ac4MatchEntry> matches, std::function<void(int)> done);
+
 bool Ac4ConnectRequest(bool host, const Ac4ConnectResult& initial, const std::string& error, std::function<void(bool, const Ac4ConnectResult&)> done);

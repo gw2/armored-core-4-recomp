@@ -44,6 +44,12 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(call(self.base, "DELETE", "/v1/matches/" + m["id"], None, k)[0], 200)
         self.assertEqual(call(self.base, "GET", "/v1/matches")[1], [])
 
+    def test_free_text_is_plain(self):
+        _, k = self.player("Host")
+        call(self.base, "POST", "/v1/matches", {"port": 5003, "name": 'a"}{b\\ c', "rules": "<x>"}, k)
+        m = call(self.base, "GET", "/v1/matches")[1][0]
+        self.assertEqual((m["name"], m["rules"]), ("ab c", "x"))
+
     def test_listing_expires(self):
         _, k = self.player("Host")
         _, m = call(self.base, "POST", "/v1/matches", {"port": 5003}, k)

@@ -29,6 +29,7 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <vector>
 #include <thread>
 #include <chrono>
 
@@ -49,6 +50,7 @@ REXCVAR_DEFINE_INT32(ac4_online_port, 0, "AC4", "ONLINE: the port the form start
 REXCVAR_DEFINE_STRING(ac4_online_server, "", "AC4", "ONLINE: the matchmaking server the form starts with (http://host:port); testing: with ac4_online_ask=false it is used at once");
 REXCVAR_DEFINE_STRING(ac4_online_name, "Pilot", "AC4", "ONLINE: the name the matchmaking server knows this player by");
 REXCVAR_DEFINE_STRING(ac4_online_mm_host, "", "AC4", "Testing: connect to this address instead of the one the matchmaking server lists (two copies on one PC)");
+REXCVAR_DEFINE_STRING(ac4_online_dir, "", "AC4", "Testing: keep online.txt and online_key.txt in this folder instead of next to the saves (two copies on one PC)");
 REXCVAR_DEFINE_BOOL(ac4_online_ask, true, "AC4", "ONLINE: ask for the address with the keyboard (false: use ac4_online_host at once, for tests)");
 
 REX_EXTERN(__imp__sub_8235F0F0);
@@ -77,8 +79,12 @@ void Store32(uint8_t* base, uint32_t a, uint32_t v) {
   base[a] = uint8_t(v >> 24); base[a + 1] = uint8_t(v >> 16); base[a + 2] = uint8_t(v >> 8); base[a + 3] = uint8_t(v);
 }
 
+std::filesystem::path OnlineDir() {
+  const std::string d = REXCVAR_GET(ac4_online_dir);
+  return d.empty() ? Ac4UserDataRoot() : std::filesystem::path(d);
+}
 std::filesystem::path HostFile() {
-  const auto root = Ac4UserDataRoot();
+  const auto root = OnlineDir();
   return root.empty() ? std::filesystem::path() : root / "online.txt";
 }
 // What the form starts with: the last connection (mode 0 = IP address, 1 = DNS name; address; port).
@@ -162,6 +168,7 @@ std::string NormalizeIp(const std::string& t) {
   return octets == 4 ? out : t;
 }
 
+std::atomic<bool> g_quick{false};    // the search is QUICK MATCH (the first match) and not CUSTOM MATCH (a list)
 std::atomic<bool> g_in_live{false};  // between pressing ONLINE and the SYSTEM LINK press that takes over (our own or the player's)
 std::atomic<int> g_port{5003};  // ONLINE: the game's discovery port (5003 by default); its other ports move by the same amount
 
@@ -226,6 +233,30 @@ std::string JsonValue(const std::string& j, const std::string& key) {
   return v;
 }
 
+// The matches in the server's JSON array (objects of plain strings and numbers: the server strips everything else from them).
+std::vector<Ac4MatchEntry> ParseMatches(const std::string& j, std::vector<std::string>* ids) {
+  std::vector<Ac4MatchEntry> out;
+  size_t i = 0;
+  while ((i = j.find('{', i)) != std::string::npos && out.size() < 50) {
+    const size_t e = j.find('}', i);
+    if (e == std::string::npos) break;
+    const std::string o = j.substr(i, e - i + 1);
+    i = e + 1;
+    Ac4MatchEntry m;
+    m.address = JsonValue(o, "host");
+    m.port = std::atoi(JsonValue(o, "port").c_str());
+    m.host_name = JsonValue(o, "host_name");
+    m.name = JsonValue(o, "name");
+    m.players = std::atoi(JsonValue(o, "players").c_str());
+    m.max_players = std::atoi(JsonValue(o, "max_players").c_str());
+    const std::string id = JsonValue(o, "id");
+    if (id.empty() || m.address.empty() || m.port < 1 || m.port > 65000) continue;
+    out.push_back(m);
+    if (ids) ids->push_back(id);
+  }
+  return out;
+}
+
 std::string ServerBase(std::string s) {
   s = Trim(s);
   while (!s.empty() && s.back() == '/') s.pop_back();
@@ -238,7 +269,7 @@ std::mutex g_key_mutex;
 // This player's key on the server (registered on first use; kept in online_key.txt next to the saves, for that server).
 std::string PlayerKey(const std::string& server, std::string* error) {
   std::lock_guard<std::mutex> lock(g_key_mutex);
-  const auto root = Ac4UserDataRoot();
+  const auto root = OnlineDir();
   const auto f = root.empty() ? std::filesystem::path() : root / "online_key.txt";
   std::string for_server, key, line;
   {
@@ -271,7 +302,8 @@ void SearchDone(uint32_t ip, int port);
 
 // MATCHMAKING search: ask the server for open matches and connect to the first one.
 void SearchServer(Ac4ConnectResult c) {
-  std::thread([c]() {
+  const bool quick = g_quick.load();
+  std::thread([c, quick]() {
     const std::string server = ServerBase(c.server);
     std::string err;
     const std::string key = PlayerKey(server, &err);
@@ -280,28 +312,43 @@ void SearchServer(Ac4ConnectResult c) {
       r = Http("GET", server, std::string("/v1/matches?version=") + kProtocol, key, "");
       if (r.status != 200) err = r.status == 0 ? "The server did not answer" : "The server answered " + std::to_string(r.status);
     }
-    std::string id, address;
-    int port = 0;
+    std::vector<std::string> ids;
+    std::vector<Ac4MatchEntry> matches;
     if (err.empty()) {
-      id = JsonValue(r.body, "id");
-      address = JsonValue(r.body, "host");
-      port = std::atoi(JsonValue(r.body, "port").c_str());
-      if (id.empty() || address.empty() || port < 1 || port > 65000) err = "No matches listed on the server. Host one, or try again later";
+      matches = ParseMatches(r.body, &ids);
+      if (matches.empty()) err = "No matches listed on the server. Host one, or try again later";
     }
     if (!err.empty()) {
       REXLOG_INFO("[ac4] online: matchmaking: {}", err);
       AskConnect(false, err);
       return;
     }
-    if (!REXCVAR_GET(ac4_online_mm_host).empty()) address = REXCVAR_GET(ac4_online_mm_host);
-    const uint32_t ip = Resolve(address);
-    REXLOG_INFO("[ac4] online: matchmaking: match {} at {} port {}", id, address, port);
-    if (!ip) {
-      AskConnect(false, "The listed match has a bad address: " + address);
+    // Join one of them (the match's id, its address and port).
+    auto join = [server, key, ids, matches](int pick) {
+      std::string address = matches[pick].address;
+      const int port = matches[pick].port;
+      if (!REXCVAR_GET(ac4_online_mm_host).empty()) address = REXCVAR_GET(ac4_online_mm_host);
+      const uint32_t ip = Resolve(address);
+      REXLOG_INFO("[ac4] online: matchmaking: match {} at {} port {}", ids[pick], address, port);
+      if (!ip) {
+        AskConnect(false, "The listed match has a bad address: " + address);
+        return;
+      }
+      std::thread([server, key, id = ids[pick]]() { Http("POST", server, "/v1/matches/" + id + "/join", key, ""); }).detach();  // (so the result can be reported later)
+      SearchDone(ip, port);
+    };
+    if (quick) {  // QUICK MATCH: the first one
+      join(0);
       return;
     }
-    Http("POST", server, "/v1/matches/" + id + "/join", key, "");  // (so the result can be reported later)
-    SearchDone(ip, port);
+    // CUSTOM MATCH: the player chooses from the list (BACK: the form again; REFRESH: ask the server again)
+    REXLOG_INFO("[ac4] online: matchmaking: {} matches listed", matches.size());
+    if (!Ac4MatchListRequest(matches, [c, join](int pick) {
+          if (pick >= 0) join(pick);
+          else if (pick == -2) SearchServer(c);
+          else AskConnect(false, "");
+        }))
+      REXLOG_INFO("[ac4] online: the match list is busy");
   }).detach();
 }
 
@@ -333,7 +380,10 @@ void ListOnServer(Ac4ConnectResult c) {
 // The form was accepted. A search resolves the address (a name may not resolve: the form comes back with that said).
 void Connected(const Ac4ConnectResult& r, bool host) {
   if (host) {
-    SaveLast(r);
+    Ac4ConnectResult keep = LoadLast();  // (hosting changes the port and LIST ON SERVER; the search's mode and address stay)
+    keep.port = r.port;
+    keep.list = r.list;
+    SaveLast(keep);
     g_port = r.port;
     g_host_ip = 0;
     g_active = true;
@@ -504,6 +554,7 @@ bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id) {
   if (g_in_live.load() && page == 2 && FindButton(base, dialog, kCreateId)) {
     if (id == kQuickId || id == kCustomId) {
       REXLOG_INFO("[ac4] online: {} MATCH pressed: asking for the address", id == kQuickId ? "QUICK" : "CUSTOM");
+      g_quick = id == kQuickId;
       StartSearch();
       return true;
     }
