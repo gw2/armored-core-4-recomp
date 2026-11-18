@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.3
+
+A connect form for ONLINE: choose how to connect, see the address, set a port; the keyboard only comes up when a row is chosen.
+
+- QUICK MATCH / CUSTOM MATCH now open a form in the game's style (the same panels and orange highlight as the keyboard): CONNECT BY (IP ADDRESS or DNS NAME; MATCHMAKING is listed as not available yet and is skipped), ADDRESS (shows the address; choosing it opens the numpad, or the full keyboard for a name), PORT (shows the port; choosing it opens the numpad), then CONNECT and CANCEL. CREATE MATCH opens the same form with only PORT and HOST / CANCEL. A bad entry stays on the form with the reason in red at the top (not a valid IP address, port outside 1 to 65000); a name that does not resolve brings the form back with "Could not find <name>". Controls: pad (up / down rows, left / right changes the mode or the port by one, A chooses, START connects, B cancels), mouse (rows and buttons under the pointer, left / right half of the mode row), PC keyboard (arrows, Enter, Esc). The last mode, address and port are kept in online.txt next to the saves.
+- The port: the game's own ports (5001, 5002, 5003, 5020 and 6001) are moved by the amount PORT differs from 5003, for the sockets it binds and the datagrams it sends to a fixed port; a datagram received from a moved port is reported to the game with the usual number (it may check it); addresses learned from received datagrams carry their port already. Both players must use the same PORT.
+- Settings for testing: ac4_online_port (the form's starting port), ac4_online_host (the form's starting address), ac4_online_ask=false (no form: use those settings). tools\mp2.ps1 -Online [-Port n] [-BHost name] [-NoForm] runs both copies through the form.
+- Watched (two copies on one PC): A: ONLINE, PLAYER MATCH, CREATE MATCH, the HOST button, lobby; B: ONLINE, PLAYER MATCH, CUSTOM MATCH, the form with ADDRESS 127.0.0.1 (set by a startup setting) and CONNECT, joined the lobby. Same with PORT 6003 on both (the host then listens on 6001 to 6003, 6020 and 7001; the first try failed until the received port was reported as the usual one). Same with CONNECT BY DNS NAME and "localhost". Clicking ADDRESS opened the numpad; 1 2 7 0 0 1 came back as 127.0.0.1 on the form; clicking PORT opened the numpad with 5003. An empty address on CONNECT shows "Not a valid IP address" at the top.
+- Not watched: the pad on the form, the PC keyboard on it, a name typed on the full keyboard, a port different on the two sides (it cannot work), more than two players. MATCHMAKING needs a server and is not built.
+
 ## 0.5.2
 
 ONLINE now opens the game's own Xbox Live menu, and the address is asked inside it (when a search starts), not before it.

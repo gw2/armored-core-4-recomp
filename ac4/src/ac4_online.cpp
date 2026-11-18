@@ -40,8 +40,9 @@
 #include "ac4_userdata.h"
 
 REXCVAR_DEFINE_BOOL(ac4_online, true, "AC4", "MULTIPLAYER: the Xbox Live button is ONLINE, connecting to a match by IP address");
-REXCVAR_DEFINE_STRING(ac4_online_host, "", "AC4", "ONLINE: the address the keyboard starts with (empty: the last one typed)");
+REXCVAR_DEFINE_STRING(ac4_online_host, "", "AC4", "ONLINE: the address the form starts with (empty: the last one used)");
 REXCVAR_DEFINE_INT32(ac4_debug_page, -1, "AC4", "Testing: once the MULTIPLAYER menu is up, ask the game's match-select scene for this page (1 = the Xbox Live submenu); -1: off");
+REXCVAR_DEFINE_INT32(ac4_online_port, 0, "AC4", "ONLINE: the port the form starts with / testing: used when ac4_online_ask is false (0: 5003)");
 REXCVAR_DEFINE_BOOL(ac4_online_ask, true, "AC4", "ONLINE: ask for the address with the keyboard (false: use ac4_online_host at once, for tests)");
 
 REX_EXTERN(__imp__sub_8235F0F0);
@@ -60,7 +61,7 @@ std::atomic<uint32_t> g_host_ip{0};      // the address typed (0: host)
 std::atomic<int> g_pending{0};           // 1: press the SYSTEM LINK button
 std::atomic<bool> g_pressing{false};     // the press in flight is ours
 std::mutex g_mutex;
-std::string g_last_host;
+Ac4ConnectResult g_last;
 bool g_last_loaded = false;
 
 uint32_t Load32(const uint8_t* base, uint32_t a) {
@@ -72,28 +73,39 @@ void Store32(uint8_t* base, uint32_t a, uint32_t v) {
 
 std::filesystem::path HostFile() {
   const auto root = Ac4UserDataRoot();
-  return root.empty() ? std::filesystem::path() : root / "online_host.txt";
+  return root.empty() ? std::filesystem::path() : root / "online.txt";
 }
-std::string LoadLastHost() {
+// What the form starts with: the last connection (mode 0 = IP address, 1 = DNS name; address; port).
+Ac4ConnectResult LoadLast() {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (!g_last_loaded) {
     g_last_loaded = true;
-    g_last_host = REXCVAR_GET(ac4_online_host);
-    if (g_last_host.empty()) {
-      const auto f = HostFile();
-      std::ifstream in(f);
-      if (!f.empty() && in) std::getline(in, g_last_host);
+    g_last.address = REXCVAR_GET(ac4_online_host);
+    if (REXCVAR_GET(ac4_online_port) > 0) g_last.port = REXCVAR_GET(ac4_online_port);
+    const auto f = HostFile();
+    std::ifstream in(f);
+    std::string line;
+    while (!f.empty() && in && std::getline(in, line)) {
+      const size_t eq = line.find('=');
+      if (eq == std::string::npos) continue;
+      const std::string key = line.substr(0, eq), val = line.substr(eq + 1);
+      if (key == "mode") g_last.mode = (val == "1") ? 1 : 0;
+      else if (key == "address" && REXCVAR_GET(ac4_online_host).empty()) g_last.address = val;
+      else if (key == "port" && REXCVAR_GET(ac4_online_port) <= 0) { const int p = std::atoi(val.c_str()); if (p >= 1 && p <= 65000) g_last.port = p; }
     }
   }
-  return g_last_host;
+  Ac4ConnectResult r = g_last;
+  r.error.clear();
+  return r;
 }
-void SaveLastHost(const std::string& host) {
+void SaveLast(const Ac4ConnectResult& c) {
   std::lock_guard<std::mutex> lock(g_mutex);
-  g_last_host = host;
+  g_last = c;
+  g_last.error.clear();
   const auto f = HostFile();
   if (f.empty()) return;
   std::ofstream out(f, std::ios::trunc);
-  if (out) out << host << "\n";
+  if (out) out << "mode=" << c.mode << "\naddress=" << c.address << "\nport=" << c.port << "\n";
 }
 
 // "a.b.c.d" or a name; 0 if it is neither (or resolves to nothing).
@@ -141,44 +153,59 @@ std::string NormalizeIp(const std::string& t) {
   return octets == 4 ? out : t;
 }
 
-// The address typed for a search (QUICK MATCH / CUSTOM MATCH). An empty one asks again.
-void Accepted(const std::string& typed) {
-  std::string host = NormalizeIp(Trim(typed));
-  uint32_t ip = host.empty() ? 0 : Resolve(host);
-  if (!ip) {
-    REXLOG_INFO("[ac4] online: '{}' is not an address", host);
-    AskAddress(host.empty() ? u"Type the host's IP address" : u"That is not an address. Try 203.0.113.7");
+std::atomic<int> g_port{5003};  // ONLINE: the game's discovery port (5003 by default); its other ports move by the same amount
+
+void AskConnect(bool host, const std::string& error);
+
+// The form was accepted. A search resolves the address (a name may not resolve: the form comes back with that said).
+void Connected(const Ac4ConnectResult& r, bool host) {
+  if (host) {
+    SaveLast(r);
+    g_port = r.port;
+    g_host_ip = 0;
+    g_active = true;
+    g_pending = 4;
+    REXLOG_INFO("[ac4] online: hosting on port {}", r.port);
     return;
   }
-  SaveLastHost(host);
+  Ac4ConnectResult c = r;
+  c.address = c.mode == 0 ? NormalizeIp(Trim(c.address)) : Trim(c.address);
+  const uint32_t ip = Resolve(c.address);
+  if (!ip) {
+    REXLOG_INFO("[ac4] online: '{}' could not be resolved", c.address);
+    SaveLast(c);
+    AskConnect(false, c.mode == 0 ? "Not a valid IP address" : "Could not find " + c.address);
+    return;
+  }
+  SaveLast(c);
   g_host_ip = ip;
+  g_port = c.port;
   g_active = true;
   g_pending = 3;  // search
-  REXLOG_INFO("[ac4] online: searching at {} ({}.{}.{}.{})", host, ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
+  REXLOG_INFO("[ac4] online: searching at {} port {} ({}.{}.{}.{})", c.address, c.port, ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
 }
 
-void AskAddress(const std::u16string& note) {
-  std::u16string initial;
-  const std::string last = LoadLastHost();
-  for (char c : last) initial.push_back(char16_t(uint8_t(c)));
-  const bool numeric = last.find_first_not_of("0123456789.") == std::string::npos;  // (a name starts on the full keyboard)
-  if (!Ac4KeyboardRequest(u"ONLINE", note, initial, 64, [](bool ok, const std::u16string& text) { if (ok) Accepted(Narrow(text)); }, numeric))
-    REXLOG_INFO("[ac4] online: the keyboard is busy");
+void AskConnect(bool host, const std::string& error) {
+  if (!Ac4ConnectRequest(host, LoadLast(), error, [host](bool ok, const Ac4ConnectResult& r) { if (ok) Connected(r, host); }))
+    REXLOG_INFO("[ac4] online: the connect form is busy");
 }
 
 void StartSearch() {
-  if (!REXCVAR_GET(ac4_online_ask)) {  // (testing: the address comes from ac4_online_host)
-    Accepted(REXCVAR_GET(ac4_online_host));
+  if (!REXCVAR_GET(ac4_online_ask)) {  // (testing: the address and port come from the settings)
+    Ac4ConnectResult r = LoadLast();
+    r.address = REXCVAR_GET(ac4_online_host);
+    Connected(r, false);
     return;
   }
-  AskAddress(u"Host's IP address");
+  AskConnect(false, "");
 }
 
 void StartHost() {
-  g_host_ip = 0;
-  g_active = true;
-  g_pending = 4;  // host
-  REXLOG_INFO("[ac4] online: hosting");
+  if (!REXCVAR_GET(ac4_online_ask)) {
+    Connected(LoadLast(), true);
+    return;
+  }
+  AskConnect(true, "");
 }
 
 // Guest copies of the texts (UTF-16, big-endian), made once.
@@ -224,6 +251,7 @@ uint32_t DialogWithButton(const uint8_t* base, uint32_t id, uint32_t not_this) {
 
 bool Ac4OnlineActive() { return g_active.load(); }
 uint32_t Ac4OnlineHostIp() { return g_active.load() ? g_host_ip.load() : 0; }
+int Ac4OnlinePortOffset() { return g_active.load() ? g_port.load() - 5003 : 0; }
 
 // The "network state" of the two readers inside the MULTIPLAYER menu (sub_82325710 chooses the first focus, sub_823297A8 lights or
 // greys the Xbox Live button): 2 means signed in to Xbox Live.

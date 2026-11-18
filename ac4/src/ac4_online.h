@@ -17,3 +17,5 @@ uint32_t Ac4OnlineHostIp();
 void Ac4OnlineTick(PPCContext& ctx, uint8_t* base);
 // A button press on a dialog (dialog, id), from the mouse code: true when ONLINE took it (the game must not press it).
 bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id);
+// ONLINE's port: how far the game's ports are moved from their usual numbers (the discovery port is 5003); 0 outside ONLINE.
+int Ac4OnlinePortOffset();

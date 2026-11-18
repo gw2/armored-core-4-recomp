@@ -51,6 +51,16 @@ struct Session {
   bool shift = false;
   bool numeric = false;  // the digits-only keypad for an IP address (dots are added by themselves)
   int selected = 0;
+  // The connect form (ONLINE): rows MODE / ADDRESS / PORT and CONNECT / CANCEL; the keyboard is only a way to edit a row.
+  bool is_connect = false;
+  int view = 0;          // 0: the form, 1: editing a field with the keyboard
+  int edit_field = 0;    // 1: address, 2: port
+  bool port_edit = false;
+  int row = 0, col = 0;  // the form's selection (row == rows: the CONNECT / CANCEL line)
+  std::u16string form_title;
+  Ac4ConnectResult conn;
+  bool conn_host = false;  // hosting: only the PORT row
+  std::function<void(bool, const Ac4ConnectResult&)> connect_cb;
 };
 
 std::mutex g_mutex;
@@ -183,6 +193,43 @@ void AddIpChar(std::u16string& t, char c) {
   const size_t len = ld == std::u16string::npos ? t.size() : t.size() - ld - 1;
   if ((len >= 3 || v == 0 || v * 10 > 255) && dots < 3) t.push_back(u'.');
 }
+constexpr const char* kModeNames[3] = {"IP ADDRESS", "DNS NAME", "MATCHMAKING"};
+int NextMode(int m, int d) {  // (MATCHMAKING is not available yet: skipped)
+  do { m = (m + d + 3) % 3; } while (m == 2);
+  return m;
+}
+std::u16string Widen(const std::string& t) {
+  std::u16string r;
+  for (char c : t) r.push_back(char16_t(uint8_t(c)));
+  return r;
+}
+std::string Narrow8(const std::u16string& t) {
+  std::string r;
+  for (char16_t c : t) if (c >= 32 && c < 127) r.push_back(char(c));
+  return r;
+}
+bool ValidIpText(const std::string& t) {
+  int octets = 0;
+  size_t i = 0;
+  while (i <= t.size()) {
+    size_t j = t.find('.', i);
+    if (j == std::string::npos) j = t.size();
+    const std::string part = t.substr(i, j - i);
+    if (part.empty() || part.size() > 3 || part.find_first_not_of("0123456789") != std::string::npos || std::stoi(part) > 255) return false;
+    ++octets;
+    i = j + 1;
+  }
+  return octets == 4;
+}
+// What is wrong with the form (empty: nothing).
+std::string ValidateConn(const Ac4ConnectResult& c, bool host) {
+  if (c.port < 1 || c.port > 65000) return "The port must be 1 to 65000";
+  if (host) return "";
+  if (c.mode == 0 && !ValidIpText(c.address)) return "Not a valid IP address (like 203.0.113.7)";
+  if (c.mode == 1 && c.address.empty()) return "Type the host's name";
+  return "";
+}
+
 void Finish(bool accepted) {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (!g_session.active) return;
@@ -202,6 +249,7 @@ void Complete(Session s) {
   }
   if (s.overlapped && g_kernel) g_kernel->CompleteOverlappedImmediate(s.overlapped, s.accepted ? 0 : kErrorCancelled);
   const auto callback = s.callback;
+  const auto connect_cb = s.connect_cb;
   g_wait_release = true;
   g_last_user = s.user;
   g_active = false;
@@ -211,6 +259,7 @@ void Complete(Session s) {
   }
   g_cv.notify_all();
   if (callback) callback(s.accepted, s.text);
+  if (connect_cb) connect_cb(s.accepted, s.conn);
   if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] keyboard: closed ({}, {} chars)", s.accepted ? "accepted" : "cancelled", s.text.size());
 }
 
@@ -242,7 +291,8 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     std::lock_guard<std::mutex> lock(g_mutex);
     Session& ses = g_session;
     // The keys on show: the name keyboard, or for an address request the numpad / the full keyboard with a switch key between them.
-    auto layout = [&]() -> const std::vector<Key>& { return ses.callback ? (ses.numeric ? g_keys_num : g_keys_ip) : g_keys; };
+    auto layout = [&]() -> const std::vector<Key>& { return (ses.callback || ses.is_connect) ? (ses.numeric ? g_keys_num : g_keys_ip) : g_keys; };
+    const bool form = ses.is_connect && ses.view == 0;  // the connect form (not an edit with the keyboard)
     auto move = [&](int dx, int dy) {
       const std::vector<Key>& g_keys = layout();
       const Key& cur = g_keys[ses.selected];
@@ -266,10 +316,25 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         ses.selected = best;
       }
     };
-    const uint32_t maxlen = ses.buffer_len ? ses.buffer_len - 1 : 31;
+    const uint32_t maxlen = ses.port_edit ? 5 : ses.buffer_len ? ses.buffer_len - 1 : 31;
+    // Leaves an edit of the form's address or port: the text goes back into the field when it was accepted.
+    auto end_edit = [&](bool accepted) {
+      if (accepted) {
+        if (ses.edit_field == 1) ses.conn.address = Narrow8(ses.text);
+        else if (ses.edit_field == 2) ses.conn.port = ses.text.empty() ? 0 : std::stoi(Narrow8(ses.text));
+      }
+      ses.view = 0;
+      ses.edit_field = 0;
+      ses.port_edit = false;
+      ses.numeric = false;
+      ses.text.clear();
+      ses.title = ses.form_title;
+      ses.conn.error.clear();
+    };
     auto press = [&](const Key& k) {
       switch (k.kind) {
         case Key::kChar: {
+          if (ses.port_edit) { if (k.ch >= '0' && k.ch <= '9' && ses.text.size() < maxlen) ses.text.push_back(char16_t(k.ch)); break; }
           if (ses.numeric) { AddIpChar(ses.text, k.ch); break; }
           if (ses.text.size() >= maxlen) break;
           char c = k.ch;
@@ -281,9 +346,10 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         case Key::kShift: ses.shift = !ses.shift; break;
         case Key::kSpace: if (ses.text.size() < maxlen) ses.text.push_back(u' '); break;
         case Key::kDelete: if (!ses.text.empty()) ses.text.pop_back(); break;
-        case Key::kCancel: ses.accepted = false; ses.done = true; break;
-        case Key::kOk: ses.accepted = true; ses.done = true; break;
+        case Key::kCancel: if (ses.is_connect) end_edit(false); else { ses.accepted = false; ses.done = true; } break;
+        case Key::kOk: if (ses.is_connect) end_edit(true); else { ses.accepted = true; ses.done = true; } break;
         case Key::kMode: {
+          if (ses.port_edit) break;
           ses.numeric = !ses.numeric;
           const std::vector<Key>& now = layout();
           for (int i = 0; i < int(now.size()); ++i) if (now[i].kind == Key::kMode) ses.selected = i;
@@ -294,8 +360,55 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     auto find_kind = [&](Key::Kind kind) { for (const Key& k : layout()) if (k.kind == kind) return &k; return (const Key*)nullptr; };
     // INPUT DEVICE: KEYBOARD. The on-screen keys are for the pad (CONTROLLER, KEY + CON); with the keyboard alone an address request
     // is just the text field and the PC keyboard types into it (names go to the SDK's own text box, see the hook below).
-    const bool compact = ses.callback && REXCVAR_GET(ac4_keyboard_only);
+    const bool compact = (ses.callback || (ses.is_connect && ses.view == 1)) && REXCVAR_GET(ac4_keyboard_only);
     if (compact) pad.clear();
+    // The connect form's own rows. R is the number of field rows (MODE, ADDRESS, PORT; hosting: PORT only).
+    const int R = ses.conn_host ? 1 : 3;
+    auto field_of_row = [&](int r) { return ses.conn_host ? 2 : r == 1 ? 1 : r == 2 ? 2 : 0; };  // 0 mode, 1 address, 2 port
+    auto begin_edit = [&](int field) {
+      ses.edit_field = field;
+      ses.view = 1;
+      ses.selected = 0;
+      ses.shift = false;
+      ses.port_edit = field == 2;
+      ses.numeric = field == 2 || ses.conn.mode == 0;
+      ses.text = field == 1 ? Widen(ses.conn.address) : Widen(std::to_string(ses.conn.port));
+      ses.title = field == 1 ? u"ADDRESS" : u"PORT";
+      if (ses.callback == nullptr && ses.port_edit) {}
+    };
+    auto activate = [&](int row, int col) {
+      if (row < R) {
+        const int f = field_of_row(row);
+        if (f == 0) ses.conn.mode = NextMode(ses.conn.mode, 1);
+        else begin_edit(f);
+        return;
+      }
+      if (col == 1) { ses.accepted = false; ses.done = true; return; }
+      const std::string err = ValidateConn(ses.conn, ses.conn_host);
+      if (!err.empty()) { ses.conn.error = err; return; }
+      ses.accepted = true;
+      ses.done = true;
+    };
+    auto form_move = [&](int dx, int dy) {
+      if (dy) { ses.row = std::clamp(ses.row + dy, 0, R); if (ses.row == R && ses.col > 1) ses.col = 0; }
+      else if (ses.row == R) ses.col = std::clamp(ses.col + dx, 0, 1);
+      else if (field_of_row(ses.row) == 0) ses.conn.mode = NextMode(ses.conn.mode, dx);
+      else if (field_of_row(ses.row) == 2) ses.conn.port = std::clamp(ses.conn.port + dx, 1, 65000);
+    };
+    if (form) {
+      for (int e : pad) {
+        switch (e) {
+          case kPadUp: form_move(0, -1); break;
+          case kPadDown: form_move(0, 1); break;
+          case kPadLeft: form_move(-1, 0); break;
+          case kPadRight: form_move(1, 0); break;
+          case kPadA: activate(ses.row, ses.col); break;
+          case kPadStart: activate(R, 0); break;
+          case kPadB: ses.accepted = false; ses.done = true; break;
+        }
+      }
+      pad.clear();
+    }
     for (int e : pad) {
       switch (e) {
         case kPadUp: move(0, -1); break;
@@ -330,22 +443,37 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       const size_t n = strlen(buf);
       if (n < seen) seen = n;  // (BackSpace shortened it)
       for (size_t i = seen; i < n; ++i)
-        if (ses.numeric) AddIpChar(ses.text, buf[i]);
+        if (form) {}
+        else if (ses.port_edit) { if (buf[i] >= '0' && buf[i] <= '9' && ses.text.size() < maxlen) ses.text.push_back(char16_t(buf[i])); }
+        else if (ses.numeric) AddIpChar(ses.text, buf[i]);
         else if (buf[i] >= 32 && buf[i] < 127 && ses.text.size() < maxlen) ses.text.push_back(char16_t(buf[i]));
       seen = n;
       if (n > 40) { buf[0] = 0; seen = 0; ImGui::ClearActiveID(); }
       ImGui::InvisibleButton("##ac4_kb_area", io.DisplaySize);  // (so the mouse is over an ImGui item)
     }
     ImGui::End();
-    if (ImGui::IsKeyPressed(ImGuiKey_Backspace, true) && !ses.text.empty()) ses.text.pop_back();
-    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) { ses.accepted = true; ses.done = true; }
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { ses.accepted = false; ses.done = true; }
+    if (form) {
+      if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, true)) form_move(0, -1);
+      if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, true)) form_move(0, 1);
+      if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true)) form_move(-1, 0);
+      if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true)) form_move(1, 0);
+      if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) activate(ses.row, ses.col);
+      if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { ses.accepted = false; ses.done = true; }
+    } else {
+      if (ImGui::IsKeyPressed(ImGuiKey_Backspace, true) && !ses.text.empty()) ses.text.pop_back();
+      if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
+        if (ses.is_connect) end_edit(true); else { ses.accepted = true; ses.done = true; }
+      }
+      if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        if (ses.is_connect) end_edit(false); else { ses.accepted = false; ses.done = true; }
+      }
+    }
     // The mouse: moving over a key selects it, a click presses it.
     const bool moved = io.MousePos.x != last_mouse_.x || io.MousePos.y != last_mouse_.y;
     last_mouse_ = io.MousePos;
     int over = -1;
     const std::vector<Key>& keys = layout();
-    for (int i = 0; i < int(keys.size()) && !compact; ++i) {
+    for (int i = 0; i < int(keys.size()) && !compact && !form; ++i) {
       const Key& k = keys[i];
       const ImVec2 a = P(k.x, k.y), b = P(k.x + k.w, k.y + k.h);
       if (io.MousePos.x >= a.x && io.MousePos.x <= b.x && io.MousePos.y >= a.y && io.MousePos.y <= b.y) over = i;
@@ -357,6 +485,77 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     ImFont* font = ImGui::GetFont();
     const ImU32 white = IM_COL32(235, 235, 235, 255), grey = IM_COL32(150, 150, 155, 255);
+    if (form) {
+      // Geometry (menu space): field rows 52 high from y 214, 64 apart; the CONNECT / CANCEL buttons below them.
+      const float row_y0 = 214.0f, row_step = 64.0f;
+      auto row_rect = [&](int r) { return std::pair<ImVec2, ImVec2>(P(244, row_y0 + r * row_step), P(1036, row_y0 + r * row_step + 52)); };
+      const float btn_y = row_y0 + R * row_step + 30.0f;
+      auto btn_rect = [&](int c) { return std::pair<ImVec2, ImVec2>(P(c == 0 ? 244.0f : 464.0f, btn_y), P(c == 0 ? 444.0f : 664.0f, btn_y + 50)); };
+      const float panel_bottom = btn_y + 50 + 50;
+      // the mouse: a row is selected by pointing at it, a click acts on it (on MODE and PORT, the left / right half steps the value)
+      const bool moved_f = moved;  // (computed above, before last_mouse_ was updated)
+      auto inside = [&](const std::pair<ImVec2, ImVec2>& r) { return io.MousePos.x >= r.first.x && io.MousePos.x <= r.second.x && io.MousePos.y >= r.first.y && io.MousePos.y <= r.second.y; };
+      for (int r = 0; r < R; ++r) {
+        if (!inside(row_rect(r))) continue;
+        if (moved_f) ses.row = r;
+        if (ImGui::IsMouseClicked(0)) {
+          ses.row = r;
+          const int f = field_of_row(r);
+          const float mid = (row_rect(r).first.x + row_rect(r).second.x) * 0.5f + 100.0f * sc;
+          if (f == 0) form_move(io.MousePos.x < mid ? -1 : 1, 0);
+          else activate(r, 0);
+        }
+      }
+      for (int c = 0; c < 2; ++c) {
+        if (!inside(btn_rect(c))) continue;
+        if (moved_f) { ses.row = R; ses.col = c; }
+        if (ImGui::IsMouseClicked(0)) { ses.row = R; ses.col = c; activate(R, c); }
+      }
+      dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(0, 0, 0, 170));
+      const ImVec2 fa = P(220, 140), fb = P(1060, panel_bottom);
+      dl->AddRectFilledMultiColor(fa, fb, IM_COL32(44, 46, 52, 245), IM_COL32(44, 46, 52, 245), IM_COL32(18, 19, 22, 245), IM_COL32(18, 19, 22, 245));
+      dl->AddRect(fa, fb, IM_COL32(170, 170, 175, 255), 0.0f, 0, 2.0f * sc);
+      dl->AddRect(ImVec2(fa.x + 5 * sc, fa.y + 5 * sc), ImVec2(fb.x - 5 * sc, fb.y - 5 * sc), IM_COL32(90, 90, 95, 255), 0.0f, 0, 1.0f);
+      std::string t8 = Narrow8(ses.form_title.empty() ? std::u16string(u"ONLINE") : ses.form_title);
+      dl->AddText(font, 34.0f * sc, P(246, 152), white, t8.c_str());
+      if (!ses.conn.error.empty())
+        dl->AddText(font, 19.0f * sc, ImVec2(P(246, 0).x + font->CalcTextSizeA(34.0f * sc, 1e9f, 0.0f, t8.c_str()).x + 24.0f * sc, P(0, 164).y),
+                    IM_COL32(236, 120, 90, 255), ses.conn.error.c_str());
+      dl->AddLine(P(244, 196), P(1036, 196), grey, 1.0f);
+      auto paint = [&](const std::pair<ImVec2, ImVec2>& r, bool sel) {
+        if (sel) dl->AddRectFilledMultiColor(r.first, r.second, IM_COL32(176, 112, 52, 255), IM_COL32(176, 112, 52, 255), IM_COL32(96, 52, 22, 255), IM_COL32(96, 52, 22, 255));
+        else dl->AddRectFilledMultiColor(r.first, r.second, IM_COL32(58, 60, 66, 255), IM_COL32(58, 60, 66, 255), IM_COL32(28, 29, 33, 255), IM_COL32(28, 29, 33, 255));
+        dl->AddRect(r.first, r.second, sel ? IM_COL32(236, 160, 84, 255) : IM_COL32(130, 130, 135, 255), 0.0f, 0, 1.5f);
+      };
+      for (int r = 0; r < R; ++r) {
+        const auto rect = row_rect(r);
+        const bool sel = ses.row == r;
+        paint(rect, sel);
+        const int f = field_of_row(r);
+        const char* label = f == 0 ? "CONNECT BY" : f == 1 ? "ADDRESS" : "PORT";
+        std::string value;
+        if (f == 0) value = std::string("<  ") + kModeNames[ses.conn.mode] + "  >";
+        else if (f == 1) value = ses.conn.address.empty() ? "-" : ses.conn.address;
+        else value = std::to_string(ses.conn.port);
+        const float fs = 26.0f * sc;
+        dl->AddText(font, fs, ImVec2(rect.first.x + 16 * sc, (rect.first.y + rect.second.y - fs) * 0.5f), white, label);
+        const ImVec2 vs = font->CalcTextSizeA(fs, 1e9f, 0.0f, value.c_str());
+        dl->AddText(font, fs, ImVec2(rect.second.x - 24 * sc - vs.x, (rect.first.y + rect.second.y - fs) * 0.5f), white, value.c_str());
+      }
+      if (!ses.conn_host) {  // MATCHMAKING is not there yet: said once, under the rows
+        dl->AddText(font, 17.0f * sc, P(250, row_y0 + 3 * row_step - 4), grey, "MATCHMAKING: not available yet");
+      }
+      for (int c = 0; c < 2; ++c) {
+        const auto rect = btn_rect(c);
+        paint(rect, ses.row == R && ses.col == c);
+        const char* label = c == 0 ? (ses.conn_host ? "HOST" : "CONNECT") : "CANCEL";
+        const float fs = 24.0f * sc;
+        const ImVec2 ts = font->CalcTextSizeA(fs, 1e9f, 0.0f, label);
+        dl->AddText(font, fs, ImVec2((rect.first.x + rect.second.x - ts.x) * 0.5f, (rect.first.y + rect.second.y - fs) * 0.5f), white, label);
+      }
+      dl->AddText(font, 18.0f * sc, P(244, panel_bottom - 34), grey, "A  SELECT     LEFT RIGHT  CHANGE     START  CONNECT     B  CANCEL");
+      return;
+    }
     dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(0, 0, 0, 170));
     const ImVec2 pa = P(220, 140), pb = P(1060, compact ? 330 : 640);
     dl->AddRectFilledMultiColor(pa, pb, IM_COL32(44, 46, 52, 245), IM_COL32(44, 46, 52, 245), IM_COL32(18, 19, 22, 245), IM_COL32(18, 19, 22, 245));
@@ -503,6 +702,28 @@ bool Ac4KeyboardRequest(const std::u16string& title, const std::u16string& descr
   g_session.numeric = numeric && !REXCVAR_GET(ac4_keyboard_only);  // (typing on the PC keyboard: the dots are the player's own)
   g_pad_events.clear();
   g_held = 0xFFFF;  // the press that opened it is not a press in it
+  g_active = true;
+  return true;
+}
+
+bool Ac4ConnectRequest(bool host, const Ac4ConnectResult& initial, const std::string& error, std::function<void(bool, const Ac4ConnectResult&)> done) {
+  if (!g_created.load()) return false;
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (g_session.active) return false;
+  g_session = Session{};
+  g_session.active = true;
+  g_session.user = 0;
+  g_session.buffer_len = 64;
+  g_session.is_connect = true;
+  g_session.conn_host = host;
+  g_session.conn = initial;
+  g_session.conn.error = error;
+  g_session.form_title = host ? u"HOST A MATCH" : u"ONLINE";
+  g_session.title = g_session.form_title;
+  g_session.connect_cb = std::move(done);
+  g_session.row = host ? 1 : 1;  // (the address: the thing most often changed; hosting: the HOST button)
+  g_pad_events.clear();
+  g_held = 0xFFFF;
   g_active = true;
   return true;
 }

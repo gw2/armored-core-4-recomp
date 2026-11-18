@@ -153,6 +153,10 @@ std::vector<std::pair<uint32_t, uint16_t>> RecentSearchers() {
   for (const auto& s : g_searchers) if (now - s.at < std::chrono::seconds(5)) out.push_back({s.ip, s.port});
   return out;
 }
+// ONLINE can move the game's ports (the form's PORT): the game's own port numbers are shifted by the same amount for what it binds and what
+// it sends to a fixed port (an address learned from a received datagram carries its port already).
+bool IsGamePort(uint32_t p) { return p == 5001 || p == 5002 || p == 5003 || p == 5020 || p == 6001; }
+uint16_t Shifted(uint32_t p, int off) { return IsGamePort(p) && int(p) + off > 0 && int(p) + off < 65536 ? uint16_t(int(p) + off) : uint16_t(p); }
 void PutIp(uint8_t* base, uint32_t a, uint32_t ip) {
   base[a] = uint8_t(ip >> 24); base[a + 1] = uint8_t(ip >> 16); base[a + 2] = uint8_t(ip >> 8); base[a + 3] = uint8_t(ip);
 }
@@ -201,7 +205,11 @@ REX_HOOK_RAW(sub_82960610) {
   // 127.0.0.2) each get their own datagrams on the same port numbers.
   const bool rebind = !REXCVAR_GET(ac4_net_ip).empty() && Be32(base, addr + 4) == 0;
   if (rebind) PutIp(base, addr + 4, LocalIp());
+  const int off = Ac4OnlinePortOffset();
+  const uint16_t port_before = uint16_t((base[addr + 2] << 8) | base[addr + 3]);
+  if (off) { const uint16_t np = Shifted(port_before, off); base[addr + 2] = uint8_t(np >> 8); base[addr + 3] = uint8_t(np); }
   __imp__sub_82960610(ctx, base);
+  if (off) { base[addr + 2] = uint8_t(port_before >> 8); base[addr + 3] = uint8_t(port_before); }
   if (rebind) PutIp(base, addr + 4, 0);
   if (On()) REXLOG_INFO("[ac4] net: bind({}, {}) = {}", s, Addr(base, addr), ctx.r3.s32);
 }
@@ -226,7 +234,8 @@ REX_HOOK_RAW(sub_82960658) {
     to_in.sin_family = AF_INET;
     to_in.sin_port = htons(uint16_t((base[to + 2] << 8) | base[to + 3]));
     int sent = -1, e = 0;
-    const uint16_t to_port = uint16_t((base[to + 2] << 8) | base[to + 3]);
+    const uint16_t to_port_raw = uint16_t((base[to + 2] << 8) | base[to + 3]);
+    const uint16_t to_port = Shifted(to_port_raw, Ac4OnlinePortOffset());
     std::vector<std::pair<uint32_t, uint16_t>> dests;
     if (is_broadcast && online_host) dests.push_back({online_host, to_port});  // ONLINE: the search goes to the typed address
     else if (is_broadcast && online) dests = RecentSearchers();                // ONLINE host: the answer goes to whoever searched
@@ -280,6 +289,12 @@ REX_HOOK_RAW(sub_82960638) {
   // (5003 as 35603). Swap it back.
   if (r > 0 && from) std::swap(base[from + 2], base[from + 3]);
   if (r == 12 && from && Ac4OnlineActive() && Ac4OnlineHostIp() == 0) NoteSearcher(Be32(base, from + 4), uint16_t((base[from + 2] << 8) | base[from + 3]));
+  // ONLINE with a moved port: the game is told the usual port number a datagram came from (it may check it against its own constants).
+  if (r > 0 && from) {
+    const int off = Ac4OnlinePortOffset();
+    const int p = (base[from + 2] << 8) | base[from + 3];
+    if (off && p - off > 0 && IsGamePort(uint32_t(p - off))) { base[from + 2] = uint8_t((p - off) >> 8); base[from + 3] = uint8_t(p - off); }
+  }
   if (On() && r > 0) REXLOG_INFO("[ac4] net: recvfrom({}) = {} bytes from {} : {}", s, r, Addr(base, from), Hex(base, buf, uint32_t(r)));
 }
 
