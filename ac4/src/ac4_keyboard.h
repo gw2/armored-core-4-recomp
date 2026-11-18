@@ -23,5 +23,7 @@ void Ac4KeyboardFilterPad(uint8_t* base, uint32_t user, uint32_t state);
 
 // Opens the keyboard for the port's own use (the ONLINE address, see ac4_online.cpp). `done(accepted, text)` runs on a game thread
 // when the keyboard closes. False if a keyboard is already up. The text is limited to max_chars - 1 characters.
+// numeric: starts on the numpad (digits and dots, the dots put in by themselves, for an IP address); a switch key changes between
+// the numpad and the full keyboard.
 bool Ac4KeyboardRequest(const std::u16string& title, const std::u16string& description, const std::u16string& initial,
-                        uint32_t max_chars, std::function<void(bool, const std::u16string&)> done);
+                        uint32_t max_chars, std::function<void(bool, const std::u16string&)> done, bool numeric = false);

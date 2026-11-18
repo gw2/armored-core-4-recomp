@@ -118,8 +118,24 @@ std::string Trim(std::string s) {
 
 void AskAddress(const std::u16string& note);
 
+// "192.168.001.5" typed on the numpad: leading zeros go (some resolvers read 010 as octal).
+std::string NormalizeIp(const std::string& t) {
+  if (t.empty() || t.find_first_not_of("0123456789.") != std::string::npos) return t;
+  std::string out, part;
+  int octets = 0;
+  for (size_t i = 0; i <= t.size(); ++i) {
+    if (i == t.size() || t[i] == '.') {
+      if (part.empty() || part.size() > 3) return t;
+      if (octets++) out += '.';
+      out += std::to_string(std::stoi(part));
+      part.clear();
+    } else part.push_back(t[i]);
+  }
+  return octets == 4 ? out : t;
+}
+
 void Accepted(const std::string& typed) {
-  std::string host = Trim(typed);
+  std::string host = NormalizeIp(Trim(typed));
   uint32_t ip = 0;
   if (!host.empty()) {
     ip = Resolve(host);
@@ -139,8 +155,10 @@ void Accepted(const std::string& typed) {
 
 void AskAddress(const std::u16string& note) {
   std::u16string initial;
-  for (char c : LoadLastHost()) initial.push_back(char16_t(uint8_t(c)));
-  if (!Ac4KeyboardRequest(u"ONLINE", note, initial, 64, [](bool ok, const std::u16string& text) { if (ok) Accepted(Narrow(text)); }))
+  const std::string last = LoadLastHost();
+  for (char c : last) initial.push_back(char16_t(uint8_t(c)));
+  const bool numeric = last.find_first_not_of("0123456789.") == std::string::npos;  // (a name starts on the full keyboard)
+  if (!Ac4KeyboardRequest(u"ONLINE", note, initial, 64, [](bool ok, const std::u16string& text) { if (ok) Accepted(Narrow(text)); }, numeric))
     REXLOG_INFO("[ac4] online: the keyboard is busy");
 }
 

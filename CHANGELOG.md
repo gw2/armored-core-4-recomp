@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1b
+
+The on-screen keyboard has a numpad for typing an IP address (ONLINE).
+
+- ONLINE's address request starts on a numpad (1 to 9, a dot key, 0, DELETE, and ABC, CANCEL, OK) and the dots go in by themselves: an octet is closed with a dot when it has three digits, is a 0, or cannot take another digit (26 would become 260), and a digit that would make an octet bigger than 255 starts the next one (typing 1 2 7 0 0 1 gives 127.0.0.1; 1 9 2 1 6 8 gives 192.168.). At most four octets. The ABC key switches to the full keyboard (for a host name) and its 123 key switches back; the text is kept. A name saved from last time starts on the full keyboard. The pad: A types, X deletes, Y switches (on the numpad), START accepts, B cancels; the PC keyboard types digits and dots. Leading zeros are dropped before the address is used (001 becomes 1).
+- Watched with the mouse: ONLINE opens the numpad, 1 2 7 0 0 1 shows 127.0.0.1, ABC shows the full keyboard with the text kept and 123 lit. Not watched: the pad's Y switch, the PC keyboard on the numpad, joining through an address typed on it (the same address was joined in 0.5.1).
+
 ## 0.5.1a
 
 ONLINE discovery tested through a NAT with Docker (no code change; tools

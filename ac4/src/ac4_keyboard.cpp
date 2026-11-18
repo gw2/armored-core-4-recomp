@@ -48,6 +48,7 @@ struct Session {
   std::u16string text, title, description;
   std::function<void(bool, const std::u16string&)> callback;  // a request made by the port itself (no guest buffer)
   bool shift = false;
+  bool numeric = false;  // the digits-only keypad for an IP address (dots are added by themselves)
   int selected = 0;
 };
 
@@ -78,7 +79,7 @@ std::u16string ReadGuestString(const uint8_t* base, uint32_t addr) {
 // Key layout, in menu space (1280 x 720).
 struct Key {
   const char* label;
-  enum Kind { kChar, kShift, kSpace, kDelete, kCancel, kOk } kind;
+  enum Kind { kChar, kShift, kSpace, kDelete, kCancel, kOk, kMode } kind;
   char ch;
   float x, y, w, h;
   int row;
@@ -111,6 +112,76 @@ void BuildKeys() {
   add("OK", Key::kOk, 110.0f);
 }
 
+std::vector<Key> g_keys_num;
+void BuildKeysNum() {
+  if (!g_keys_num.empty()) return;
+  static char labels[10][2];
+  constexpr float kLeft0 = 450.0f, kTop0 = 292.0f, kW = 120.0f, kH = 50.0f, kGap = 10.0f;
+  const char* grid[4] = {"123", "456", "789", ".0<"};  // (< is DELETE)
+  int n = 0;
+  for (int r = 0; r < 4; ++r)
+    for (int c = 0; c < 3; ++c) {
+      const float x = kLeft0 + c * (kW + kGap), y = kTop0 + r * (kH + 8.0f);
+      if (grid[r][c] == '<') { g_keys_num.push_back({"DELETE", Key::kDelete, 0, x, y, kW, kH, r}); continue; }
+      labels[n][0] = grid[r][c];
+      labels[n][1] = 0;
+      g_keys_num.push_back({labels[n], Key::kChar, grid[r][c], x, y, kW, kH, r});
+      ++n;
+    }
+  const float y = kTop0 + 4 * (kH + 8.0f) + 6.0f;
+  g_keys_num.push_back({"ABC", Key::kMode, 0, kLeft0, y, 120.0f, 46.0f, 4});
+  g_keys_num.push_back({"CANCEL", Key::kCancel, 0, kLeft0 + 130.0f, y, 120.0f, 46.0f, 4});
+  g_keys_num.push_back({"OK", Key::kOk, 0, kLeft0 + 260.0f, y, 120.0f, 46.0f, 4});
+}
+
+// The full keyboard of an address request: the same keys with a 123 key (back to the numpad) in place of part of SPACE.
+std::vector<Key> g_keys_ip;
+void BuildKeysIp() {
+  if (!g_keys_ip.empty()) return;
+  BuildKeys();
+  for (const Key& k : g_keys) if (k.row < 4) g_keys_ip.push_back(k);
+  const float y = 292.0f + 4 * 58.0f + 6.0f;
+  float x = 244.0f;
+  auto add = [&](const char* label, Key::Kind kind, float w) {
+    g_keys_ip.push_back({label, kind, 0, x, y, w, 46.0f, 4});
+    x += w + 8.0f;
+  };
+  add("SHIFT", Key::kShift, 140.0f);
+  add("123", Key::kMode, 100.0f);
+  add("SPACE", Key::kSpace, 152.0f);
+  add("DELETE", Key::kDelete, 140.0f);
+  add("CANCEL", Key::kCancel, 110.0f);
+  add("OK", Key::kOk, 110.0f);
+}
+
+// Typing an IPv4 address: the dots go in by themselves. An octet is closed (a dot follows) when it is three digits, a 0, or cannot
+// take another digit (26 would become 260); a digit that would make the octet bigger than 255 starts the next octet. At most four.
+void AddIpChar(std::u16string& t, char c) {
+  int dots = 0;
+  for (char16_t ch : t) if (ch == u'.') ++dots;
+  const size_t last_dot = t.rfind(u'.');
+  const std::u16string octet = last_dot == std::u16string::npos ? t : t.substr(last_dot + 1);
+  if (c == '.') {
+    if (!octet.empty() && dots < 3) t.push_back(u'.');
+    return;
+  }
+  if (c < '0' || c > '9') return;
+  int v = 0;
+  for (char16_t ch : octet) v = v * 10 + (ch - u'0');
+  if (!octet.empty() && (octet.size() >= 3 || octet == u"0" || v * 10 + (c - '0') > 255)) {  // does not fit in this octet
+    if (dots >= 3) return;
+    t.push_back(u'.');
+    ++dots;
+    v = 0;
+    t.push_back(char16_t(c));
+  } else {
+    t.push_back(char16_t(c));
+    v = v * 10 + (c - '0');
+  }
+  const size_t ld = t.rfind(u'.');
+  const size_t len = ld == std::u16string::npos ? t.size() : t.size() - ld - 1;
+  if ((len >= 3 || v == 0 || v * 10 > 255) && dots < 3) t.push_back(u'.');
+}
 void Finish(bool accepted) {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (!g_session.active) return;
@@ -159,6 +230,8 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       pad.swap(g_pad_events);
     }
     BuildKeys();
+    BuildKeysNum();
+    BuildKeysIp();
     const float W = io.DisplaySize.x, H = io.DisplaySize.y;
     const float sc = std::min(W / 1280.0f, H / 720.0f);
     const float ox = (W - 1280.0f * sc) * 0.5f, oy = (H - 720.0f * sc) * 0.5f;
@@ -167,7 +240,10 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     // ---- input ----
     std::lock_guard<std::mutex> lock(g_mutex);
     Session& ses = g_session;
+    // The keys on show: the name keyboard, or for an address request the numpad / the full keyboard with a switch key between them.
+    auto layout = [&]() -> const std::vector<Key>& { return ses.callback ? (ses.numeric ? g_keys_num : g_keys_ip) : g_keys; };
     auto move = [&](int dx, int dy) {
+      const std::vector<Key>& g_keys = layout();
       const Key& cur = g_keys[ses.selected];
       if (dx) {
         // the next key in the row (wrapping)
@@ -193,6 +269,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     auto press = [&](const Key& k) {
       switch (k.kind) {
         case Key::kChar: {
+          if (ses.numeric) { AddIpChar(ses.text, k.ch); break; }
           if (ses.text.size() >= maxlen) break;
           char c = k.ch;
           if (ses.shift && c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
@@ -205,18 +282,24 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         case Key::kDelete: if (!ses.text.empty()) ses.text.pop_back(); break;
         case Key::kCancel: ses.accepted = false; ses.done = true; break;
         case Key::kOk: ses.accepted = true; ses.done = true; break;
+        case Key::kMode: {
+          ses.numeric = !ses.numeric;
+          const std::vector<Key>& now = layout();
+          for (int i = 0; i < int(now.size()); ++i) if (now[i].kind == Key::kMode) ses.selected = i;
+          break;
+        }
       }
     };
-    auto find_kind = [&](Key::Kind kind) { for (const Key& k : g_keys) if (k.kind == kind) return &k; return (const Key*)nullptr; };
+    auto find_kind = [&](Key::Kind kind) { for (const Key& k : layout()) if (k.kind == kind) return &k; return (const Key*)nullptr; };
     for (int e : pad) {
       switch (e) {
         case kPadUp: move(0, -1); break;
         case kPadDown: move(0, 1); break;
         case kPadLeft: move(-1, 0); break;
         case kPadRight: move(1, 0); break;
-        case kPadA: press(g_keys[ses.selected]); break;
+        case kPadA: press(layout()[ses.selected]); break;
         case kPadX: press(*find_kind(Key::kDelete)); break;
-        case kPadY: press(*find_kind(Key::kShift)); break;
+        case kPadY: if (const Key* y = find_kind(ses.numeric ? Key::kMode : Key::kShift)) press(*y); break;
         case kPadStart: press(*find_kind(Key::kOk)); break;
         case kPadB: press(*find_kind(Key::kCancel)); break;
       }
@@ -242,7 +325,8 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       const size_t n = strlen(buf);
       if (n < seen) seen = n;  // (BackSpace shortened it)
       for (size_t i = seen; i < n; ++i)
-        if (buf[i] >= 32 && buf[i] < 127 && ses.text.size() < maxlen) ses.text.push_back(char16_t(buf[i]));
+        if (ses.numeric) AddIpChar(ses.text, buf[i]);
+        else if (buf[i] >= 32 && buf[i] < 127 && ses.text.size() < maxlen) ses.text.push_back(char16_t(buf[i]));
       seen = n;
       if (n > 40) { buf[0] = 0; seen = 0; ImGui::ClearActiveID(); }
       ImGui::InvisibleButton("##ac4_kb_area", io.DisplaySize);  // (so the mouse is over an ImGui item)
@@ -255,13 +339,14 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     const bool moved = io.MousePos.x != last_mouse_.x || io.MousePos.y != last_mouse_.y;
     last_mouse_ = io.MousePos;
     int over = -1;
-    for (int i = 0; i < int(g_keys.size()); ++i) {
-      const Key& k = g_keys[i];
+    const std::vector<Key>& keys = layout();
+    for (int i = 0; i < int(keys.size()); ++i) {
+      const Key& k = keys[i];
       const ImVec2 a = P(k.x, k.y), b = P(k.x + k.w, k.y + k.h);
       if (io.MousePos.x >= a.x && io.MousePos.x <= b.x && io.MousePos.y >= a.y && io.MousePos.y <= b.y) over = i;
     }
     if (over >= 0 && moved) ses.selected = over;
-    if (over >= 0 && ImGui::IsMouseClicked(0)) { ses.selected = over; press(g_keys[over]); }
+    if (over >= 0 && ImGui::IsMouseClicked(0)) { ses.selected = over; press(keys[over]); }
 
     // ---- drawing, in the game's colours ----
     ImDrawList* dl = ImGui::GetForegroundDrawList();
@@ -296,8 +381,9 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     const ImVec2 cs = font->CalcTextSizeA(20.0f * sc, 1e9f, 0.0f, count);
     dl->AddText(font, 20.0f * sc, ImVec2(P(1024, 0).x - cs.x, P(0, 230).y), grey, count);
     // the keys
-    for (int i = 0; i < int(g_keys.size()); ++i) {
-      const Key& k = g_keys[i];
+    const std::vector<Key>& shown_keys = layout();
+    for (int i = 0; i < int(shown_keys.size()); ++i) {
+      const Key& k = shown_keys[i];
       const bool sel = i == ses.selected;
       const bool lit = k.kind == Key::kShift && ses.shift;
       const ImVec2 a = P(k.x, k.y), b = P(k.x + k.w, k.y + k.h);
@@ -313,7 +399,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       dl->AddText(font, fs, ImVec2((a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f), lit && !sel ? IM_COL32(236, 160, 84, 255) : white, label.c_str());
     }
     // the hints
-    const char* hints[5] = {"A  TYPE", "X  DELETE", "Y  SHIFT", "START  OK", "B  CANCEL"};
+    const char* hints[5] = {"A  TYPE", "X  DELETE", ses.numeric ? "Y  ABC" : "Y  SHIFT", "START  OK", "B  CANCEL"};
     for (int i = 0; i < 5; ++i) dl->AddText(font, 20.0f * sc, P(244.0f + i * 160.0f, 604), grey, hints[i]);
   }
 
@@ -391,7 +477,7 @@ void Ac4KeyboardFilterPad(uint8_t* base, uint32_t user, uint32_t state) {
 }
 
 bool Ac4KeyboardRequest(const std::u16string& title, const std::u16string& description, const std::u16string& initial,
-                        uint32_t max_chars, std::function<void(bool, const std::u16string&)> done) {
+                        uint32_t max_chars, std::function<void(bool, const std::u16string&)> done, bool numeric) {
   if (!g_created.load()) return false;
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_session.active) return false;
@@ -404,6 +490,7 @@ bool Ac4KeyboardRequest(const std::u16string& title, const std::u16string& descr
   g_session.title = title;
   g_session.description = description;
   g_session.callback = std::move(done);
+  g_session.numeric = numeric;
   g_pad_events.clear();
   g_held = 0xFFFF;  // the press that opened it is not a press in it
   g_active = true;
