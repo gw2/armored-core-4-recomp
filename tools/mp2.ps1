@@ -5,7 +5,7 @@
 #                      A's address (127.0.0.1) and ENTER MATCH. Add -Announce to make A announce a private address (10.9.9.9), as a host
 #                      behind NAT does: B must reach it with the address typed instead.
 # Logs: A ac4\run.log, B C:\Users\GW2\ac4_prof_b\b.log. The windows are 1280x720 and share the mouse, so do not touch it meanwhile.
-param([switch]$NoEnter, [switch]$Online, [switch]$Announce, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$PortB = 0, [string]$BHost = '127.0.0.1')
+param([switch]$NoEnter, [switch]$Online, [switch]$Announce, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$PortB = 0, [string]$BHost = '127.0.0.1', [string]$Server = '')
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
 $dir = Split-Path $exe
@@ -20,6 +20,9 @@ if ($Online -and $Port) { $extraA += "--ac4_online_port=$Port"; $extraB += "--ac
 if ($Online -and $PortB) { $extraB = @($extraB | Where-Object { $_ -notlike '--ac4_online_port=*' }) + "--ac4_online_port=$PortB" }   # (a different port on B: the two cannot find each other)
 if ($Online) { $extraB += "--ac4_online_host=$BHost" }   # (the form's address starts with it)
 if ($Online -and $NoForm) { $extraA += '--ac4_online_ask=false'; $extraB += '--ac4_online_ask=false' }
+# -Server http://host:port: MATCHMAKING. A lists its match on the server (CREATE MATCH), B's QUICK / CUSTOM MATCH takes the server's first match
+# (B reaches A at 127.0.0.1 instead of the listed LAN address). With -NoForm the server setting is used at once, otherwise the form is used.
+if ($Online -and $Server) { $extraA += "--ac4_online_server=$Server", '--ac4_online_name=PilotA'; $extraB += "--ac4_online_server=$Server", '--ac4_online_name=PilotB', '--ac4_online_mm_host=127.0.0.1' }
 if ($Announce) { $extraA += '--ac4_net_announce=10.9.9.9' }
 $a = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + '--ac4_net_ip=127.0.0.1' + $extraA)
 Start-Sleep -Seconds 12
@@ -30,7 +33,7 @@ $toMp = "title; go 642,585 300; until top dialog is now 5s; wait 700; go 546,382
 $env:NAV_PID = "$($a.Id)"; $env:NAV_LOG = "$root\ac4\run.log"
 $press = if ($Online) { "go 210,164 1500" } else { "go 210,226 1500" }   # ONLINE or SYSTEM LINK
 # ONLINE: Xbox Live menu > PLAYER MATCH > CREATE MATCH (the port then presses SYSTEM LINK and CREATE MATCH itself); SYSTEM LINK: CREATE MATCH
-$aSteps = if ($Online) { "$press; go 210,222 1500; go 210,336 2000; " + $(if ($NoForm) { "wait 5000" } else { "go 344,333 6000" }) + "; go 209,636 1500; wait 4000; shot mp2_a" } else { "$press; go 210,250 2500; go 209,636 1500; wait 4000; shot mp2_a" }
+$aSteps = if ($Online) { "$press; go 210,222 1500; go 210,336 2000; " + $(if ($NoForm) { "wait 5000" } else { "go 344,397 6000" }) + "; go 209,636 1500; wait 4000; shot mp2_a" } else { "$press; go 210,250 2500; go 209,636 1500; wait 4000; shot mp2_a" }
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps "$toMp; $aSteps"
 $env:NAV_PID = "$($b.Id)"; $env:NAV_LOG = "C:\Users\GW2\ac4_prof_b\b.log"
 $enter = if ($NoEnter) { "" } elseif ($Online) { "; $press; go 210,222 1500; go 210,$(if ($Quick) { 182 } else { 259 }) 2000; " + $(if ($NoForm) { "wait 7000" } else { "go 344,461 9000" }) + "; shot mp2_b" } else { "; $press; go 210,171 6000; shot mp2_b" }   # (ONLINE: PLAYER MATCH > CUSTOM MATCH: the port asks / uses the address, presses SYSTEM LINK and ENTER MATCH)

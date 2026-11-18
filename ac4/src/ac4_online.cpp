@@ -20,6 +20,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <wininet.h>
 
 #include <atomic>
 #include <cstdint>
@@ -28,6 +29,8 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <thread>
+#include <chrono>
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
@@ -43,6 +46,9 @@ REXCVAR_DEFINE_BOOL(ac4_online, true, "AC4", "MULTIPLAYER: the Xbox Live button 
 REXCVAR_DEFINE_STRING(ac4_online_host, "", "AC4", "ONLINE: the address the form starts with (empty: the last one used)");
 REXCVAR_DEFINE_INT32(ac4_debug_page, -1, "AC4", "Testing: once the MULTIPLAYER menu is up, ask the game's match-select scene for this page (1 = the Xbox Live submenu); -1: off");
 REXCVAR_DEFINE_INT32(ac4_online_port, 0, "AC4", "ONLINE: the port the form starts with / testing: used when ac4_online_ask is false (0: 5003)");
+REXCVAR_DEFINE_STRING(ac4_online_server, "", "AC4", "ONLINE: the matchmaking server the form starts with (http://host:port); testing: with ac4_online_ask=false it is used at once");
+REXCVAR_DEFINE_STRING(ac4_online_name, "Pilot", "AC4", "ONLINE: the name the matchmaking server knows this player by");
+REXCVAR_DEFINE_STRING(ac4_online_mm_host, "", "AC4", "Testing: connect to this address instead of the one the matchmaking server lists (two copies on one PC)");
 REXCVAR_DEFINE_BOOL(ac4_online_ask, true, "AC4", "ONLINE: ask for the address with the keyboard (false: use ac4_online_host at once, for tests)");
 
 REX_EXTERN(__imp__sub_8235F0F0);
@@ -81,6 +87,7 @@ Ac4ConnectResult LoadLast() {
   if (!g_last_loaded) {
     g_last_loaded = true;
     g_last.address = REXCVAR_GET(ac4_online_host);
+    g_last.server = REXCVAR_GET(ac4_online_server);
     if (REXCVAR_GET(ac4_online_port) > 0) g_last.port = REXCVAR_GET(ac4_online_port);
     const auto f = HostFile();
     std::ifstream in(f);
@@ -89,7 +96,9 @@ Ac4ConnectResult LoadLast() {
       const size_t eq = line.find('=');
       if (eq == std::string::npos) continue;
       const std::string key = line.substr(0, eq), val = line.substr(eq + 1);
-      if (key == "mode") g_last.mode = (val == "1") ? 1 : 0;
+      if (key == "mode") g_last.mode = (val == "1") ? 1 : (val == "2") ? 2 : 0;
+      else if (key == "server" && REXCVAR_GET(ac4_online_server).empty()) g_last.server = val;
+      else if (key == "list") g_last.list = val != "0";
       else if (key == "address" && REXCVAR_GET(ac4_online_host).empty()) g_last.address = val;
       else if (key == "port" && REXCVAR_GET(ac4_online_port) <= 0) { const int p = std::atoi(val.c_str()); if (p >= 1 && p <= 65000) g_last.port = p; }
     }
@@ -105,7 +114,7 @@ void SaveLast(const Ac4ConnectResult& c) {
   const auto f = HostFile();
   if (f.empty()) return;
   std::ofstream out(f, std::ios::trunc);
-  if (out) out << "mode=" << c.mode << "\naddress=" << c.address << "\nport=" << c.port << "\n";
+  if (out) out << "mode=" << c.mode << "\naddress=" << c.address << "\nport=" << c.port << "\nserver=" << c.server << "\nlist=" << (c.list ? 1 : 0) << "\n";
 }
 
 // "a.b.c.d" or a name; 0 if it is neither (or resolves to nothing).
@@ -156,7 +165,170 @@ std::string NormalizeIp(const std::string& t) {
 std::atomic<bool> g_in_live{false};  // between pressing ONLINE and the SYSTEM LINK press that takes over (our own or the player's)
 std::atomic<int> g_port{5003};  // ONLINE: the game's discovery port (5003 by default); its other ports move by the same amount
 
+// ---- the matchmaking server (server\ac4_server.py): HTTP + JSON through WinINet, on worker threads (never the game thread) ----
+constexpr const char* kProtocol = "1";  // matches are listed and found by this: both sides must run the same one
+
+struct HttpReply {
+  int status = 0;  // 0: no answer
+  std::string body;
+};
+
+HttpReply Http(const std::string& method, const std::string& base, const std::string& path, const std::string& key, const std::string& body) {
+  HttpReply rep;
+  URL_COMPONENTSA uc{};
+  char host[256] = {}, rest[256] = {};
+  uc.dwStructSize = sizeof uc;
+  uc.lpszHostName = host; uc.dwHostNameLength = sizeof host;
+  uc.lpszUrlPath = rest; uc.dwUrlPathLength = sizeof rest;
+  if (!InternetCrackUrlA(base.c_str(), 0, 0, &uc)) return rep;
+  HINTERNET net = InternetOpenA("ac4", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0);
+  if (!net) return rep;
+  DWORD timeout = 5000;
+  InternetSetOptionA(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof timeout);
+  InternetSetOptionA(net, INTERNET_OPTION_SEND_TIMEOUT, &timeout, sizeof timeout);
+  InternetSetOptionA(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof timeout);
+  const bool tls = uc.nScheme == INTERNET_SCHEME_HTTPS;
+  if (HINTERNET con = InternetConnectA(net, host, uc.nPort, nullptr, nullptr, INTERNET_SERVICE_HTTP, 0, 0)) {
+    const std::string full = std::string(rest) + path;
+    if (HINTERNET rq = HttpOpenRequestA(con, method.c_str(), full.c_str(), nullptr, nullptr, nullptr,
+                                        INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_COOKIES | (tls ? INTERNET_FLAG_SECURE : 0), 0)) {
+      std::string headers = "Content-Type: application/json\r\n";
+      if (!key.empty()) headers += "X-Key: " + key + "\r\n";
+      if (HttpSendRequestA(rq, headers.c_str(), DWORD(headers.size()), body.empty() ? nullptr : const_cast<char*>(body.data()), DWORD(body.size()))) {
+        DWORD code = 0, len = sizeof code;
+        HttpQueryInfoA(rq, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &code, &len, nullptr);
+        rep.status = int(code);
+        char buf[2048];
+        DWORD n = 0;
+        while (rep.body.size() < 65536 && InternetReadFile(rq, buf, sizeof buf, &n) && n) rep.body.append(buf, n);
+      }
+      InternetCloseHandle(rq);
+    }
+    InternetCloseHandle(con);
+  }
+  InternetCloseHandle(net);
+  return rep;
+}
+
+// The value of "key" in the JSON text (a string without escapes or a number); empty if there is none.
+std::string JsonValue(const std::string& j, const std::string& key) {
+  const std::string k = "\"" + key + "\"";
+  size_t i = j.find(k);
+  if (i == std::string::npos) return "";
+  i += k.size();
+  while (i < j.size() && (j[i] == ' ' || j[i] == ':')) ++i;
+  std::string v;
+  if (i < j.size() && j[i] == '"') {
+    for (++i; i < j.size() && j[i] != '"'; ++i) v.push_back(j[i]);
+  } else {
+    for (; i < j.size() && (isalnum(uint8_t(j[i])) || j[i] == '-' || j[i] == '.'); ++i) v.push_back(j[i]);
+  }
+  return v;
+}
+
+std::string ServerBase(std::string s) {
+  s = Trim(s);
+  while (!s.empty() && s.back() == '/') s.pop_back();
+  if (!s.empty() && s.find("://") == std::string::npos) s = "http://" + s;
+  return s;
+}
+
+std::mutex g_key_mutex;
+
+// This player's key on the server (registered on first use; kept in online_key.txt next to the saves, for that server).
+std::string PlayerKey(const std::string& server, std::string* error) {
+  std::lock_guard<std::mutex> lock(g_key_mutex);
+  const auto root = Ac4UserDataRoot();
+  const auto f = root.empty() ? std::filesystem::path() : root / "online_key.txt";
+  std::string for_server, key, line;
+  {
+    std::ifstream in(f);
+    while (!f.empty() && in && std::getline(in, line)) {
+      if (line.rfind("server=", 0) == 0) for_server = line.substr(7);
+      else if (line.rfind("key=", 0) == 0) key = line.substr(4);
+    }
+  }
+  if (!key.empty() && for_server == server) return key;
+  std::string name;
+  for (char c : REXCVAR_GET(ac4_online_name)) if (isalnum(uint8_t(c)) || c == ' ' || c == '.' || c == '_' || c == '-') name.push_back(c);
+  if (name.empty()) name = "Pilot";
+  const HttpReply r = Http("POST", server, "/v1/players", "", "{\"name\": \"" + name.substr(0, 24) + "\"}");
+  key = JsonValue(r.body, "key");
+  if (r.status != 201 || key.empty()) {
+    if (error) *error = r.status == 0 ? "The server did not answer" : "The server refused the sign-up (" + std::to_string(r.status) + ")";
+    return "";
+  }
+  if (!f.empty()) {
+    std::ofstream out(f, std::ios::trunc);
+    if (out) out << "server=" << server << "\nkey=" << key << "\n";
+  }
+  REXLOG_INFO("[ac4] online: registered with {} as '{}'", server, name);
+  return key;
+}
+
 void AskConnect(bool host, const std::string& error);
+void SearchDone(uint32_t ip, int port);
+
+// MATCHMAKING search: ask the server for open matches and connect to the first one.
+void SearchServer(Ac4ConnectResult c) {
+  std::thread([c]() {
+    const std::string server = ServerBase(c.server);
+    std::string err;
+    const std::string key = PlayerKey(server, &err);
+    HttpReply r;
+    if (!key.empty()) {
+      r = Http("GET", server, std::string("/v1/matches?version=") + kProtocol, key, "");
+      if (r.status != 200) err = r.status == 0 ? "The server did not answer" : "The server answered " + std::to_string(r.status);
+    }
+    std::string id, address;
+    int port = 0;
+    if (err.empty()) {
+      id = JsonValue(r.body, "id");
+      address = JsonValue(r.body, "host");
+      port = std::atoi(JsonValue(r.body, "port").c_str());
+      if (id.empty() || address.empty() || port < 1 || port > 65000) err = "No matches listed on the server. Host one, or try again later";
+    }
+    if (!err.empty()) {
+      REXLOG_INFO("[ac4] online: matchmaking: {}", err);
+      AskConnect(false, err);
+      return;
+    }
+    if (!REXCVAR_GET(ac4_online_mm_host).empty()) address = REXCVAR_GET(ac4_online_mm_host);
+    const uint32_t ip = Resolve(address);
+    REXLOG_INFO("[ac4] online: matchmaking: match {} at {} port {}", id, address, port);
+    if (!ip) {
+      AskConnect(false, "The listed match has a bad address: " + address);
+      return;
+    }
+    Http("POST", server, "/v1/matches/" + id + "/join", key, "");  // (so the result can be reported later)
+    SearchDone(ip, port);
+  }).detach();
+}
+
+std::atomic<int> g_list_gen{0};
+
+// Hosting with LIST ON SERVER: list the match and keep it alive (a heartbeat every 20 seconds) while this copy is hosting.
+void ListOnServer(Ac4ConnectResult c) {
+  const int gen = ++g_list_gen;
+  std::thread([c, gen]() {
+    const std::string server = ServerBase(c.server);
+    std::string err;
+    const std::string key = PlayerKey(server, &err);
+    if (key.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", err); return; }
+    const HttpReply r = Http("POST", server, "/v1/matches", key,
+                             "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + kProtocol + "\", \"max_players\": 2}");
+    const std::string id = JsonValue(r.body, "id");
+    if (r.status != 201 || id.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed (status {})", r.status); return; }
+    REXLOG_INFO("[ac4] online: matchmaking: listed as {} on {}", id, server);
+    int waited = 0;
+    while (g_list_gen.load() == gen && g_active.load() && g_host_ip.load() == 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+      if (++waited % 40 == 0) Http("PUT", server, "/v1/matches/" + id, key, "{}");
+    }
+    Http("DELETE", server, "/v1/matches/" + id, key, "");
+    REXLOG_INFO("[ac4] online: matchmaking: listing {} removed", id);
+  }).detach();
+}
 
 // The form was accepted. A search resolves the address (a name may not resolve: the form comes back with that said).
 void Connected(const Ac4ConnectResult& r, bool host) {
@@ -167,6 +339,13 @@ void Connected(const Ac4ConnectResult& r, bool host) {
     g_active = true;
     g_pending = 4;
     REXLOG_INFO("[ac4] online: hosting on port {}", r.port);
+    if (r.list) ListOnServer(r);
+    return;
+  }
+  if (r.mode == 2) {  // MATCHMAKING: the server's first match (on a worker thread)
+    SaveLast(r);
+    REXLOG_INFO("[ac4] online: searching on the server {}", r.server);
+    SearchServer(r);
     return;
   }
   Ac4ConnectResult c = r;
@@ -186,8 +365,19 @@ void Connected(const Ac4ConnectResult& r, bool host) {
   REXLOG_INFO("[ac4] online: searching at {} port {} ({}.{}.{}.{})", c.address, c.port, ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
 }
 
+// The server's match was found (worker thread): connect as a search at its address.
+void SearchDone(uint32_t ip, int port) {
+  g_host_ip = ip;
+  g_port = port;
+  g_active = true;
+  g_pending = 3;
+  REXLOG_INFO("[ac4] online: searching at {}.{}.{}.{} port {} (from the server)", ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255, port);
+}
+
 void AskConnect(bool host, const std::string& error) {
-  if (!Ac4ConnectRequest(host, LoadLast(), error, [host](bool ok, const Ac4ConnectResult& r) { if (ok) Connected(r, host); }))
+  Ac4ConnectResult initial = LoadLast();
+  if (initial.server.empty()) initial.list = false;  // (nothing to list on until a server has been set in a search)
+  if (!Ac4ConnectRequest(host, initial, error, [host](bool ok, const Ac4ConnectResult& r) { if (ok) Connected(r, host); }))
     REXLOG_INFO("[ac4] online: the connect form is busy");
 }
 
@@ -195,6 +385,7 @@ void StartSearch() {
   if (!REXCVAR_GET(ac4_online_ask)) {  // (testing: the address and port come from the settings)
     Ac4ConnectResult r = LoadLast();
     r.address = REXCVAR_GET(ac4_online_host);
+    if (!REXCVAR_GET(ac4_online_server).empty()) r.mode = 2;
     Connected(r, false);
     return;
   }
@@ -203,7 +394,9 @@ void StartSearch() {
 
 void StartHost() {
   if (!REXCVAR_GET(ac4_online_ask)) {
-    Connected(LoadLast(), true);
+    Ac4ConnectResult r = LoadLast();
+    r.list = !r.server.empty();
+    Connected(r, true);
     return;
   }
   AskConnect(true, "");

@@ -28,13 +28,15 @@ void Ac4KeyboardFilterPad(uint8_t* base, uint32_t user, uint32_t state);
 bool Ac4KeyboardRequest(const std::u16string& title, const std::u16string& description, const std::u16string& initial,
                         uint32_t max_chars, std::function<void(bool, const std::u16string&)> done, bool numeric = false);
 
-// The ONLINE connect form (game-style, like the keyboard): CONNECT BY (IP ADDRESS / DNS NAME; MATCHMAKING is not available yet), ADDRESS,
+// The ONLINE connect form (game-style, like the keyboard): CONNECT BY (IP ADDRESS / DNS NAME; MATCHMAKING asks the server for a match), ADDRESS,
 // PORT, then CONNECT and CANCEL. The keyboard only comes up when the ADDRESS or PORT row is chosen (the numpad for an IP address and for the
 // port, the full keyboard for a name). host: only the PORT row and HOST / CANCEL. `done(accepted, result)` runs on a game thread.
 struct Ac4ConnectResult {
   int mode = 0;            // 0 IP address, 1 DNS name, 2 matchmaking
   std::string address;
   int port = 5003;
+  std::string server;      // the matchmaking server (http://host:port), mode 2
+  bool list = true;        // hosting: list the match on the server
   std::string error;       // shown at the top of the form
 };
 bool Ac4ConnectRequest(bool host, const Ac4ConnectResult& initial, const std::string& error, std::function<void(bool, const Ac4ConnectResult&)> done);

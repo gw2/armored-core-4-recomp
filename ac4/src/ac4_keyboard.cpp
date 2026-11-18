@@ -194,10 +194,7 @@ void AddIpChar(std::u16string& t, char c) {
   if ((len >= 3 || v == 0 || v * 10 > 255) && dots < 3) t.push_back(u'.');
 }
 constexpr const char* kModeNames[3] = {"IP ADDRESS", "DNS NAME", "MATCHMAKING"};
-int NextMode(int m, int d) {  // (MATCHMAKING is not available yet: skipped)
-  do { m = (m + d + 3) % 3; } while (m == 2);
-  return m;
-}
+int NextMode(int m, int d) { return (m + d + 3) % 3; }
 std::u16string Widen(const std::string& t) {
   std::u16string r;
   for (char c : t) r.push_back(char16_t(uint8_t(c)));
@@ -224,7 +221,8 @@ bool ValidIpText(const std::string& t) {
 // What is wrong with the form (empty: nothing).
 std::string ValidateConn(const Ac4ConnectResult& c, bool host) {
   if (c.port < 1 || c.port > 65000) return "The port must be 1 to 65000";
-  if (host) return "";
+  if (host) return c.list && c.server.empty() ? "No server set: use CONNECT BY MATCHMAKING in a search first" : "";
+  if (c.mode == 2) return c.server.empty() ? "Type the server's address" : "";
   if (c.mode == 0 && !ValidIpText(c.address)) return "Not a valid IP address (like 203.0.113.7)";
   if (c.mode == 1 && c.address.empty()) return "Type the host's name";
   return "";
@@ -320,7 +318,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     // Leaves an edit of the form's address or port: the text goes back into the field when it was accepted.
     auto end_edit = [&](bool accepted) {
       if (accepted) {
-        if (ses.edit_field == 1) ses.conn.address = Narrow8(ses.text);
+        if (ses.edit_field == 1) (ses.conn.mode == 2 ? ses.conn.server : ses.conn.address) = Narrow8(ses.text);
         else if (ses.edit_field == 2) ses.conn.port = ses.text.empty() ? 0 : std::stoi(Narrow8(ses.text));
       }
       ses.view = 0;
@@ -363,8 +361,11 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     const bool compact = (ses.callback || (ses.is_connect && ses.view == 1)) && REXCVAR_GET(ac4_keyboard_only);
     if (compact) pad.clear();
     // The connect form's own rows. R is the number of field rows (MODE, ADDRESS, PORT; hosting: PORT only).
-    const int R = ses.conn_host ? 1 : 3;
-    auto field_of_row = [&](int r) { return ses.conn_host ? 2 : r == 1 ? 1 : r == 2 ? 2 : 0; };  // 0 mode, 1 address, 2 port
+    // Fields: 0 CONNECT BY, 1 ADDRESS (SERVER when matchmaking), 2 PORT, 3 LIST ON SERVER (hosting). A search shows 0, 1, 2; hosting 2, 3.
+    // With MATCHMAKING the port comes from the list: the row is shown but does nothing.
+    const int R = ses.conn_host ? 2 : 3;
+    auto field_of_row = [&](int r) { return ses.conn_host ? (r == 0 ? 2 : 3) : r == 1 ? 1 : r == 2 ? 2 : 0; };
+    auto port_inert = [&]() { return !ses.conn_host && ses.conn.mode == 2; };
     auto begin_edit = [&](int field) {
       ses.edit_field = field;
       ses.view = 1;
@@ -372,14 +373,16 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       ses.shift = false;
       ses.port_edit = field == 2;
       ses.numeric = field == 2 || ses.conn.mode == 0;
-      ses.text = field == 1 ? Widen(ses.conn.address) : Widen(std::to_string(ses.conn.port));
-      ses.title = field == 1 ? u"ADDRESS" : u"PORT";
+      ses.text = field == 1 ? Widen(ses.conn.mode == 2 ? ses.conn.server : ses.conn.address) : Widen(std::to_string(ses.conn.port));
+      ses.title = field == 1 ? (ses.conn.mode == 2 ? u"SERVER" : u"ADDRESS") : u"PORT";
       if (ses.callback == nullptr && ses.port_edit) {}
     };
     auto activate = [&](int row, int col) {
       if (row < R) {
         const int f = field_of_row(row);
         if (f == 0) ses.conn.mode = NextMode(ses.conn.mode, 1);
+        else if (f == 3) ses.conn.list = !ses.conn.list;
+        else if (f == 2 && port_inert()) {}
         else begin_edit(f);
         return;
       }
@@ -393,7 +396,8 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       if (dy) { ses.row = std::clamp(ses.row + dy, 0, R); if (ses.row == R && ses.col > 1) ses.col = 0; }
       else if (ses.row == R) ses.col = std::clamp(ses.col + dx, 0, 1);
       else if (field_of_row(ses.row) == 0) ses.conn.mode = NextMode(ses.conn.mode, dx);
-      else if (field_of_row(ses.row) == 2) ses.conn.port = std::clamp(ses.conn.port + dx, 1, 65000);
+      else if (field_of_row(ses.row) == 2) { if (!port_inert()) ses.conn.port = std::clamp(ses.conn.port + dx, 1, 65000); }
+      else if (field_of_row(ses.row) == 3) ses.conn.list = !ses.conn.list;
     };
     if (form) {
       for (int e : pad) {
@@ -532,19 +536,19 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         const bool sel = ses.row == r;
         paint(rect, sel);
         const int f = field_of_row(r);
-        const char* label = f == 0 ? "CONNECT BY" : f == 1 ? "ADDRESS" : "PORT";
+        const char* label = f == 0 ? "CONNECT BY" : f == 1 ? (ses.conn.mode == 2 ? "SERVER" : "ADDRESS") : f == 2 ? "PORT" : "LIST ON SERVER";
         std::string value;
         if (f == 0) value = std::string("<  ") + kModeNames[ses.conn.mode] + "  >";
-        else if (f == 1) value = ses.conn.address.empty() ? "-" : ses.conn.address;
-        else value = std::to_string(ses.conn.port);
+        else if (f == 1) { const std::string& v = ses.conn.mode == 2 ? ses.conn.server : ses.conn.address; value = v.empty() ? "-" : v; }
+        else if (f == 3) value = ses.conn.list ? "<  YES  >" : "<  NO  >";
+        else value = port_inert() ? "FROM THE LIST" : std::to_string(ses.conn.port);
         const float fs = 26.0f * sc;
         dl->AddText(font, fs, ImVec2(rect.first.x + 16 * sc, (rect.first.y + rect.second.y - fs) * 0.5f), white, label);
         const ImVec2 vs = font->CalcTextSizeA(fs, 1e9f, 0.0f, value.c_str());
         dl->AddText(font, fs, ImVec2(rect.second.x - 24 * sc - vs.x, (rect.first.y + rect.second.y - fs) * 0.5f), white, value.c_str());
       }
-      if (!ses.conn_host) {  // MATCHMAKING is not there yet: said once, under the rows
-        dl->AddText(font, 17.0f * sc, P(250, row_y0 + 3 * row_step - 4), grey, "MATCHMAKING: not available yet");
-      }
+      if (!ses.conn_host && ses.conn.mode == 2)
+        dl->AddText(font, 17.0f * sc, P(250, row_y0 + 3 * row_step - 4), grey, "MATCHMAKING: joins the first match the server lists");
       for (int c = 0; c < 2; ++c) {
         const auto rect = btn_rect(c);
         paint(rect, ses.row == R && ses.col == c);
@@ -721,7 +725,7 @@ bool Ac4ConnectRequest(bool host, const Ac4ConnectResult& initial, const std::st
   g_session.form_title = host ? u"HOST A MATCH" : u"ONLINE";
   g_session.title = g_session.form_title;
   g_session.connect_cb = std::move(done);
-  g_session.row = host ? 1 : 1;  // (the address: the thing most often changed; hosting: the HOST button)
+  g_session.row = host ? 2 : 1;  // (searching: the address, the thing most often changed; hosting: the HOST button)
   g_pad_events.clear();
   g_held = 0xFFFF;
   g_active = true;

@@ -166,7 +166,8 @@ Plan (decided 2026-11-14):
 - [ ] Both players forced onto the same regulation version
 - [ ] 0.5.1: direct connection by IP address
 - [x] 0.5.5: matchmaking + leaderboard server (serverc4_server.py, tested): listings with heartbeat, results counted when both players agree
-- [ ] 0.5.6: the game's side of matchmaking: server address setting, the form's MATCHMAKING row, QUICK MATCH asks the server, the host lists its match and heartbeats, joining registers
+- [x] 0.5.6: the game's side of matchmaking: server address in the form, MATCHMAKING row, QUICK / CUSTOM MATCH join the server's first match, the host lists its match and heartbeats, joining registers (watched with the server on the TrueNAS)
+- [ ] 0.5.6: a list of matches to choose from (CUSTOM MATCH); tell the server when the lobby is full or the match starts, so it stops listing it
 - [ ] 0.5.7: results reported to the server at the end of a match; a LEADERBOARDS screen (the Xbox Live LEADERBOARDS button is "not available" today)
 - [ ] Matchmaking: NAT traversal (a host behind a router still forwards its port); where the server runs
 - [ ] 0.5.1: possibly peer-to-peer matchmaking (finding matches over the internet, NAT traversal)

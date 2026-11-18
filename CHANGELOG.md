@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.6
+
+The game's side of matchmaking: CONNECT BY MATCHMAKING finds a match on the server, and a host can list its match there.
+
+- The ONLINE form's CONNECT BY now has MATCHMAKING (it was "not available yet"). Its ADDRESS row becomes SERVER (the server's address, for example http://192.168.1.29:8080; typed with the full keyboard) and PORT reads FROM THE LIST. CONNECT asks the server (on a worker thread, so the game does not stall) for open matches and connects to the first one as a search; the form comes back with the reason when the server does not answer or lists nothing ("No matches listed on the server. Host one, or try again later"). QUICK MATCH and CUSTOM MATCH do the same for now: there is no list to choose from yet.
+- The host form (CREATE MATCH) has a new row LIST ON SERVER (YES / NO). With YES the match is listed on the server with its port; a heartbeat every 20 seconds keeps it listed; the listing is removed when the host leaves hosting (a search, or the player's own SYSTEM LINK) and expires after 60 seconds if the game is closed. It starts at NO until a server has been set in a search. The joining player registers with the server for the match (so that a result can be reported later: not done yet).
+- A player signs up with the server once, by the name in ac4_online_name (default "Pilot"; nothing else about the player or PC is sent); the key is kept in online_key.txt next to the saves, for that server. The server address, the mode and LIST ON SERVER are kept in online.txt.
+- Settings for testing: ac4_online_server (the form's server; with ac4_online_ask=false it is used at once), ac4_online_name, ac4_online_mm_host (connect to this address instead of the listed one: the server lists the host's LAN address, which two copies on one PC cannot use). tools\mp2.ps1 -Server http://host:port runs both copies through matchmaking (the host form's HOST button moved to y 397).
+- Watched (two copies on one PC, the server on the TrueNAS): A: ONLINE, PLAYER MATCH, CREATE MATCH, LIST ON SERVER YES, HOST: the server lists it (host_name PilotA, the PC's LAN address, port 5003) and keeps listing it past the 60 seconds (heartbeat); B: ONLINE, PLAYER MATCH, QUICK MATCH or CUSTOM MATCH with MATCHMAKING and CONNECT: found the match on the server, reached the lobby (members Unknown and Heero Yuy). With the form (mouse) and with the settings only (-NoForm). With nothing listed B's form shows the "No matches listed" message in red. The form with MATCHMAKING (SERVER and PORT rows) and the host form (PORT, LIST ON SERVER) were read at full size.
+- Not verified: the pad on the new rows (the same code as the other rows); the PC keyboard in the SERVER field; the listing's removal when the host leaves (the code is there; the 60 second expiry was what was seen); two real PCs (the listed address was overridden to 127.0.0.1); a server that is down while hosting; a match that is full or already started is still listed (the host does not tell the server about its lobby: the player count stays 1).
+- Not done: a list of matches to choose from (CUSTOM MATCH); reporting results; the leaderboards screen; HTTPS (WinINet would do it, the server has none).
+
 ## 0.5.5b
 
 The server is running on the TrueNAS box for testing the client side.
