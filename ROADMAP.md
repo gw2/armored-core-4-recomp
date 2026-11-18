@@ -155,8 +155,9 @@ Plan (decided 2026-11-14):
 
 - [ ] Research: what the game's online mode needs from Xbox Live (sign-in, sessions, matchmaking, NAT, voice) and what the SDK already provides for networking
 - [x] Research: whether the game has any LAN/system-link path, or is Live-only (it has one: MULTIPLAYER > SYSTEM LINK > ENTER MATCH / CREATE MATCH; split-screen also exists)
-- [ ] 0.5.0: two copies on one PC see each other's created match (system link discovery: the SDK's sockets, broadcast, XNet key/address calls)
-- [ ] 0.5.0: join the match and reach the lobby, then play a full match between two copies
+- [x] 0.5.0: two copies on one PC see each other's created match (system link discovery: the SDK's sockets, broadcast, XNet key/address calls) (done in 0.4.99a: ENTER MATCH finds a created match, see the CHANGELOG)
+- [x] 0.5.0: join the match and reach the lobby (two copies on one PC, 0.4.99a; tools\mp2.ps1)
+- [ ] 0.5.0: READY from the joined side, START from the host, and a full match between two copies (the loading and in-match packets are not traced yet; log with --ac4_log_net=true; the mouse does not press READY on the joined side: "click hit nothing" with the lobby dialog 82044628 on copy B; ac4_net_peers and ac4_net_ip are for two copies on one PC, with nothing set a real LAN broadcast is used, untested between two PCs)
 - [ ] Both players forced onto the same regulation version
 - [ ] 0.5.1: direct connection by IP address
 - [ ] 0.5.1: possibly peer-to-peer matchmaking (finding matches over the internet, NAT traversal)

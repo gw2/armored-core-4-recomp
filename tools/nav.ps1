@@ -125,7 +125,8 @@ $script:Vk = @{ enter = 0x0D; space = 0x20; backspace = 0x08; esc = 0x1B; tab = 
 1..12 | ForEach-Object { $script:Vk["f$_"] = 0x6F + $_ }
 $script:Extended = @('up', 'down', 'left', 'right')
 
-function Nav-Game { Get-Process ac4 -ErrorAction SilentlyContinue | Select-Object -First 1 }
+# NAV_PID picks one of several running copies (two-copy multiplayer tests).
+function Nav-Game { if ($env:NAV_PID) { Get-Process -Id ([int]$env:NAV_PID) -ErrorAction SilentlyContinue } else { Get-Process ac4 -ErrorAction SilentlyContinue | Select-Object -First 1 } }
 
 function Nav-Stop { Get-Process ac4 -ErrorAction SilentlyContinue | Stop-Process -Force }
 

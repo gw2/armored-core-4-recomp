@@ -1,0 +1,23 @@
+# Two copies of the game on one PC for SYSTEM LINK tests: copy A (127.0.0.1, the real profile) creates a match and sits in the lobby,
+# copy B (127.0.0.2, a copy of the profile in C:\Users\GW2\ac4_prof_b) goes to SYSTEM LINK and presses ENTER MATCH.
+#   mp2.ps1            launch both and drive A to the lobby and B to ENTER MATCH
+# Logs: A ac4\run.log, B C:\Users\GW2\ac4_prof_b\b.log. The windows are 1280x720 and share the mouse, so do not touch it meanwhile.
+param([switch]$NoEnter)
+$root = Split-Path $PSScriptRoot -Parent
+$exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
+$dir = Split-Path $exe
+Get-Process ac4 -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 1
+Remove-Item "$root\ac4\run.log", "C:\Users\GW2\ac4_prof_b\b.log" -ErrorAction SilentlyContinue
+$common = '--fullscreen=false', '--window_width=1280', '--window_height=720', '--ac4_log_net=true', '--ac4_log_mouse_menu=true', '--ac4_net_peers=127.0.0.1,127.0.0.2'
+$a = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + '--ac4_net_ip=127.0.0.1')
+Start-Sleep -Seconds 12
+$b = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + '--user_data_root=C:\Users\GW2\ac4_prof_b', '--log_file=C:/Users/GW2/ac4_prof_b/b.log', '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', '--ac4_net_ip=127.0.0.2', '--ac4_xuid_offset=1')
+"A pid $($a.Id), B pid $($b.Id)"
+$env:NAV_NOLAUNCH = "1"
+$toMp = "title; go 642,585 300; until top dialog is now 5s; wait 700; go 546,382 300; until hiding the CHANGE STORAGE 15s; wait 500; go 640,230 400; wait 900; go 546,382 300; wait 3000; go 640,382 800"
+$env:NAV_PID = "$($a.Id)"; $env:NAV_LOG = "$root\ac4\run.log"
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps "$toMp; go 210,226 1500; go 210,250 2500; go 209,636 1500; wait 4000; shot mp2_a"
+$env:NAV_PID = "$($b.Id)"; $env:NAV_LOG = "C:\Users\GW2\ac4_prof_b\b.log"
+$enter = if ($NoEnter) { "" } else { "; go 210,226 1500; go 210,171 6000; shot mp2_b" }
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps "$toMp$enter"

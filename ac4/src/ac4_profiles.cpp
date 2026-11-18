@@ -72,6 +72,11 @@ namespace {
 void LogAfter(PPCContext& ctx, const char* call, uint32_t user) { Ac4LogUser(call, user, ctx.r3.u64); }
 
 constexpr uint64_t kPlayer1Xuid = 0xB13EBABEBABEBABE;
+}  // namespace
+// Player 1's profile ID is moved by this much (a second copy of the game on the same PC for SYSTEM LINK tests needs a different one,
+// or the lobby sees the same player twice). The save folder follows the ID.
+REXCVAR_DEFINE_INT32(ac4_xuid_offset, 0, "AC4", "Added to player 1's profile ID (testing SYSTEM LINK with two copies on one PC)");
+namespace {
 
 // The profile's ID is a private member of the SDK's profile object; find it by value once.
 uint64_t* ProfileXuidField() {
@@ -84,7 +89,12 @@ uint64_t* ProfileXuidField() {
       std::memcpy(&value, bytes + off, 8);
       if (value == kPlayer1Xuid) {
         REXLOG_INFO("[ac4] profiles: profile ID found at offset {}", off);
-        return reinterpret_cast<uint64_t*>(bytes + off);
+        auto* f = reinterpret_cast<uint64_t*>(bytes + off);
+        if (REXCVAR_GET(ac4_xuid_offset)) {
+          *f += uint64_t(int64_t(REXCVAR_GET(ac4_xuid_offset)));
+          REXLOG_INFO("[ac4] profiles: profile ID moved to {:X}", *f);
+        }
+        return f;
       }
     }
     REXLOG_WARN("[ac4] profiles: could not find the profile ID; players 2 to 4 share player 1's saves");
@@ -104,7 +114,7 @@ class AsPlayer {
     field_ = ProfileXuidField();
     if (!field_) return;
     saved_ = *field_;
-    *field_ = kPlayer1Xuid + user;
+    *field_ = kPlayer1Xuid + uint64_t(int64_t(REXCVAR_GET(ac4_xuid_offset))) + user;
     if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] profiles: save-data call for player {} uses ID {:X}", user + 1, *field_);
   }
   ~AsPlayer() {
@@ -417,3 +427,7 @@ bool Ac4SplitScreenActive(const uint8_t* base) {
   const uint32_t vt = (uint32_t(base[self]) << 24) | (uint32_t(base[self + 1]) << 16) | (uint32_t(base[self + 2]) << 8) | base[self + 3];
   return vt != 0 && vt == g_split_vt.load() && Be32(const_cast<uint8_t*>(base), self + 0x31D4) == 1;
 }
+
+// Applies ac4_xuid_offset as early as possible (called at boot from the network hooks): the game reads the profile ID for its save
+// folder and its network identity, so it has to be moved before either is used.
+void Ac4EarlyProfileId() { ProfileXuidField(); }

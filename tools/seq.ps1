@@ -25,7 +25,7 @@ Add-Type -MemberDefinition @'
 '@ -Name Ms -Namespace NMs -ErrorAction SilentlyContinue
 Add-Type -AssemblyName System.Windows.Forms
 $root = Split-Path $PSScriptRoot -Parent
-$log = "$root\ac4\run.log"
+$log = if ($env:NAV_LOG) { $env:NAV_LOG } else { "$root\ac4\run.log" }   # NAV_PID / NAV_LOG / NAV_NOLAUNCH: drive a copy that is already running
 $old = [Windows.Forms.Cursor]::Position
 $script:fg = $false
 $script:prevLines = 0
@@ -79,7 +79,7 @@ function Click($right, $settle) {
 }
 function LaunchToTitle {
     Trace "game args: [$GameArgs]"
-    Nav-Launch (($GameArgs -split "[| ]") | Where-Object { $_ })
+    if (-not $env:NAV_NOLAUNCH) { Nav-Launch (($GameArgs -split "[| ]") | Where-Object { $_ }) }
     $e = (Get-Date).AddSeconds(90)
     while (-not (Nav-Game) -and (Get-Date) -lt $e) { Start-Sleep -Milliseconds 100 }
     while ((Get-Date) -lt $e -and -not (LogSince 0 'skipping the Xbox Live regulation check')) {
