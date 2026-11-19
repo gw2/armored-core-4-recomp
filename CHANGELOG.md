@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.10
+
+The game reports its results: a finished match is counted on the server.
+
+- When the MATCH RESULTS screen (vsresult.drb, built by sub_82355BE0) comes up in a match listed on the server, each copy works out its own result and sends it (win / loss / draw). A copy knows its match from the listing it hosts, or from the list entry it joined. The server counts the match once both reports agree. The match is not reported when it was joined by IP address or by a host that is not listed.
+- How the result is read (watched in a real match, two copies, played to the 5 minute limit): the screen's object holds the number of players at +1248 and a 356-byte record per player from +1556. Only the other player's record is filled in (the LINX name from dword 36, the AC name from dword 48, AP at dword 60); this copy's own record is the one with no name. The record of the player who lost has the halfword 0x0037 at byte 4. So a copy lost when its own record has it, won when the other's has it. The draw (neither has it) is a guess: no draw has been watched.
+- Watched: the host (PilotA, listed on the TrueNAS server) and the joiner (PilotB, QUICK MATCH from the server's list) both played the match to the end. The screens read WON for the joiner (45670 / 45670) and LOST for the host (36892 / 36892); the logs say "we win" / "we loss"; the server answered "waiting for the other player" and then "counted", and the leaderboard moved: PilotB 1012 with 1 win, PilotA 988 with 1 loss.
+- Fix (found by this test): START in a lobby ended the game on both copies at once. The mouse menu's check of the dialogs looked at the memory of dialogs the game had just released ("Unhandled guest access violation" in Load32, ac4_mouse_menu.cpp). It now asks the system whether the page is committed before reading it.
+- What is NOT sent yet: kills, deaths, the match time and the AP (the server takes them as 0; the screen shows the AP and the time but only the other player's record carries data and the time was not found); LEADERBOARDS does not show anything from them. Not done: the game's own RankingBoard (it needs Xbox Live statistics calls).
+
 ## 0.5.9
 
 LEADERBOARDS screen, and the server keeps the statistics of the game's result screens.

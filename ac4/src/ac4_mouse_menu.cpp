@@ -149,7 +149,22 @@ class Listener final : public rex::ui::WindowInputListener {
 };
 Listener g_listener;
 
+// (A stale dialog's pointers may lead to memory the game has since released, when a scene changes, e.g. START in a lobby: reading
+// it ended the game. The page's state is asked first, remembering the last committed region found.)
+uintptr_t g_ok_lo = 0, g_ok_hi = 0;  // (reset at each tick: a region may be released between ticks)
+bool Readable(const uint8_t* p, size_t n) {
+  uintptr_t& lo = g_ok_lo;
+  uintptr_t& hi = g_ok_hi;
+  const uintptr_t a = reinterpret_cast<uintptr_t>(p);
+  if (a >= lo && a + n <= hi) return true;
+  MEMORY_BASIC_INFORMATION mbi;
+  if (!VirtualQuery(p, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return false;
+  lo = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+  hi = lo + mbi.RegionSize;
+  return a + n <= hi;
+}
 uint32_t Load32(const uint8_t* base, uint32_t addr) {
+  if (!Readable(base + addr, 4)) return 0;
   return (uint32_t(base[addr]) << 24) | (uint32_t(base[addr + 1]) << 16) | (uint32_t(base[addr + 2]) << 8) | base[addr + 3];
 }
 void Store32(uint8_t* base, uint32_t addr, uint32_t v) {
@@ -815,6 +830,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   const auto now = clock::now();
   if (now - last < std::chrono::milliseconds(8)) return;
   last = now;
+  g_ok_lo = g_ok_hi = 0;
 
   static uint32_t last_top = 1;
   if (REXCVAR_GET(ac4_log_mouse_menu) && Ac4TopDialog(base) != last_top) {
@@ -894,7 +910,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (d == g_dismissed_popup) continue;  // a popup that has been answered (AUTO / MANUAL) still looks focused
       const uint32_t array = Load32(base, d + 0x18), count = Load32(base, d + 0x1C), focus = Load32(base, d + 0x68);
       bool holds_focus = false;
-      if (PlausibleGuestPointer(focus) && (base[focus + 0x14] & 0x40)) {
+      if (PlausibleGuestPointer(focus) && Readable(base + focus + 0x14, 1) && (base[focus + 0x14] & 0x40)) {
         for (uint32_t i = 0; i < count && !holds_focus; ++i) holds_focus = Load32(base, array + i * 4) == focus;
       }
       if (holds_focus) {

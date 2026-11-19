@@ -170,7 +170,8 @@ Plan (decided 2026-11-14):
 - [x] 0.5.7: a list of matches to choose from (CUSTOM MATCH with MATCHMAKING): JOIN / REFRESH / BACK, mouse, pad and keyboard (watched with the mouse)
 - [x] 0.5.8: a join fills the listing on the server (2 / 2, off the list); open: a joiner who leaves does not reopen the slot, and the host's match start is not reported
 - [x] 0.5.9: LEADERBOARDS screen from the server; the server keeps win / loss / draw and the result screen's numbers (kills, deaths, time, AP)
-- [ ] 0.5.10: the game reports its results: read the winner and the MATCH RESULT numbers when a match ends (needs a finished 2-copy match; where to look is in the 0.5.9 changelog); reuse the game's own RankingBoard / vsresult layouts if the data can be fed to them (the stats enumerators)
+- [x] 0.5.10: the game reports win / loss (draw guessed) from the MATCH RESULTS screen; a real match was counted on the server
+- [ ] kills / deaths / match time / AP from the result screen (self record is empty: find where the own numbers are); a draw watched; the game's own RankingBoard / vsresult layouts fed by the server's data (stats enumerators)
 - [ ] Matchmaking: NAT traversal (a host behind a router still forwards its port); where the server runs
 - [ ] 0.5.1: possibly peer-to-peer matchmaking (finding matches over the internet, NAT traversal)
 - [ ] Stand in for the Live services the lobby depends on if they turn out to be needed (profile sign-in, "latest regulations" gate)

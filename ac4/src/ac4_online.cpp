@@ -54,6 +54,7 @@ REXCVAR_DEFINE_STRING(ac4_online_dir, "", "AC4", "Testing: keep online.txt and o
 REXCVAR_DEFINE_BOOL(ac4_online_ask, true, "AC4", "ONLINE: ask for the address with the keyboard (false: use ac4_online_host at once, for tests)");
 
 REX_EXTERN(__imp__sub_8235F0F0);
+REX_EXTERN(__imp__sub_82355BE0);  // the versus result screen (vsresult.drb): this + 1248 players, records of 356 bytes at this + 1556
 REX_EXTERN(__imp__sub_8249C270);
 REX_EXTERN(__imp__sub_82388E08);
 REX_EXTERN(__imp__sub_82329D48);  // the match-select scene: go to a page (scene, page)
@@ -301,6 +302,31 @@ void AskConnect(bool host, const std::string& error);
 void SearchDone(uint32_t ip, int port);
 
 // MATCHMAKING search: ask the server for open matches and connect to the first one.
+// The match this copy is in on the matchmaking server (hosting a listed match, or joined from the list): where the result goes.
+struct ReportTarget {
+  std::mutex m;
+  std::string server, key, id;
+} g_report;
+void SetReportTarget(const std::string& server, const std::string& key, const std::string& id) {
+  std::lock_guard<std::mutex> lock(g_report.m);
+  g_report.server = server; g_report.key = key; g_report.id = id;
+}
+
+// Sends this copy's result ("win", "loss" or "draw") for its match, once.
+void ReportResult(const std::string& outcome) {
+  std::string server, key, id;
+  {
+    std::lock_guard<std::mutex> lock(g_report.m);
+    server = g_report.server; key = g_report.key; id = g_report.id;
+    g_report.id.clear();
+  }
+  if (id.empty()) { REXLOG_INFO("[ac4] online: result {}: not a listed match, nothing reported", outcome); return; }
+  std::thread([server, key, id, outcome]() {
+    const HttpReply r = Http("POST", server, "/v1/matches/" + id + "/result", key, "{\"outcome\": \"" + outcome + "\"}");
+    REXLOG_INFO("[ac4] online: result {} reported for match {}: status {} {}", outcome, id, r.status, r.body);
+  }).detach();
+}
+
 void SearchServer(Ac4ConnectResult c) {
   const bool quick = g_quick.load();
   std::thread([c, quick]() {
@@ -334,6 +360,7 @@ void SearchServer(Ac4ConnectResult c) {
         AskConnect(false, "The listed match has a bad address: " + address);
         return;
       }
+      SetReportTarget(server, key, ids[pick]);
       std::thread([server, key, id = ids[pick]]() { Http("POST", server, "/v1/matches/" + id + "/join", key, ""); }).detach();  // (so the result can be reported later)
       SearchDone(ip, port);
     };
@@ -406,6 +433,7 @@ void ListOnServer(Ac4ConnectResult c) {
     const std::string id = JsonValue(r.body, "id");
     if (r.status != 201 || id.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed (status {})", r.status); return; }
     REXLOG_INFO("[ac4] online: matchmaking: listed as {} on {}", id, server);
+    SetReportTarget(server, key, id);
     int waited = 0;
     while (g_list_gen.load() == gen && g_active.load() && g_host_ip.load() == 0) {
       std::this_thread::sleep_for(std::chrono::milliseconds(500));
@@ -542,6 +570,28 @@ REX_HOOK_RAW(sub_8235F0F0) {
   const uint32_t lr = uint32_t(ctx.lr), out = ctx.r3.u32;
   __imp__sub_8235F0F0(ctx, base);
   if (REXCVAR_GET(ac4_online) && out && (lr == 0x82325754 || lr == 0x8232994C)) Store32(base, out, 2);
+}
+
+// The versus result screen (MATCH RESULTS, vsresult.drb) is being built: this + 1248 is the number of players, their records
+// (356 bytes) start at this + 1556. Watched (two copies, a match to the time limit): only the other player's record is filled
+// (the name from dword 36 on); the record of the player who LOST has the halfword 0x0037 at byte 4; this copy's own record is
+// the one without a name. So: this copy lost when its own record carries the 0x37, won when the other's does.
+REX_HOOK_RAW(sub_82355BE0) {
+  const uint32_t self = ctx.r3.u32;
+  __imp__sub_82355BE0(ctx, base);
+  if (!REXCVAR_GET(ac4_online) || !g_active.load()) return;
+  if (Load32(base, self + 1248) != 2) return;
+  bool named[2], lost[2];
+  for (uint32_t i = 0; i < 2; ++i) {
+    const uint32_t rec = self + 1556 + i * 356;
+    named[i] = Load32(base, rec + 144) != 0;
+    lost[i] = (Load32(base, rec + 4) >> 16) == 0x37;
+  }
+  if (named[0] == named[1]) { REXLOG_INFO("[ac4] online: result screen: cannot tell which record is ours"); return; }
+  const int me = named[0] ? 1 : 0;
+  const std::string outcome = lost[me] ? "loss" : lost[1 - me] ? "win" : "draw";
+  REXLOG_INFO("[ac4] online: result screen: we {} (own record {}: lost {}, the other's lost {})", outcome, me, lost[me], lost[1 - me]);
+  ReportResult(outcome);
 }
 
 // The text table lookup (table, id) -> UTF-16 string.
