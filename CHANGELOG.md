@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.11
+
+The result report carries the match time and AP.
+
+- Found in the MATCH RESULTS screen object (both copies dumped, values checked against the screen and each other): the match time in seconds at +1252 (0x12C = 300, the 5 MIN setting), this copy's own name at +1344, AC name at +1392 and AP now / max at +1440 / +1444. The other pilot's values stay in their record from +1556. A 1 VS 1 result has no kills or deaths anywhere in the data (the screen shows none), so those stay 0.
+- Watched: a two-copy match played to the end; the server took seconds 300 and best AP 45670 (joiner) and 36892 (host).
+- Not verified: the time on a match that ends early (it may be the setting, not the elapsed time); a draw (still a guess); kills in team matches.
+
 ## 0.5.10
 
 The game reports its results: a finished match is counted on the server.

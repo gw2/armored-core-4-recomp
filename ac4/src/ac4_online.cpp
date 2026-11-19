@@ -313,7 +313,7 @@ void SetReportTarget(const std::string& server, const std::string& key, const st
 }
 
 // Sends this copy's result ("win", "loss" or "draw") for its match, once.
-void ReportResult(const std::string& outcome) {
+void ReportResult(const std::string& outcome, uint32_t seconds, uint32_t ap) {
   std::string server, key, id;
   {
     std::lock_guard<std::mutex> lock(g_report.m);
@@ -321,8 +321,9 @@ void ReportResult(const std::string& outcome) {
     g_report.id.clear();
   }
   if (id.empty()) { REXLOG_INFO("[ac4] online: result {}: not a listed match, nothing reported", outcome); return; }
-  std::thread([server, key, id, outcome]() {
-    const HttpReply r = Http("POST", server, "/v1/matches/" + id + "/result", key, "{\"outcome\": \"" + outcome + "\"}");
+  std::thread([server, key, id, outcome, seconds, ap]() {
+    const HttpReply r = Http("POST", server, "/v1/matches/" + id + "/result", key,
+                         "{\"outcome\": \"" + outcome + "\", \"seconds\": " + std::to_string(seconds) + ", \"ap\": " + std::to_string(ap) + "}");
     REXLOG_INFO("[ac4] online: result {} reported for match {}: status {} {}", outcome, id, r.status, r.body);
   }).detach();
 }
@@ -591,7 +592,8 @@ REX_HOOK_RAW(sub_82355BE0) {
   const int me = named[0] ? 1 : 0;
   const std::string outcome = lost[me] ? "loss" : lost[1 - me] ? "win" : "draw";
   REXLOG_INFO("[ac4] online: result screen: we {} (own record {}: lost {}, the other's lost {})", outcome, me, lost[me], lost[1 - me]);
-  ReportResult(outcome);
+  // (watched in both copies: the match time in seconds at +1252, our own AP at +1440; the other pilot's is in their record; no kills in 1 VS 1)
+  ReportResult(outcome, std::min<uint32_t>(Load32(base, self + 1252), 86400), std::min<uint32_t>(Load32(base, self + 1440), 999999));
 }
 
 // The text table lookup (table, id) -> UTF-16 string.
