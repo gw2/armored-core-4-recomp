@@ -46,6 +46,13 @@ struct Ac4MatchEntry {
   std::string host_name, name, address;
   int port = 0, players = 1, max_players = 2;
 };
+// The leaderboard of the matchmaking server (the Xbox Live menu's LEADERBOARDS): same screen as the match list without JOIN.
+// `done(-2)` for REFRESH, `done(-1)` for BACK.
+struct Ac4BoardRow {
+  int rank = 0, rating = 0, battles = 0, wins = 0, losses = 0, draws = 0, kills = 0, deaths = 0, seconds = 0, best_ap = 0;
+  std::string name;
+};
+bool Ac4BoardRequest(std::vector<Ac4BoardRow> rows, const std::string& note, std::function<void(int)> done);
 bool Ac4MatchListRequest(std::vector<Ac4MatchEntry> matches, std::function<void(int)> done);
 
 bool Ac4ConnectRequest(bool host, const Ac4ConnectResult& initial, const std::string& error, std::function<void(bool, const Ac4ConnectResult&)> done);

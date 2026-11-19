@@ -93,6 +93,19 @@ class ServerTest(unittest.TestCase):
         self.assertEqual([(b["name"], b["wins"], b["losses"]) for b in board], [("Alpha", 1, 0), ("Bravo", 0, 1)])
         self.assertEqual(board[0]["rating"], 1012); self.assertEqual(board[1]["rating"], 988)
 
+    def test_statistics_and_draws(self):
+        _, ka = self.player("Alpha"); _, kb = self.player("Bravo")
+        for round_, (oa, ob) in enumerate([("win", "loss"), ("draw", "draw")]):
+            m = call(self.base, "POST", "/v1/matches", {"port": 5003 + round_}, ka)[1]["id"]
+            call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+            call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": oa, "kills": 1, "deaths": 0, "seconds": 90, "ap": 12000}, ka)
+            r = call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": ob, "kills": 0, "deaths": 1, "seconds": 90, "ap": "x"}, kb)[1]
+            self.assertEqual(r["status"], "counted")
+        a, b = call(self.base, "GET", "/v1/leaderboard")[1]
+        self.assertEqual((a["name"], a["battles"], a["wins"], a["draws"], a["kills"], a["seconds"], a["best_ap"]), ("Alpha", 2, 1, 1, 2, 180, 12000))
+        self.assertEqual((b["name"], b["battles"], b["losses"], b["draws"], b["deaths"], b["best_ap"]), ("Bravo", 2, 1, 1, 2, 0))
+        self.assertEqual(a["rating"], 1012)   # the draw changed nothing
+
     def test_both_claim_win_not_counted(self):
         _, ka = self.player("A"); _, kb = self.player("B")
         _, m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)

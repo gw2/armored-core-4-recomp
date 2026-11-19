@@ -63,6 +63,10 @@ struct Session {
   std::function<void(bool, const Ac4ConnectResult&)> connect_cb;
   // The match list (CUSTOM MATCH with MATCHMAKING): a screen of its own.
   bool is_list = false;
+  std::string note;       // the board's empty text (why there is nothing: no server, no answer)
+  bool is_board = false;  // the list screen shows the leaderboard (no JOIN)
+  std::vector<Ac4BoardRow> board;
+  size_t rows() const { return is_board ? board.size() : matches.size(); }
   std::vector<Ac4MatchEntry> matches;
   int list_sel = 0, list_top = 0, list_button = -1;  // list_button: 0 JOIN, 1 REFRESH, 2 BACK when the pad / keys are on the buttons (-1: on the rows)
   int list_pick = -1;
@@ -422,9 +426,9 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       pad.clear();
     }
     // The match list: up / down choose a row, A or START joins it, X refreshes, B goes back.
-    auto list_pick = [&](int v) { ses.list_pick = v; ses.accepted = true; ses.done = true; };
+    auto list_pick = [&](int v) { if (v >= 0 && ses.is_board) return; ses.list_pick = v; ses.accepted = true; ses.done = true; };
     auto list_step = [&](int d) {
-      const int n = int(ses.matches.size());
+      const int n = int(ses.rows());
       ses.list_sel = std::clamp(ses.list_sel + d, 0, std::max(0, n - 1));
       constexpr int kVisible = 7;
       if (ses.list_sel < ses.list_top) ses.list_top = ses.list_sel;
@@ -435,7 +439,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         switch (e) {
           case kPadUp: list_step(-1); break;
           case kPadDown: list_step(1); break;
-          case kPadA: case kPadStart: if (!ses.matches.empty()) list_pick(ses.list_sel); break;
+          case kPadA: case kPadStart: if (ses.rows()) list_pick(ses.list_sel); break;
           case kPadX: list_pick(-2); break;
           case kPadB: list_pick(-1); break;
         }
@@ -526,7 +530,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     const ImU32 white = IM_COL32(235, 235, 235, 255), grey = IM_COL32(150, 150, 155, 255);
     if (ses.is_list) {
       constexpr int kVisible = 7;
-      const float row_y0 = 214.0f, row_h = 44.0f, row_step = 48.0f;
+      const float row_y0 = ses.is_board ? 222.0f : 214.0f, row_h = 44.0f, row_step = 48.0f;
       const float btn_y = row_y0 + kVisible * row_step + 18.0f;
       auto row_rect = [&](int i) { return std::pair<ImVec2, ImVec2>(P(244, row_y0 + i * row_step), P(1036, row_y0 + i * row_step + row_h)); };
       auto btn_rect = [&](int c) { return std::pair<ImVec2, ImVec2>(P(244.0f + c * 220.0f, btn_y), P(244.0f + c * 220.0f + 200.0f, btn_y + 50)); };
@@ -534,15 +538,16 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       // the mouse: pointing at a row chooses it, a click joins it; the buttons under the rows
       for (int i = 0; i < kVisible; ++i) {
         const int m = ses.list_top + i;
-        if (m >= int(ses.matches.size()) || !inside(row_rect(i))) continue;
+        if (m >= int(ses.rows()) || !inside(row_rect(i))) continue;
         if (moved) { ses.list_sel = m; ses.list_button = -1; }
         if (ImGui::IsMouseClicked(0)) list_pick(m);
       }
       for (int c = 0; c < 3; ++c) {
-        if (!inside(btn_rect(c))) continue;
+        if ((c == 0 && ses.is_board) || !inside(btn_rect(c))) continue;
         if (moved) ses.list_button = c;
         if (ImGui::IsMouseClicked(0)) {
-          if (c == 0 && !ses.matches.empty()) list_pick(ses.list_sel);
+          if (c == 0 && ses.is_board) {}
+          else if (c == 0 && ses.rows()) list_pick(ses.list_sel);
           else if (c == 1) list_pick(-2);
           else if (c == 2) list_pick(-1);
         }
@@ -554,10 +559,15 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       dl->AddRectFilledMultiColor(fa, fb, IM_COL32(44, 46, 52, 245), IM_COL32(44, 46, 52, 245), IM_COL32(18, 19, 22, 245), IM_COL32(18, 19, 22, 245));
       dl->AddRect(fa, fb, IM_COL32(170, 170, 175, 255), 0.0f, 0, 2.0f * sc);
       dl->AddRect(ImVec2(fa.x + 5 * sc, fa.y + 5 * sc), ImVec2(fb.x - 5 * sc, fb.y - 5 * sc), IM_COL32(90, 90, 95, 255), 0.0f, 0, 1.0f);
-      dl->AddText(font, 34.0f * sc, P(246, 152), white, "MATCH LIST");
-      const std::string count = std::to_string(ses.matches.size()) + (ses.matches.size() == 1 ? " match on the server" : " matches on the server");
-      dl->AddText(font, 19.0f * sc, P(520, 164), grey, count.c_str());
+      dl->AddText(font, 34.0f * sc, P(246, 152), white, ses.is_board ? "LEADERBOARDS" : "MATCH LIST");
+      const std::string count = ses.is_board ? std::to_string(ses.rows()) + (ses.rows() == 1 ? " pilot" : " pilots")
+                                             : std::to_string(ses.rows()) + (ses.rows() == 1 ? " match on the server" : " matches on the server");
+      dl->AddText(font, 19.0f * sc, P(ses.is_board ? 640 : 520, 164), grey, count.c_str());
       dl->AddLine(P(244, 196), P(1036, 196), grey, 1.0f);
+      if (ses.is_board) {
+        auto label = [&](float x, const char* t, bool r) { const float s2 = 17.0f * sc; const ImVec2 ws = font->CalcTextSizeA(s2, 1e9f, 0.0f, t); dl->AddText(font, s2, ImVec2(P(x, 0).x - (r ? ws.x : 0), P(0, 198).y), grey, t); };
+        label(300, "RANK", true); label(326, "PILOT", false); label(700, "ONLINE RATING", true); label(810, "BATTLES", true); label(900, "WINS", true); label(1010, "KILLS", true);
+      }
       auto paint = [&](const std::pair<ImVec2, ImVec2>& r, bool sel) {
         if (sel) dl->AddRectFilledMultiColor(r.first, r.second, IM_COL32(176, 112, 52, 255), IM_COL32(176, 112, 52, 255), IM_COL32(96, 52, 22, 255), IM_COL32(96, 52, 22, 255));
         else dl->AddRectFilledMultiColor(r.first, r.second, IM_COL32(58, 60, 66, 255), IM_COL32(58, 60, 66, 255), IM_COL32(28, 29, 33, 255), IM_COL32(28, 29, 33, 255));
@@ -566,11 +576,22 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       const float fs = 24.0f * sc;
       for (int i = 0; i < kVisible; ++i) {
         const int m = ses.list_top + i;
-        if (m >= int(ses.matches.size())) break;
-        const Ac4MatchEntry& e = ses.matches[m];
+        if (m >= int(ses.rows())) break;
         const auto rect = row_rect(i);
         paint(rect, m == ses.list_sel && ses.list_button < 0);
         const float ty = (rect.first.y + rect.second.y - fs) * 0.5f;
+        if (ses.is_board) {
+          const Ac4BoardRow& b = ses.board[m];
+          auto right = [&](float x, const std::string& t) { const ImVec2 ws = font->CalcTextSizeA(fs, 1e9f, 0.0f, t.c_str()); dl->AddText(font, fs, ImVec2(P(x, 0).x - ws.x, ty), white, t.c_str()); };
+          right(300, std::to_string(b.rank));
+          dl->AddText(font, fs, ImVec2(P(326, 0).x, ty), white, b.name.c_str());
+          right(700, std::to_string(b.rating));
+          right(810, std::to_string(b.battles));
+          right(900, std::to_string(b.wins));
+          right(1010, std::to_string(b.kills));
+          continue;
+        }
+        const Ac4MatchEntry& e = ses.matches[m];
         std::string who = e.host_name.empty() ? "-" : e.host_name;
         if (!e.name.empty()) who += "  " + e.name;
         const std::string players = std::to_string(e.players) + " / " + std::to_string(e.max_players);
@@ -580,10 +601,11 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         const ImVec2 ws = font->CalcTextSizeA(fs, 1e9f, 0.0f, where.c_str());
         dl->AddText(font, fs, ImVec2(rect.second.x - 20 * sc - ws.x, ty), white, where.c_str());
       }
-      if (ses.matches.empty()) dl->AddText(font, 22.0f * sc, P(262, 226), grey, "Nothing is listed. REFRESH to look again.");
+      if (!ses.rows()) dl->AddText(font, 22.0f * sc, P(262, 232), grey, ses.is_board ? (ses.note.empty() ? "No results are on the server yet. REFRESH to look again." : ses.note.c_str()) : "Nothing is listed. REFRESH to look again.");
       if (ses.list_top > 0) dl->AddText(font, 18.0f * sc, P(1010, 200), grey, "^");
-      if (ses.list_top + kVisible < int(ses.matches.size())) dl->AddText(font, 18.0f * sc, P(1010, btn_y - 22), grey, "v");
+      if (ses.list_top + kVisible < int(ses.rows())) dl->AddText(font, 18.0f * sc, P(1010, btn_y - 22), grey, "v");
       for (int c = 0; c < 3; ++c) {
+        if (c == 0 && ses.is_board) continue;
         const auto rect = btn_rect(c);
         paint(rect, ses.list_button == c);
         const char* label = c == 0 ? "JOIN" : c == 1 ? "REFRESH" : "BACK";
@@ -591,7 +613,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         const ImVec2 ts = font->CalcTextSizeA(bs, 1e9f, 0.0f, label);
         dl->AddText(font, bs, ImVec2((rect.first.x + rect.second.x - ts.x) * 0.5f, (rect.first.y + rect.second.y - bs) * 0.5f), white, label);
       }
-      dl->AddText(font, 18.0f * sc, P(244, btn_y + 62), grey, "UP DOWN  CHOOSE     A  JOIN     X  REFRESH     B  BACK");
+      dl->AddText(font, 18.0f * sc, P(244, btn_y + 62), grey, ses.is_board ? "UP DOWN  CHOOSE     X  REFRESH     B  BACK" : "UP DOWN  CHOOSE     A  JOIN     X  REFRESH     B  BACK");
       return;
     }
     if (form) {
@@ -811,6 +833,25 @@ bool Ac4KeyboardRequest(const std::u16string& title, const std::u16string& descr
   g_session.numeric = numeric && !REXCVAR_GET(ac4_keyboard_only);  // (typing on the PC keyboard: the dots are the player's own)
   g_pad_events.clear();
   g_held = 0xFFFF;  // the press that opened it is not a press in it
+  g_active = true;
+  return true;
+}
+
+bool Ac4BoardRequest(std::vector<Ac4BoardRow> rows, const std::string& note, std::function<void(int)> done) {
+  if (!g_created.load()) return false;
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (g_session.active) return false;
+  g_session = Session{};
+  g_session.active = true;
+  g_session.user = 0;
+  g_session.buffer_len = 64;
+  g_session.is_list = true;
+  g_session.is_board = true;
+  g_session.board = std::move(rows);
+  g_session.note = note;
+  g_session.list_cb = std::move(done);
+  g_pad_events.clear();
+  g_held = 0xFFFF;
   g_active = true;
   return true;
 }

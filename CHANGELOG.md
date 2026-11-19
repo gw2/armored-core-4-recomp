@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.9
+
+LEADERBOARDS screen, and the server keeps the statistics of the game's result screens.
+
+- The Xbox Live menu's LEADERBOARDS button (the game's own RANKING, which needs Xbox Live) now opens a LEADERBOARDS screen with the matchmaking server's ranking: RANK, PILOT, ONLINE RATING, BATTLES, WINS, KILLS (the column names of the game's own RANKING screen). It is the match list's screen without JOIN: pad up / down, X refresh, B back; mouse rows and buttons; keys arrows, F5, Esc. BACK returns to the Xbox Live menu. The help text of the button now reads "Show the pilots' ranking from the matchmaking server." The server is the ONLINE setting (ac4_online_server, or the one saved by CUSTOM MATCH with MATCHMAKING); without one the screen says so, and a server that does not answer says so.
+- Server: a result can be win, loss or draw and carries the statistics of the game's MATCH RESULT screen (kills, deaths, seconds, AP). When the two players' reports agree (win + loss, or draw + draw) the match is counted: rating (Elo, a draw changes nothing), wins, losses, draws, kills, deaths, time and best AP are added. /v1/leaderboard returns them all (rank, name, rating, battles, wins, losses, draws, kills, deaths, seconds, best_ap). Existing databases get the new columns. (Server tests: 9.) Redeployed on the TrueNAS.
+- Watched (single copy, server on the TrueNAS with three test pilots filled in by curl): the Xbox Live menu's help text, LEADERBOARDS opening the screen with Raven 1024 / 3 battles / 2 wins / 6 kills, Stinger 1000, Nightfall 976 (the numbers the server reported), the first row highlighted, REFRESH asking the server again (log: 3 rows), BACK returning to the menu. Without a server: the red-less note "No server set. Enter one under CUSTOM MATCH first." in the box.
+- NOT done: the game does not report results yet. What was found for it: the game's versus result screen is vsresult.drb (Back, Detail, PlayerList8/4, PlayerItem8/4), built by sub_82355BE0; the WIN / LOSE / DRAW / team dialogs of vssortie.drb are chosen from a table of dialog-name pointers at 0x82A99108 (32 bytes per game mode), used by sub_823D03A0; the game's own RankingBoard is built by sub_823400E0 and RankListItem by sub_823A9C80, with Xbox Live statistics enumerators sub_8258B160 / sub_8258B1C0 (XamUserCreateStatsEnumerator). Reading the winner and the numbers needs a finished match between two copies (the 0.5.0 item "check a full match" is still open), watched with the game's memory.
+- Not verified: scrolling beyond 7 pilots, the pad and PC keyboard on this screen.
+
 ## 0.5.8
 
 A full match leaves the list.

@@ -352,6 +352,45 @@ void SearchServer(Ac4ConnectResult c) {
   }).detach();
 }
 
+// The leaderboard rows in the server's JSON array (objects of plain strings and numbers).
+std::vector<Ac4BoardRow> ParseBoard(const std::string& j) {
+  std::vector<Ac4BoardRow> out;
+  size_t i = 0;
+  while ((i = j.find('{', i)) != std::string::npos && out.size() < 100) {
+    const size_t e = j.find('}', i);
+    if (e == std::string::npos) break;
+    const std::string o = j.substr(i, e - i + 1);
+    i = e + 1;
+    auto num = [&](const char* k) { return std::atoi(JsonValue(o, k).c_str()); };
+    Ac4BoardRow b;
+    b.name = JsonValue(o, "name");
+    if (b.name.empty()) continue;
+    b.rank = num("rank"); b.rating = num("rating"); b.battles = num("battles"); b.wins = num("wins"); b.losses = num("losses");
+    b.draws = num("draws"); b.kills = num("kills"); b.deaths = num("deaths"); b.seconds = num("seconds"); b.best_ap = num("best_ap");
+    out.push_back(b);
+  }
+  return out;
+}
+
+// LEADERBOARDS: the server's ranking, on the list screen (REFRESH asks again, BACK returns to the menu).
+void ShowBoard() {
+  std::thread([]() {
+    std::string server = REXCVAR_GET(ac4_online_server);
+    if (server.empty()) server = LoadLast().server;
+    std::vector<Ac4BoardRow> rows;
+    std::string note;
+    if (Trim(server).empty()) note = "No server set. Enter one under CUSTOM MATCH first.";
+    else {
+      const HttpReply r = Http("GET", ServerBase(server), "/v1/leaderboard?limit=50", "", "");
+      if (r.status != 200) note = "The server did not answer (" + (r.status ? std::to_string(r.status) : std::string("no connection")) + "). REFRESH to try again.";
+      else rows = ParseBoard(r.body);
+    }
+    REXLOG_INFO("[ac4] online: leaderboards: {} rows{}{}", rows.size(), note.empty() ? "" : ": ", note);
+    if (!Ac4BoardRequest(rows, note, [](int pick) { if (pick == -2) ShowBoard(); }))
+      REXLOG_INFO("[ac4] online: the leaderboards screen is busy");
+  }).detach();
+}
+
 std::atomic<int> g_list_gen{0};
 
 // Hosting with LIST ON SERVER: list the match and keep it alive (a heartbeat every 20 seconds) while this copy is hosting.
@@ -454,7 +493,7 @@ void StartHost() {
 
 // Guest copies of the texts (UTF-16, big-endian), made once.
 uint32_t GuestText(uint8_t* base, int which, const char16_t* text) {
-  static uint32_t addr[4] = {0, 0, 0, 0};
+  static uint32_t addr[5] = {};
   if (!addr[which]) {
     size_t n = 0;
     while (text[n]) ++n;
@@ -512,7 +551,8 @@ REX_HOOK_RAW(sub_8249C270) {
   if (!REXCVAR_GET(ac4_online)) return;
   if (id == kTextOnline) ctx.r3.u32 = GuestText(base, 0, u"ONLINE");
   else if (id == kTextOnlineHelp) ctx.r3.u32 = GuestText(base, 1, u"Connect to a match over the internet\nby typing the host's IP address");
-  else if ((id == 10320 || id == 10322 || id == 10323) && g_in_live.load()) ctx.r3.u32 = GuestText(base, 3, u"Not available: this needs Xbox Live.");  // (RANKED MATCH, TRADE, LEADERBOARDS)
+  else if (id == 10323 && g_in_live.load()) ctx.r3.u32 = GuestText(base, 4, u"Show the pilots' ranking from the matchmaking server.");
+  else if ((id == 10320 || id == 10322) && g_in_live.load()) ctx.r3.u32 = GuestText(base, 3, u"Not available: this needs Xbox Live.");  // (RANKED MATCH, TRADE, LEADERBOARDS)
   else if (id == kTextSystemLinkMatch && g_active.load()) ctx.r3.u32 = GuestText(base, 2, u"ONLINE MATCH");
 }
 
@@ -547,6 +587,11 @@ bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id) {
   const uint32_t page = Load32(base, scene + kPageWord);
   // The Xbox Live menu: only PLAYER MATCH goes anywhere here (the others need Xbox Live).
   if (g_in_live.load() && page == 1 && (id == kRankedId || id == kTradeId || id == kLeaderboardsId) && FindButton(base, dialog, id)) {
+    if (id == kLeaderboardsId) {
+      REXLOG_INFO("[ac4] online: LEADERBOARDS pressed");
+      ShowBoard();
+      return true;
+    }
     REXLOG_INFO("[ac4] online: {:X} needs Xbox Live: not available", id);
     return true;
   }

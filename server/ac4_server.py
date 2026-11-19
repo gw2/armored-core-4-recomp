@@ -43,8 +43,14 @@ class Store:
                 rating INTEGER DEFAULT 1000, wins INTEGER DEFAULT 0, losses INTEGER DEFAULT 0, created REAL);
             CREATE TABLE IF NOT EXISTS counted(match_id TEXT PRIMARY KEY, at REAL);
         """)
+        for col in ("draws", "kills", "deaths", "seconds", "best_ap"):   # (the statistics of the game's result screen)
+            try:
+                self.db.execute("ALTER TABLE players ADD COLUMN %s INTEGER DEFAULT 0" % col)
+            except sqlite3.OperationalError:
+                pass
         self.matches = {}      # id -> dict (in memory: listings are short-lived)
         self.reports = {}      # match_id -> {player_id: outcome}
+        self.stats = {}        # match_id -> {player_id: {kills, deaths, seconds, ap}}
         self.registered = {}   # ip -> [timestamps]
 
     # -- players --
@@ -124,9 +130,11 @@ class Store:
             v["participants"].add(pid)
             v["players"] = max(v["players"], len(v["participants"]))  # a full match leaves the list
 
-    def report(self, mid, pid, outcome):
-        if outcome not in ("win", "loss"):
-            raise ApiError(400, "outcome must be win or loss")
+    def report(self, mid, pid, outcome, stats=None):
+        if outcome not in ("win", "loss", "draw"):
+            raise ApiError(400, "outcome must be win, loss or draw")
+        stats = {k: max(0, min(999999, int((stats or {}).get(k, 0)))) if isinstance((stats or {}).get(k, 0), int) else 0
+                 for k in ("kills", "deaths", "seconds", "ap")}
         with self.lock:
             self.expire()
             v = self.matches.get(mid)
@@ -138,29 +146,49 @@ class Store:
                 v["finished"] = time.time(); v["closed"] = v["closed"] or v["finished"]
             reps = self.reports.setdefault(mid, {})
             reps[pid] = outcome
+            self.stats.setdefault(mid, {})[pid] = stats
             wins = [p for p, o in reps.items() if o == "win"]
             losses = [p for p, o in reps.items() if o == "loss"]
+            draws = [p for p, o in reps.items() if o == "draw"]
             if len(wins) == 1 and len(losses) == 1:      # two players agree: one won, one lost
                 self._count(mid, wins[0], losses[0])
+                return "counted"
+            if len(draws) == 2 and not wins and not losses:   # both report a draw: no rating change
+                self._count(mid, None, None, draws)
                 return "counted"
             if len(wins) > 1 or len(losses) > 1:
                 return "disagreement: not counted"
             return "waiting for the other player"
 
-    def _count(self, mid, winner, loser):
+    def _add_stats(self, mid, pid):
+        st = self.stats.get(mid, {}).get(pid, {})
+        self.db.execute("UPDATE players SET kills=kills+?, deaths=deaths+?, seconds=seconds+?, best_ap=MAX(best_ap,?) WHERE id=?",
+                        (st.get("kills", 0), st.get("deaths", 0), st.get("seconds", 0), st.get("ap", 0), pid))
+
+    def _count(self, mid, winner, loser, drawn=()):
+        if not winner:
+            for p in drawn:
+                self.db.execute("UPDATE players SET draws=draws+1 WHERE id=?", (p,))
+                self._add_stats(mid, p)
+            self.db.execute("INSERT INTO counted VALUES(?,?)", (mid, time.time()))
+            self.db.commit()
+            return
         w = self.db.execute("SELECT rating FROM players WHERE id=?", (winner,)).fetchone()[0]
         l = self.db.execute("SELECT rating FROM players WHERE id=?", (loser,)).fetchone()[0]
         exp = 1 / (1 + 10 ** ((l - w) / 400))
         delta = round(24 * (1 - exp))
         self.db.execute("UPDATE players SET rating=rating+?, wins=wins+1 WHERE id=?", (delta, winner))
         self.db.execute("UPDATE players SET rating=rating-?, losses=losses+1 WHERE id=?", (delta, loser))
+        self._add_stats(mid, winner)
+        self._add_stats(mid, loser)
         self.db.execute("INSERT INTO counted VALUES(?,?)", (mid, time.time()))
         self.db.commit()
 
     def leaderboard(self, limit):
-        rows = self.db.execute("SELECT name,rating,wins,losses FROM players WHERE wins+losses>0 "
-                               "ORDER BY rating DESC, wins DESC LIMIT ?", (limit,)).fetchall()
-        return [dict(rank=i + 1, name=n, rating=r, wins=w, losses=l) for i, (n, r, w, l) in enumerate(rows)]
+        rows = self.db.execute("SELECT name,rating,wins,losses,draws,kills,deaths,seconds,best_ap FROM players "
+                               "WHERE wins+losses+draws>0 ORDER BY rating DESC, wins DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(rank=i + 1, name=n, rating=r, wins=w, losses=l, draws=d, battles=w + l + d, kills=k, deaths=de,
+                     seconds=sec, best_ap=ap) for i, (n, r, w, l, d, k, de, sec, ap) in enumerate(rows)]
 
 
 class ApiError(Exception):
@@ -250,7 +278,7 @@ def make_handler(store, trust_proxy):
                         store.join(mid, pid)
                         return self.send(200, {"ok": True})
                     if len(parts) == 3 and parts[2] == "result" and method == "POST":
-                        return self.send(200, {"status": store.report(mid, pid, self.body().get("outcome"))})
+                        return self.send(200, {"status": store.report(mid, pid, (b := self.body()).get("outcome"), b)})
                 raise ApiError(404, "not found")
             except ApiError as e:
                 self.send(e.code, {"error": e.msg})
