@@ -44,6 +44,16 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(call(self.base, "DELETE", "/v1/matches/" + m["id"], None, k)[0], 200)
         self.assertEqual(call(self.base, "GET", "/v1/matches")[1], [])
 
+    def test_join_fills_the_match(self):
+        _, kh = self.player("Host")
+        _, kj = self.player("Joiner")
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003, "version": "1"}, kh)[1]
+        self.assertEqual(call(self.base, "GET", "/v1/matches")[1][0]["players"], 1)
+        self.assertEqual(call(self.base, "POST", "/v1/matches/" + m["id"] + "/join", None, kj)[0], 200)
+        self.assertEqual(call(self.base, "GET", "/v1/matches")[1], [])          # full: off the list
+        self.assertEqual(call(self.base, "PUT", "/v1/matches/" + m["id"], {}, kh)[0], 200)  # (a plain heartbeat keeps it full)
+        self.assertEqual(call(self.base, "GET", "/v1/matches")[1], [])
+
     def test_free_text_is_plain(self):
         _, k = self.player("Host")
         call(self.base, "POST", "/v1/matches", {"port": 5003, "name": 'a"}{b\\ c', "rules": "<x>"}, k)

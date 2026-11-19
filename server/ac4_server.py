@@ -122,6 +122,7 @@ class Store:
             if len(v["participants"]) >= v["max_players"] and pid not in v["participants"]:
                 raise ApiError(409, "match is full")
             v["participants"].add(pid)
+            v["players"] = max(v["players"], len(v["participants"]))  # a full match leaves the list
 
     def report(self, mid, pid, outcome):
         if outcome not in ("win", "loss"):

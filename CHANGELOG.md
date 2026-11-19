@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.8
+
+A full match leaves the list.
+
+- The server counts a join: when the second player joins a listed match (the game already tells the server on JOIN), the listing shows 2 / 2 and no longer appears in the list, until the host lists it again. A host's plain heartbeat does not reset the count. (Server only; the client is unchanged. Server tests: 8.)
+- Watched live on the TrueNAS (curl, with two test players): a listing showed 1 / 2; after the join it was gone from the list. Redeployed there.
+- Limits: the game gives the host no signal of who is in the lobby, so a joiner who then fails to connect, or leaves, still keeps the match off the list until the host stops hosting and lists again; the host's "match started" is not sent (a match leaves the list when it fills, or when the host leaves hosting). Not watched with the two game copies.
+
 ## 0.5.7
 
 A list of the matches on the server, to choose from (CUSTOM MATCH with MATCHMAKING).
