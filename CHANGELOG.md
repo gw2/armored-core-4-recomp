@@ -2,6 +2,8 @@
 
 ## 0.5.16
 
+The game's own board is now the default for LEADERBOARDS; --ac4_native_board=false brings back our own list (it has the pilot page on A).
+
 Tested on the native board (pad): up/down, scrolling past five rows and B work; A on a row does nothing; the mouse does nothing. New test setting --ac4_native_board_fake=N pads the list with fake rows.
 
 The game's own leaderboard, fed by our server (experiment, off by default).

@@ -48,7 +48,7 @@
 REXCVAR_DEFINE_BOOL(ac4_online, true, "AC4", "MULTIPLAYER: the Xbox Live button is ONLINE, connecting to a match by IP address");
 REXCVAR_DEFINE_STRING(ac4_online_host, "", "AC4", "ONLINE: the address the form starts with (empty: the last one used)");
 REXCVAR_DEFINE_INT32(ac4_native_board_fake, 0, "AC4", "Test: pad the native board with fake rows up to this many");
-REXCVAR_DEFINE_BOOL(ac4_native_board, false, "AC4", "Experiment: LEADERBOARDS asks the game's own container scene (MatchSelectScene) to show its ranking sub-scene instead of our list");
+REXCVAR_DEFINE_BOOL(ac4_native_board, true, "AC4", "LEADERBOARDS shows the game's own ranking scene (fed by our server); false: our own list (with the pilot page)");
 REXCVAR_DEFINE_INT32(ac4_debug_page, -1, "AC4", "Testing: once the MULTIPLAYER menu is up, ask the game's match-select scene for this page (1 = the Xbox Live submenu); -1: off");
 REXCVAR_DEFINE_INT32(ac4_online_port, 0, "AC4", "ONLINE: the port the form starts with / testing: used when ac4_online_ask is false (0: 5003)");
 REXCVAR_DEFINE_STRING(ac4_online_server, "", "AC4", "ONLINE: the matchmaking server the form starts with (http://host:port); testing: with ac4_online_ask=false it is used at once");
