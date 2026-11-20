@@ -27,6 +27,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -61,6 +62,26 @@ REX_EXTERN(__imp__sub_82388E08);
 REX_EXTERN(sub_822F3748);  // a container scene: make a child scene the active one (container, child)
 REX_EXTERN(__imp__sub_8232F4B8);  // MatchSelectScene init (the container of the match-select page scene and the ranking sub-scene)
 REX_EXTERN(__imp__sub_824C82B8);  // the Live manager's 'connecting' check (the ranking scene shows 'Connecting to Xbox Live' while it is true)
+REX_EXTERN(__imp__sub_8258B160);  // XamUserCreateStatsEnumerator by rank (title, first rank, rows, specs count, specs, &size, &handle)
+REX_EXTERN(__imp__sub_829B2C78);  // XamEnumerate (handle, buffer, size, &count, overlapped)
+REX_EXTERN(__imp__sub_824C8910);
+REX_EXTERN(__imp__sub_824C8670);
+REX_EXTERN(__imp__sub_821C36B0);
+REX_EXTERN(sub_821AC470);  // the network manager (singleton getter)
+REX_EXTERN(__imp__sub_821AD3B8);
+REX_EXTERN(__imp__sub_821AD458);
+REX_EXTERN(__imp__sub_821AD660);
+REX_EXTERN(__imp__sub_821AD6E0);
+REX_EXTERN(__imp__sub_821ADA10);
+REX_EXTERN(__imp__sub_821ACE88);
+REX_EXTERN(__imp__sub_821C34A0);
+REX_EXTERN(__imp__sub_821AC640);
+REX_EXTERN(__imp__sub_821AD8C0);
+REX_EXTERN(__imp__sub_821AC7D8);
+REX_EXTERN(__imp__sub_821ADC48);
+REX_EXTERN(sub_821C34A0);  // a stats request: update
+REX_EXTERN(sub_821B88E0);  // creates the Live/LAN service object (the global at 0x87E77AEC)
+REX_EXTERN(sub_824C8910);  // the reader: fetch a page of rows (reader, first row, kind)
 REX_EXTERN(__imp__sub_82329D48);  // the match-select scene: go to a page (scene, page)
 REX_EXTERN(__imp__sub_824A4D68);  // press the control with an id on a dialog (what A does on a button; the mouse calls it too)
 
@@ -752,14 +773,191 @@ REX_HOOK_RAW(sub_8232F4B8) {
 }
 
 std::atomic<bool> g_native_board{false};
+std::vector<uint32_t> g_native_requests;  // (game thread only)
+uint32_t g_native_reader = 0;
+bool g_native_fetched = false;
 REX_HOOK_RAW(sub_824C82B8) {
   __imp__sub_824C82B8(ctx, base);
+  if (g_native_board.load()) {
+    const uint32_t manager = Load32(base, 0x87E77AEC);
+    if (manager) base[manager + 0x121] = 1;  // (the Live manager's 'connected' byte: the statistics call checks it)
+  }
   if (g_native_board.load() && ctx.r3.u32) {
     ctx.r3.u64 = 0;  // (never 'connecting': the board's data comes from our server)
   }
 }
 
+
+// --- the game's own ranking board, fed from our server --------------------------------------------------------------------------------
+// The board asks the Xbox Live statistics service for ranked rows: an enumerator by rank (sub_8258B160, answering with a buffer size and a
+// handle) and then XamEnumerate (sub_829B2C78) with a buffer to fill with an XUSER_STATS_READ_RESULTS: {numViews, pViews}, each view
+// {viewId, totalRows, numRows, pRows}, each row 0x30 bytes {xuid 8, rank 4, pad 4, rating 8, gamertag 16, numColumns 4, pColumns 4}.
+// While the board is open both are answered here, with the server's leaderboard, one view per spec the game asked for.
+struct NativeStats {
+  std::vector<Ac4BoardRow> rows;
+  std::vector<uint32_t> views;
+};
+std::map<uint32_t, NativeStats> g_stats;
+uint32_t g_next_stats_handle = 0x7A5C0001;
+uint32_t NativeStatsSize(const NativeStats& st) { return 8 + 16 * uint32_t(st.views.size()) + 0x30 * uint32_t(st.rows.size() * st.views.size()); }
+
+void Store64(uint8_t* base, uint32_t a, uint64_t v) { Store32(base, a, uint32_t(v >> 32)); Store32(base, a + 4, uint32_t(v)); }
+
+REX_HOOK_RAW(sub_8258B160) {
+  if (!g_native_board.load()) {
+    __imp__sub_8258B160(ctx, base);
+    return;
+  }
+  const uint32_t first = ctx.r4.u32, count = ctx.r5.u32, nspecs = ctx.r6.u32, specs = ctx.r7.u32, p_size = ctx.r8.u32, p_handle = ctx.r9.u32;
+  std::string server = REXCVAR_GET(ac4_online_server);
+  if (server.empty()) server = LoadLast().server;
+  NativeStats st;
+  const uint32_t want = std::min<uint32_t>(first + count, 100);
+  if (!Trim(server).empty()) {
+    const HttpReply r = Http("GET", ServerBase(server), "/v1/leaderboard?limit=" + std::to_string(want), "", "");
+    if (r.status == 200) {
+      const std::vector<Ac4BoardRow> all = ParseBoard(r.body);
+      for (uint32_t i = first > 0 ? first - 1 : 0; i < all.size() && st.rows.size() < count; ++i) st.rows.push_back(all[i]);
+    }
+  }
+  for (uint32_t i = 0; i < nspecs && i < 8; ++i) st.views.push_back(Load32(base, specs + 0x88 * i));
+  const uint32_t handle = g_next_stats_handle++;
+  const uint32_t size = NativeStatsSize(st);
+  REXLOG_INFO("[ac4] online: ranking board asked for ranks {}.. ({} rows), {} views: {} rows from the server, buffer {}", first, count, st.views.size(), st.rows.size(), size);
+  g_stats[handle] = std::move(st);
+  Store32(base, p_size, size);
+  Store32(base, p_handle, handle);
+  ctx.r3.u64 = 0;
+}
+
+REX_HOOK_RAW(sub_829B2C78) {
+  const auto it = g_stats.find(ctx.r3.u32);
+  if (it == g_stats.end()) {
+    __imp__sub_829B2C78(ctx, base);
+    return;
+  }
+  const NativeStats& st = it->second;
+  const uint32_t buf = ctx.r4.u32, size = ctx.r5.u32, p_count = ctx.r6.u32;
+  if (size < NativeStatsSize(st)) {
+    ctx.r3.u64 = 0x7A;  // ERROR_INSUFFICIENT_BUFFER
+    return;
+  }
+  std::memset(base + buf, 0, size);
+  const uint32_t nviews = uint32_t(st.views.size());
+  Store32(base, buf, nviews);
+  Store32(base, buf + 4, buf + 8);
+  uint32_t row_at = buf + 8 + 16 * nviews;
+  for (uint32_t v = 0; v < nviews; ++v) {
+    const uint32_t view = buf + 8 + 16 * v;
+    Store32(base, view, st.views[v]);
+    Store32(base, view + 4, uint32_t(st.rows.size()));
+    Store32(base, view + 8, uint32_t(st.rows.size()));
+    Store32(base, view + 12, row_at);
+    for (size_t i = 0; i < st.rows.size(); ++i, row_at += 0x30) {
+      const Ac4BoardRow& b = st.rows[i];
+      Store64(base, row_at, 0xE000000000000000ull | uint64_t(b.rank));
+      Store32(base, row_at + 8, uint32_t(b.rank));
+      Store64(base, row_at + 16, uint64_t(int64_t(b.rating)));
+      std::memcpy(base + row_at + 24, b.name.data(), std::min<size_t>(b.name.size(), 15));
+    }
+  }
+  if (p_count) Store32(base, p_count, nviews);
+  ctx.r3.u64 = 0;  // ERROR_SUCCESS
+}
+
+
+REX_HOOK_RAW(sub_824C8910) {
+  if (g_native_board.load()) REXLOG_INFO("[ac4] board: reader fetch page (reader {:08X}, page {}, kind {})", ctx.r3.u32, int(ctx.r4.u32), ctx.r5.u32);
+  __imp__sub_824C8910(ctx, base);
+}
+REX_HOOK_RAW(sub_824C8670) {
+  if (g_native_board.load()) {
+    g_native_reader = ctx.r3.u32;
+    PPCContext c = ctx;
+    sub_821AC470(c, base);
+    const uint32_t m = c.r3.u32, vt = m ? Load32(base, m) : 0;
+    REXLOG_INFO("[ac4] board: reader request (reader {:08X}, kind {}); manager {:08X} vtable {:08X}: +8 {:08X} +C {:08X} +10 {:08X} +14 {:08X}", ctx.r3.u32, ctx.r4.u32, m, vt,
+                vt ? Load32(base, vt + 8) : 0, vt ? Load32(base, vt + 0xC) : 0, vt ? Load32(base, vt + 0x10) : 0, vt ? Load32(base, vt + 0x14) : 0);
+  }
+  __imp__sub_824C8670(ctx, base);
+}
+REX_HOOK_RAW(sub_821C36B0) {
+  if (g_native_board.load()) {
+    if (!Load32(base, 0x87E77AEC)) {
+      PPCContext c = ctx;
+      sub_821B88E0(c, base);
+    }
+    const uint32_t service = Load32(base, 0x87E77AEC);
+    if (service) base[service + 0x121] = 1;  // ('the LAN cable is not connected' otherwise)
+    REXLOG_INFO("[ac4] board: stats submit (request {:08X}), service {:08X}", ctx.r3.u32, service);
+  }
+  __imp__sub_821C36B0(ctx, base);
+  if (g_native_board.load()) REXLOG_INFO("[ac4] board: stats submit returned {}", ctx.r3.u32);
+}
+
+REX_HOOK_RAW(sub_821AD3B8) {
+  static int n = 0;
+  if (g_native_board.load() && n < 4) { ++n; REXLOG_INFO("[ac4] board: sub_821AD3B8 ({:08X}, {:08X})", ctx.r3.u32, ctx.r4.u32); }
+  __imp__sub_821AD3B8(ctx, base);
+}
+REX_HOOK_RAW(sub_821AD458) {
+  static int n = 0;
+  if (g_native_board.load() && n < 4) { ++n; REXLOG_INFO("[ac4] board: sub_821AD458 ({:08X}, {:08X})", ctx.r3.u32, ctx.r4.u32); }
+  __imp__sub_821AD458(ctx, base);
+}
+REX_HOOK_RAW(sub_821AD660) {
+  static int n = 0;
+  if (g_native_board.load() && n < 4) { ++n; REXLOG_INFO("[ac4] board: sub_821AD660 ({:08X}, {:08X})", ctx.r3.u32, ctx.r4.u32); }
+  __imp__sub_821AD660(ctx, base);
+}
+REX_HOOK_RAW(sub_821AD6E0) {
+  static int n = 0;
+  if (g_native_board.load() && n < 4) { ++n; REXLOG_INFO("[ac4] board: sub_821AD6E0 ({:08X}, {:08X})", ctx.r3.u32, ctx.r4.u32); }
+  __imp__sub_821AD6E0(ctx, base);
+}
+REX_HOOK_RAW(sub_821ADA10) {
+  static int n = 0;
+  if (g_native_board.load() && n < 4) { ++n; REXLOG_INFO("[ac4] board: sub_821ADA10 ({:08X}, {:08X})", ctx.r3.u32, ctx.r4.u32); }
+  __imp__sub_821ADA10(ctx, base);
+}
+REX_HOOK_RAW(sub_821ACE88) {
+  static int n = 0;
+  if (g_native_board.load() && n < 4) { ++n; REXLOG_INFO("[ac4] board: sub_821ACE88 ({:08X}, {:08X})", ctx.r3.u32, ctx.r4.u32); }
+  __imp__sub_821ACE88(ctx, base);
+}
+REX_HOOK_RAW(sub_821C34A0) {
+  static int n = 0;
+  if (g_native_board.load() && n < 4) { ++n; REXLOG_INFO("[ac4] board: sub_821C34A0 ({:08X}, {:08X})", ctx.r3.u32, ctx.r4.u32); }
+  __imp__sub_821C34A0(ctx, base);
+}
+REX_HOOK_RAW(sub_821AC640) {
+  static int n = 0;
+  if (g_native_board.load() && n < 4) { ++n; REXLOG_INFO("[ac4] board: sub_821AC640 ({:08X}, {:08X})", ctx.r3.u32, ctx.r4.u32); }
+  __imp__sub_821AC640(ctx, base);
+}
+REX_HOOK_RAW(sub_821AD8C0) {
+  static int n = 0;
+  if (g_native_board.load() && n < 4) { ++n; REXLOG_INFO("[ac4] board: sub_821AD8C0 ({:08X}, {:08X})", ctx.r3.u32, ctx.r4.u32); }
+  __imp__sub_821AD8C0(ctx, base);
+}
+REX_HOOK_RAW(sub_821AC7D8) {
+  static int n = 0;
+  if (g_native_board.load() && n < 4) { ++n; REXLOG_INFO("[ac4] board: sub_821AC7D8 ({:08X}, {:08X})", ctx.r3.u32, ctx.r4.u32); }
+  __imp__sub_821AC7D8(ctx, base);
+}
+REX_HOOK_RAW(sub_821ADC48) {
+  // The network manager's queue takes a request (node at *r4, the request at node + 4). Its worker never runs here, so the request
+  // is kept for Ac4OnlineTick, which runs its update (sub_821C34A0) until it has gone out.
+  if (g_native_board.load()) {
+    const uint32_t node = Load32(base, ctx.r4.u32), request = node ? Load32(base, node + 4) : 0;
+    REXLOG_INFO("[ac4] board: request queued: node {:08X} request {:08X}", node, request);
+    g_native_requests.push_back(request);
+  }
+  __imp__sub_821ADC48(ctx, base);
+}
+
 REX_HOOK_RAW(sub_82329D48) {
+  g_native_board = false;
   g_scene = ctx.r3.u32;
   __imp__sub_82329D48(ctx, base);
 }
@@ -785,11 +983,23 @@ void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
     __imp__sub_82329D48(ctx, base);
   }
   const int pending = g_pending.load();
+  if (g_native_board.load() && !g_native_requests.empty()) {
+    for (size_t i = 0; i < g_native_requests.size();) {
+      ctx.r3.u64 = g_native_requests[i];
+      ctx.lr = 0;
+      sub_821C34A0(ctx, base);
+      const uint32_t state = Load32(base, g_native_requests[i] + 0x18);
+      REXLOG_INFO("[ac4] board: request {:08X} updated: state {}", g_native_requests[i], state);
+      if (state >= 2) g_native_requests.erase(g_native_requests.begin() + i); else ++i;
+    }
+  }
   if (pending == 0 || Ac4KeyboardActive() || !top) return;
   static int step = 0, wait = 0;
   static uint32_t root = 0;
   if (pending == 5) {  // the game's own ranking scene: the container makes its ranking child the active scene
     g_pending = 0;
+    g_native_fetched = false;
+    g_native_requests.clear();
     const uint32_t c = g_container.load(), child = Load32(base, c + 0x64);
     REXLOG_INFO("[ac4] online: container {:08X} asked to show its child {:08X}", c, child);
     if (c && child) {
