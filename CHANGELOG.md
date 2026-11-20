@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.16
+
+The game's own leaderboard, fed by our server (experiment, off by default).
+
+- LEADERBOARDS can open the game's own RankingBoard (its font and layout) with --ac4_native_board=true. The Xbox Live statistics calls it makes are taken over: the stats enumerators and XamEnumerate answer from the server's /v1/leaderboard, the board's queued requests are run by our per-frame tick, and the board's reader is told each request finished.
+- Watched: the board showed PilotB 1052, Raven 1024, Stinger 1000, Nightfall 976, PilotA 948 (the server's top five) in the game's font.
+- Not tried yet: scrolling, BACK, X (gamer card) and A on a row; the ImGui list is still the default.
+
 ## 0.5.15
 
 A draw, watched, and reported as a draw.
