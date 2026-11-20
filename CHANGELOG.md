@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.13
+
+Kills and deaths in the result report; a test map where two copies fight.
+
+- A 1 VS 1 result has no kill counter anywhere in its data. A pilot whose AP is 0 on the result screen was destroyed, so the report now says one death for the destroyed pilot and one kill for the other (a match that runs out of time reports none).
+- The result screen's time (+1252) is the time the match ended: 1:25, 1:16 and 1:14 on three early finishes, the time limit when nobody was destroyed.
+- Found for testing (tools/hold_pad.ps1 holds one virtual pad that both copies read, work\padhold.txt sets its sticks and buttons): on PARABOLIC GROVE with both copies holding forward + A + X, the two meet and fight, and the host's AC (AP 36892) is destroyed by the joiner's (45670) every time: four runs, matches ending at 1:25, 1:16, ~1:19 and 1:14. Virtual Space -B- and Normal Factory do not work: the mechs pass each other or get stuck on walls and nobody is hurt (that match ended on the timer, and the pilot with the higher AP won although both were undamaged: so a draw needs ACs of the same AP). Forward only moves a mech after about a minute of the mission has passed.
+- Watched on the server: PilotB (the winner) got kills 1 and the match seconds 74.
+- Also: a second match in the same lobby is not reported (the match is reported once; a rematch is not a listed match any more).
+
 ## 0.5.12
 
 The mouse wheel scrolls the match list and the LEADERBOARDS screen.

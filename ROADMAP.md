@@ -173,7 +173,8 @@ Plan (decided 2026-11-14):
 - [x] 0.5.10: the game reports win / loss (draw guessed) from the MATCH RESULTS screen; a real match was counted on the server
 - [x] 0.5.11: match time and AP sent (own values at +1252 / +1440 of the result screen object)
 - [x] 0.5.12: wheel scrolls the match list and LEADERBOARDS (watched with 12 pilots)
-- [ ] kills / deaths (none in 1 VS 1; look at a team match); match time of an early finish; a draw watched; the game's own RankingBoard / vsresult layouts fed by the server's data (stats enumerators)
+- [x] 0.5.13: kills / deaths from the result screen's AP 0 (1 VS 1); PARABOLIC GROVE is a map where two copies fight (hold_pad.ps1)
+- [ ] a draw watched (needs two ACs of the same AP); team matches; rematch in the same lobby not reported; the game's own RankingBoard / vsresult layouts fed by the server's data (stats enumerators)
 - [ ] Matchmaking: NAT traversal (a host behind a router still forwards its port); where the server runs
 - [ ] 0.5.1: possibly peer-to-peer matchmaking (finding matches over the internet, NAT traversal)
 - [ ] Stand in for the Live services the lobby depends on if they turn out to be needed (profile sign-in, "latest regulations" gate)

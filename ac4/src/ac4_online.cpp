@@ -313,7 +313,7 @@ void SetReportTarget(const std::string& server, const std::string& key, const st
 }
 
 // Sends this copy's result ("win", "loss" or "draw") for its match, once.
-void ReportResult(const std::string& outcome, uint32_t seconds, uint32_t ap) {
+void ReportResult(const std::string& outcome, uint32_t seconds, uint32_t ap, uint32_t kills, uint32_t deaths) {
   std::string server, key, id;
   {
     std::lock_guard<std::mutex> lock(g_report.m);
@@ -321,9 +321,10 @@ void ReportResult(const std::string& outcome, uint32_t seconds, uint32_t ap) {
     g_report.id.clear();
   }
   if (id.empty()) { REXLOG_INFO("[ac4] online: result {}: not a listed match, nothing reported", outcome); return; }
-  std::thread([server, key, id, outcome, seconds, ap]() {
+  std::thread([server, key, id, outcome, seconds, ap, kills, deaths]() {
     const HttpReply r = Http("POST", server, "/v1/matches/" + id + "/result", key,
-                         "{\"outcome\": \"" + outcome + "\", \"seconds\": " + std::to_string(seconds) + ", \"ap\": " + std::to_string(ap) + "}");
+                         "{\"outcome\": \"" + outcome + "\", \"seconds\": " + std::to_string(seconds) + ", \"ap\": " + std::to_string(ap) +
+                         ", \"kills\": " + std::to_string(kills) + ", \"deaths\": " + std::to_string(deaths) + "}");
     REXLOG_INFO("[ac4] online: result {} reported for match {}: status {} {}", outcome, id, r.status, r.body);
   }).detach();
 }
@@ -592,8 +593,12 @@ REX_HOOK_RAW(sub_82355BE0) {
   const int me = named[0] ? 1 : 0;
   const std::string outcome = lost[me] ? "loss" : lost[1 - me] ? "win" : "draw";
   REXLOG_INFO("[ac4] online: result screen: we {} (own record {}: lost {}, the other's lost {})", outcome, me, lost[me], lost[1 - me]);
-  // (watched in both copies: the match time in seconds at +1252, our own AP at +1440; the other pilot's is in their record; no kills in 1 VS 1)
-  ReportResult(outcome, std::min<uint32_t>(Load32(base, self + 1252), 86400), std::min<uint32_t>(Load32(base, self + 1440), 999999));
+  // (watched in both copies: the match time in seconds at +1252 (the time limit, or when the match ended early the time it ended),
+  // our own AP now at +1440; the other pilot's is in their record at +240. There is no kill count in a 1 VS 1 result: a pilot whose AP
+  // is 0 was destroyed, which counts as a death for them and a kill for the other.)
+  const uint32_t own_ap = Load32(base, self + 1440), other_ap = Load32(base, self + 1556 + (1 - me) * 356 + 240);
+  const uint32_t deaths = own_ap == 0 ? 1 : 0, kills = (other_ap == 0 && own_ap != 0) ? 1 : 0;
+  ReportResult(outcome, std::min<uint32_t>(Load32(base, self + 1252), 86400), std::min<uint32_t>(own_ap, 999999), kills, deaths);
 }
 
 // The text table lookup (table, id) -> UTF-16 string.
