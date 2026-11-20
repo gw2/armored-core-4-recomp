@@ -45,6 +45,7 @@
 
 REXCVAR_DEFINE_BOOL(ac4_online, true, "AC4", "MULTIPLAYER: the Xbox Live button is ONLINE, connecting to a match by IP address");
 REXCVAR_DEFINE_STRING(ac4_online_host, "", "AC4", "ONLINE: the address the form starts with (empty: the last one used)");
+REXCVAR_DEFINE_BOOL(ac4_native_board, false, "AC4", "Experiment: LEADERBOARDS asks the game's own container scene (MatchSelectScene) to show its ranking sub-scene instead of our list");
 REXCVAR_DEFINE_INT32(ac4_debug_page, -1, "AC4", "Testing: once the MULTIPLAYER menu is up, ask the game's match-select scene for this page (1 = the Xbox Live submenu); -1: off");
 REXCVAR_DEFINE_INT32(ac4_online_port, 0, "AC4", "ONLINE: the port the form starts with / testing: used when ac4_online_ask is false (0: 5003)");
 REXCVAR_DEFINE_STRING(ac4_online_server, "", "AC4", "ONLINE: the matchmaking server the form starts with (http://host:port); testing: with ac4_online_ask=false it is used at once");
@@ -57,6 +58,9 @@ REX_EXTERN(__imp__sub_8235F0F0);
 REX_EXTERN(__imp__sub_82355BE0);  // the versus result screen (vsresult.drb): this + 1248 players, records of 356 bytes at this + 1556
 REX_EXTERN(__imp__sub_8249C270);
 REX_EXTERN(__imp__sub_82388E08);
+REX_EXTERN(sub_822F3748);  // a container scene: make a child scene the active one (container, child)
+REX_EXTERN(__imp__sub_8232F4B8);  // MatchSelectScene init (the container of the match-select page scene and the ranking sub-scene)
+REX_EXTERN(__imp__sub_824C82B8);  // the Live manager's 'connecting' check (the ranking scene shows 'Connecting to Xbox Live' while it is true)
 REX_EXTERN(__imp__sub_82329D48);  // the match-select scene: go to a page (scene, page)
 REX_EXTERN(__imp__sub_824A4D68);  // press the control with an id on a dialog (what A does on a button; the mouse calls it too)
 
@@ -659,6 +663,7 @@ REX_HOOK_RAW(sub_8249C270) {
 // 0 = the MULTIPLAYER menu, 1 = the Xbox Live menu, 2 = the second menu: PLAYER MATCH (QUICK / CUSTOM / CREATE MATCH) with the scene's
 // flag at +0x1B0 clear, SYSTEM LINK (ENTER / CREATE MATCH) with it set.
 std::atomic<uint32_t> g_scene{0};
+std::atomic<uint32_t> g_container{0};  // MatchSelectScene: holds the match-select page scene and the game's ranking scene
 constexpr uint32_t kPageWord = 0x30D3C, kSystemLinkFlag = 0x1B0;
 constexpr uint32_t kRankedId = 0x1B6C, kTradeId = 0x1B6E, kLeaderboardsId = 0x1B6F;      // the Xbox Live menu (PLAYER MATCH is 0x1B6D)
 constexpr uint32_t kQuickId = 0x1B7A, kCustomId = 0x1B76, kCreateId = 0x1B77;           // PLAYER MATCH
@@ -686,6 +691,11 @@ bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id) {
   const uint32_t page = Load32(base, scene + kPageWord);
   // The Xbox Live menu: only PLAYER MATCH goes anywhere here (the others need Xbox Live).
   if (g_in_live.load() && page == 1 && (id == kRankedId || id == kTradeId || id == kLeaderboardsId) && FindButton(base, dialog, id)) {
+    if (id == kLeaderboardsId && REXCVAR_GET(ac4_native_board) && g_container.load()) {
+      REXLOG_INFO("[ac4] online: LEADERBOARDS pressed: the game's own ranking scene");
+      g_pending = 5;
+      return true;
+    }
     if (id == kLeaderboardsId) {
       REXLOG_INFO("[ac4] online: LEADERBOARDS pressed");
       ShowBoard();
@@ -732,6 +742,23 @@ REX_HOOK_RAW(sub_824A4D68) {
   __imp__sub_824A4D68(ctx, base);
 }
 
+REX_HOOK_RAW(sub_8232F4B8) {
+  g_container = ctx.r3.u32;
+  __imp__sub_8232F4B8(ctx, base);
+  const uint32_t c = g_container.load();
+  REXLOG_INFO("[ac4] online: container {:08X}: +44 {:08X} +48 {:08X} +4C {:08X} +50 {:08X} +54 {:08X} children +58 {:08X} +5C {:08X} +60 {:08X} +64 {:08X} +68 {:08X}", c,
+              Load32(base, c + 0x44), Load32(base, c + 0x48), Load32(base, c + 0x4C), Load32(base, c + 0x50), Load32(base, c + 0x54),
+              Load32(base, c + 0x58), Load32(base, c + 0x5C), Load32(base, c + 0x60), Load32(base, c + 0x64), Load32(base, c + 0x68));
+}
+
+std::atomic<bool> g_native_board{false};
+REX_HOOK_RAW(sub_824C82B8) {
+  __imp__sub_824C82B8(ctx, base);
+  if (g_native_board.load() && ctx.r3.u32) {
+    ctx.r3.u64 = 0;  // (never 'connecting': the board's data comes from our server)
+  }
+}
+
 REX_HOOK_RAW(sub_82329D48) {
   g_scene = ctx.r3.u32;
   __imp__sub_82329D48(ctx, base);
@@ -761,6 +788,20 @@ void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
   if (pending == 0 || Ac4KeyboardActive() || !top) return;
   static int step = 0, wait = 0;
   static uint32_t root = 0;
+  if (pending == 5) {  // the game's own ranking scene: the container makes its ranking child the active scene
+    g_pending = 0;
+    const uint32_t c = g_container.load(), child = Load32(base, c + 0x64);
+    REXLOG_INFO("[ac4] online: container {:08X} asked to show its child {:08X}", c, child);
+    if (c && child) {
+      ctx.r3.u64 = c;
+      ctx.r4.u64 = child;
+      ctx.lr = 0;
+      g_native_board = true;
+      sub_822F3748(ctx, base);
+      REXLOG_INFO("[ac4] online: ranking scene asked for");
+    }
+    return;
+  }
   if (pending == 2) {  // ONLINE: the Xbox Live menu (from the MULTIPLAYER menu)
     if (!FindButton(base, top, kLiveButtonId)) return;
     g_pending = 0;
