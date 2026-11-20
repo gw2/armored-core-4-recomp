@@ -175,7 +175,9 @@ Plan (decided 2026-11-14):
 - [x] 0.5.12: wheel scrolls the match list and LEADERBOARDS (watched with 12 pilots)
 - [x] 0.5.14: per-pilot history (GET /v1/pilots/<name>) and a pilot page in the game: choose a LEADERBOARDS row (watched with the mouse and the pad); deployed
 - [x] 0.5.13: kills / deaths from the result screen's AP 0 (1 VS 1); PARABOLIC GROVE is a map where two copies fight (hold_pad.ps1)
-- [ ] a draw watched (needs two ACs of the same AP); team matches; rematch in the same lobby not reported; the game's own RankingBoard / vsresult layouts fed by the server's data (stats enumerators)
+- [x] 0.5.15: a draw seen in the game: two copies on a default profile (same preset AC, 45670 AP each, 3 MIN, pad idle) ended 3:00 with DRAW on both result screens (both records carry the 0x37 flag); the hook now reports "draw" (it said "loss" before); A's draw report reached the server ("waiting for the other player")
+- [ ] backlog (testing): watch a draw COUNTED on the server: copy B must join through the server (set mode=2 in C:\Users\GW2\ac4_prof_b\online.txt before launching; mode=0 joins by IP and B reports "not a listed match"), and A needs list=1 in C:\Users\GW2\ac4_prof_a\online.txt; then check the leaderboard's draws column and the pilot page (a DRAW row)
+- [ ] backlog (testing): team matches (kills above 1); a rematch in the same lobby is not reported; the game's own RankingBoard / vsresult layouts fed by the server's data (stats enumerators)
 - [ ] Matchmaking: NAT traversal (a host behind a router still forwards its port); where the server runs
 - [ ] 0.5.1: possibly peer-to-peer matchmaking (finding matches over the internet, NAT traversal)
 - [ ] Stand in for the Live services the lobby depends on if they turn out to be needed (profile sign-in, "latest regulations" gate)

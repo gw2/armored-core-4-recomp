@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.15
+
+A draw, watched, and reported as a draw.
+
+- Two copies on a default profile (C:\Users\GW2\ac4_prof_a for A, C:\Users\GW2\ac4_prof_b for B: both get the preset AC GAN01-SUNSHINE-L, 45670 AP) played a 3 MIN match on DESERT with the pad idle: both result screens said DRAW (45670 / 45670, match time 3:00). A draw is both result records carrying the lost flag (0x37).
+- Fix: the result hook checked "we lost" first and reported a loss for a draw; it now reports "draw" when both records carry the flag.
+- tools\mp2.ps1 -DefaultA starts copy A on the default profile too (its log is C:\Users\GW2\ac4_prof_a\a.log).
+- Seen on the server: A's draw report was accepted ("waiting for the other player"). Not seen: the draw counted, because B joined by IP in that run (mode=0) and reported "not a listed match". On the backlog (ROADMAP.md).
+
 ## 0.5.14
 
 Per-pilot statistics: each pilot's totals and recent matches.
