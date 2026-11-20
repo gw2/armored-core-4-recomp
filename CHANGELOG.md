@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.17
+
+The overlay screens use the game's own font.
+
+- The on-screen keyboard (names, the numpad), the ONLINE connect and host forms, the match list, the leaderboard list and the pilot page are drawn with the game's text font (ac4_e1) instead of ImGui's.
+- The font is read from the game folder at run time (bind\us\app.000 / app.001: the glyph table ac4_e1.ccm and the 256x256 atlas ac4_e1.xpr, DXT5, Xbox 360 tiling), so no game data is stored in the repository. It becomes a texture of its own through the SDK's immediate drawer (ImGui's font texture is uploaded once only, so the atlas could not be added to it). If the files cannot be read the overlay keeps ImGui's font.
+- tools/app_extract.py lists and extracts the files inside app.000 / app.001 (font\, and the rest of that archive).
+- Watched: the HOST A MATCH form, the ONLINE connect form, the numpad, the full keyboard (ADDRESS), the leaderboard list and the pilot page, all in the game's glyphs.
+
 ## 0.5.16
 
 The ranking is fetched on a background thread before the game's board opens (the game no longer freezes while the server is slow or down); if the server does not answer, our own list opens with the "server did not answer, REFRESH" note. Watched: default board with the server up (five rows, down, B back) and with an unreachable server (the menu stays at normal speed, our list opens after about 16 s).
