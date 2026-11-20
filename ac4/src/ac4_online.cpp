@@ -633,7 +633,7 @@ REX_HOOK_RAW(sub_82355BE0) {
   }
   if (named[0] == named[1]) { REXLOG_INFO("[ac4] online: result screen: cannot tell which record is ours"); return; }
   const int me = named[0] ? 1 : 0;
-  const std::string outcome = lost[me] ? "loss" : lost[1 - me] ? "win" : "draw";
+  const std::string outcome = (lost[me] && lost[1 - me]) ? "draw" : lost[me] ? "loss" : lost[1 - me] ? "win" : "draw";  // (a draw: both records carry the flag; watched: both result screens said DRAW, 45670 / 45670)
   REXLOG_INFO("[ac4] online: result screen: we {} (own record {}: lost {}, the other's lost {})", outcome, me, lost[me], lost[1 - me]);
   // (watched in both copies: the match time in seconds at +1252 (the time limit, or when the match ended early the time it ended),
   // our own AP now at +1440; the other pilot's is in their record at +240. There is no kill count in a 1 VS 1 result: a pilot whose AP
