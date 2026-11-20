@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.12
+
+The mouse wheel scrolls the match list and the LEADERBOARDS screen.
+
+- The wheel was taken by the mouse menu (which turns it into Up / Down for the dialog underneath) even while the match list or leaderboard was on top, so with more than 7 rows the wheel did nothing. It now leaves the wheel to the screen on top (the same check the clicks already had).
+- Watched against a local server holding 12 pilots: 7 rows show, ten wheel steps move the selection to rank 11 and the view to ranks 5 to 11, with the "^" and "v" markers. The pad's Up / Down use the same code (not watched with a pad).
+- Also found: the result screen's value at +1252 is the one it divides by 60 and prints as MATCH TIME, so it is the time the screen shows (not checked on a match that ends early).
+
 ## 0.5.11
 
 The result report carries the match time and AP.

@@ -142,6 +142,7 @@ class Listener final : public rex::ui::WindowInputListener {
   }
   void OnMouseWheel(rex::ui::MouseEvent& e) override {
     if (!g_menu_open) return;
+    if (ImGuiWantsMouse()) return;  // (the match list / leaderboard screen scrolls with it)
     g_wheel += e.scroll_y();
     g_wheel_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     e.set_handled(true);
