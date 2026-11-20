@@ -47,6 +47,7 @@
 
 REXCVAR_DEFINE_BOOL(ac4_online, true, "AC4", "MULTIPLAYER: the Xbox Live button is ONLINE, connecting to a match by IP address");
 REXCVAR_DEFINE_STRING(ac4_online_host, "", "AC4", "ONLINE: the address the form starts with (empty: the last one used)");
+REXCVAR_DEFINE_INT32(ac4_native_board_fake, 0, "AC4", "Test: pad the native board with fake rows up to this many");
 REXCVAR_DEFINE_BOOL(ac4_native_board, false, "AC4", "Experiment: LEADERBOARDS asks the game's own container scene (MatchSelectScene) to show its ranking sub-scene instead of our list");
 REXCVAR_DEFINE_INT32(ac4_debug_page, -1, "AC4", "Testing: once the MULTIPLAYER menu is up, ask the game's match-select scene for this page (1 = the Xbox Live submenu); -1: off");
 REXCVAR_DEFINE_INT32(ac4_online_port, 0, "AC4", "ONLINE: the port the form starts with / testing: used when ac4_online_ask is false (0: 5003)");
@@ -819,7 +820,8 @@ void NativeStatsStart(PPCContext& ctx, uint8_t* base, uint32_t first, uint32_t c
   if (!Trim(server).empty()) {
     const HttpReply r = Http("GET", ServerBase(server), "/v1/leaderboard?limit=" + std::to_string(want), "", "");
     if (r.status == 200) {
-      const std::vector<Ac4BoardRow> all = ParseBoard(r.body);
+      std::vector<Ac4BoardRow> all = ParseBoard(r.body);
+      for (int k = int(all.size()) + 1; k <= REXCVAR_GET(ac4_native_board_fake); ++k) { Ac4BoardRow f; f.rank = k; f.rating = 900 - k; f.name = "Fake" + std::to_string(k); all.push_back(f); }
       for (uint32_t i = first > 0 ? first - 1 : 0; i < all.size() && st.rows.size() < count; ++i) st.rows.push_back(all[i]);
     }
   }

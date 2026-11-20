@@ -2,6 +2,8 @@
 
 ## 0.5.16
 
+Tested on the native board (pad): up/down, scrolling past five rows and B work; A on a row does nothing; the mouse does nothing. New test setting --ac4_native_board_fake=N pads the list with fake rows.
+
 The game's own leaderboard, fed by our server (experiment, off by default).
 
 - LEADERBOARDS can open the game's own RankingBoard (its font and layout) with --ac4_native_board=true. The Xbox Live statistics calls it makes are taken over: the stats enumerators and XamEnumerate answer from the server's /v1/leaderboard, the board's queued requests are run by our per-frame tick, and the board's reader is told each request finished.
