@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.14
+
+Per-pilot statistics: each pilot's totals and recent matches.
+
+- The server already kept wins, losses, draws, kills, deaths, time and best AP per pilot (the leaderboard rows). It now also keeps a history of every counted match per pilot: opponent, win/loss/draw, kills, deaths, seconds and AP.
+- New `GET /v1/pilots/<name>?limit=N` returns one pilot's totals with the most recent matches (newest first).
+- Server only: the game does not show a pilot page yet. Test added (10 server tests pass). Not yet deployed to the TrueNAS server.
+
 ## 0.5.13
 
 Kills and deaths in the result report; a test map where two copies fight.

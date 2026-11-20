@@ -15,6 +15,7 @@ API (JSON):
   POST   /v1/matches/<id>/join (X-Key)                           a joining player registers (needed to report a result)
   POST   /v1/matches/<id>/result (X-Key) {outcome: "win"|"loss"} each player reports; counted when two reports agree
   GET    /v1/leaderboard?limit=N                                 -> [{rank, name, rating, wins, losses}]
+  GET    /v1/pilots/<name>?limit=N                               -> one pilot's totals and recent matches
   GET    /v1/health
 """
 import argparse, os, hashlib, json, re, secrets, sqlite3, threading, time
@@ -42,6 +43,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, name TEXT, key_hash TEXT,
                 rating INTEGER DEFAULT 1000, wins INTEGER DEFAULT 0, losses INTEGER DEFAULT 0, created REAL);
             CREATE TABLE IF NOT EXISTS counted(match_id TEXT PRIMARY KEY, at REAL);
+            CREATE TABLE IF NOT EXISTS history(match_id TEXT, player_id TEXT, opponent TEXT, outcome TEXT,
+                kills INTEGER, deaths INTEGER, seconds INTEGER, ap INTEGER, at REAL);
+            CREATE INDEX IF NOT EXISTS history_player ON history(player_id, at);
         """)
         for col in ("draws", "kills", "deaths", "seconds", "best_ap"):   # (the statistics of the game's result screen)
             try:
@@ -160,6 +164,24 @@ class Store:
                 return "disagreement: not counted"
             return "waiting for the other player"
 
+    def _history(self, mid, pid, other, outcome):
+        st = self.stats.get(mid, {}).get(pid, {})
+        row = self.db.execute("SELECT name FROM players WHERE id=?", (other,)).fetchone() if other else None
+        self.db.execute("INSERT INTO history VALUES(?,?,?,?,?,?,?,?,?)",
+                        (mid, pid, row[0] if row else "", outcome, st.get("kills", 0), st.get("deaths", 0),
+                         st.get("seconds", 0), st.get("ap", 0), time.time()))
+
+    def profile(self, name, limit):
+        r = self.db.execute("SELECT id,name,rating,wins,losses,draws,kills,deaths,seconds,best_ap FROM players "
+                            "WHERE name=? COLLATE NOCASE AND wins+losses+draws>0 ORDER BY rating DESC LIMIT 1", (name,)).fetchone()
+        if not r:
+            raise ApiError(404, "no such pilot")
+        pid, n, rating, w, l, d, k, de, sec, ap = r
+        hist = self.db.execute("SELECT opponent,outcome,kills,deaths,seconds,ap,at FROM history WHERE player_id=? "
+                               "ORDER BY at DESC LIMIT ?", (pid, limit)).fetchall()
+        return dict(name=n, rating=rating, wins=w, losses=l, draws=d, battles=w + l + d, kills=k, deaths=de, seconds=sec, best_ap=ap,
+                    recent=[dict(opponent=o, outcome=oc, kills=ki, deaths=dt, seconds=s, ap=a, at=int(t)) for o, oc, ki, dt, s, a, t in hist])
+
     def _add_stats(self, mid, pid):
         st = self.stats.get(mid, {}).get(pid, {})
         self.db.execute("UPDATE players SET kills=kills+?, deaths=deaths+?, seconds=seconds+?, best_ap=MAX(best_ap,?) WHERE id=?",
@@ -170,6 +192,7 @@ class Store:
             for p in drawn:
                 self.db.execute("UPDATE players SET draws=draws+1 WHERE id=?", (p,))
                 self._add_stats(mid, p)
+                self._history(mid, p, next((o for o in drawn if o != p), None), "draw")
             self.db.execute("INSERT INTO counted VALUES(?,?)", (mid, time.time()))
             self.db.commit()
             return
@@ -181,6 +204,8 @@ class Store:
         self.db.execute("UPDATE players SET rating=rating-?, losses=losses+1 WHERE id=?", (delta, loser))
         self._add_stats(mid, winner)
         self._add_stats(mid, loser)
+        self._history(mid, winner, loser, "win")
+        self._history(mid, loser, winner, "loss")
         self.db.execute("INSERT INTO counted VALUES(?,?)", (mid, time.time()))
         self.db.commit()
 
@@ -244,6 +269,8 @@ def make_handler(store, trust_proxy):
                     return self.send(200, {"ok": True})
                 if method == "GET" and parts == ["leaderboard"]:
                     return self.send(200, store.leaderboard(max(1, min(100, int((q.get("limit") or ["50"])[0])))))
+                if method == "GET" and len(parts) == 2 and parts[0] == "pilots":
+                    return self.send(200, store.profile(parts[1], max(1, min(50, int((q.get("limit") or ["10"])[0])))))
                 if method == "GET" and parts == ["matches"]:
                     return self.send(200, store.list_matches((q.get("version") or [""])[0]))
                 if method == "POST" and parts == ["players"]:

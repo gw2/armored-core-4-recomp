@@ -106,6 +106,19 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((b["name"], b["battles"], b["losses"], b["draws"], b["deaths"], b["best_ap"]), ("Bravo", 2, 1, 1, 2, 0))
         self.assertEqual(a["rating"], 1012)   # the draw changed nothing
 
+    def test_pilot_profile_and_history(self):
+        _, ka = self.player("Alpha"); _, kb = self.player("Bravo")
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
+        call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+        call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": "win", "kills": 1, "seconds": 74, "ap": 45670}, ka)
+        call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": "loss", "deaths": 1, "seconds": 74, "ap": 0}, kb)
+        c, p = call(self.base, "GET", "/v1/pilots/alpha")
+        self.assertEqual((p["wins"], p["kills"], p["battles"]), (1, 1, 1))
+        self.assertEqual([(h["opponent"], h["outcome"], h["kills"], h["seconds"]) for h in p["recent"]], [("Bravo", "win", 1, 74)])
+        p = call(self.base, "GET", "/v1/pilots/Bravo")[1]
+        self.assertEqual([(h["opponent"], h["outcome"], h["deaths"]) for h in p["recent"]], [("Alpha", "loss", 1)])
+        self.assertEqual(call(self.base, "GET", "/v1/pilots/Nobody")[0], 404)
+
     def test_both_claim_win_not_counted(self):
         _, ka = self.player("A"); _, kb = self.player("B")
         _, m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)
