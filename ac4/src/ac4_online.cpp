@@ -99,6 +99,8 @@ constexpr uint32_t kTextOnline = 10110, kTextOnlineHelp = 10120, kTextSystemLink
 
 std::atomic<bool> g_active{false};       // the ONLINE button started this SYSTEM LINK visit
 std::atomic<uint32_t> g_host_ip{0};      // the address typed (0: host)
+std::mutex g_native_rows_mutex;
+std::vector<Ac4BoardRow> g_native_rows;  // the server's ranking, fetched before the scene opens
 std::atomic<int> g_pending{0};           // 1: press the SYSTEM LINK button
 std::atomic<bool> g_pressing{false};     // the press in flight is ours
 std::mutex g_mutex;
@@ -721,7 +723,22 @@ bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id) {
   if (g_in_live.load() && page == 1 && (id == kRankedId || id == kTradeId || id == kLeaderboardsId) && FindButton(base, dialog, id)) {
     if (id == kLeaderboardsId && REXCVAR_GET(ac4_native_board) && g_container.load()) {
       REXLOG_INFO("[ac4] online: LEADERBOARDS pressed: the game's own ranking scene");
-      g_pending = 5;
+      // Fetch the ranking first, off the game thread; the scene opens from it (a server that does not answer shows our own list with the note).
+      std::thread([]() {
+        std::string server = REXCVAR_GET(ac4_online_server);
+        if (server.empty()) server = LoadLast().server;
+        if (!Trim(server).empty()) {
+          const HttpReply r = Http("GET", ServerBase(server), "/v1/leaderboard?limit=100", "", "");
+          if (r.status == 200) {
+            std::vector<Ac4BoardRow> rows = ParseBoard(r.body);
+            { std::lock_guard<std::mutex> lk(g_native_rows_mutex); g_native_rows = std::move(rows); }
+            g_pending = 5;
+            return;
+          }
+        }
+        REXLOG_INFO("[ac4] online: the ranking did not load: our own list instead");
+        ShowBoard();
+      }).detach();
       return true;
     }
     if (id == kLeaderboardsId) {
@@ -813,14 +830,11 @@ void Store64(uint8_t* base, uint32_t a, uint64_t v) { Store32(base, a, uint32_t(
 // Answers an enumerator request: `first` is the first rank wanted, `count` the rows, the specs say which views.
 void NativeStatsStart(PPCContext& ctx, uint8_t* base, uint32_t first, uint32_t count) {
   const uint32_t nspecs = ctx.r6.u32, specs = ctx.r7.u32, p_size = ctx.r8.u32, p_handle = ctx.r9.u32;
-  std::string server = REXCVAR_GET(ac4_online_server);
-  if (server.empty()) server = LoadLast().server;
   NativeStats st;
-  const uint32_t want = std::min<uint32_t>(first + count, 100);
-  if (!Trim(server).empty()) {
-    const HttpReply r = Http("GET", ServerBase(server), "/v1/leaderboard?limit=" + std::to_string(want), "", "");
-    if (r.status == 200) {
-      std::vector<Ac4BoardRow> all = ParseBoard(r.body);
+  {
+    {
+      std::vector<Ac4BoardRow> all;
+      { std::lock_guard<std::mutex> lk(g_native_rows_mutex); all = g_native_rows; }
       for (int k = int(all.size()) + 1; k <= REXCVAR_GET(ac4_native_board_fake); ++k) { Ac4BoardRow f; f.rank = k; f.rating = 900 - k; f.name = "Fake" + std::to_string(k); all.push_back(f); }
       for (uint32_t i = first > 0 ? first - 1 : 0; i < all.size() && st.rows.size() < count; ++i) st.rows.push_back(all[i]);
     }

@@ -2,6 +2,8 @@
 
 ## 0.5.16
 
+The ranking is fetched on a background thread before the game's board opens (the game no longer freezes while the server is slow or down); if the server does not answer, our own list opens with the "server did not answer, REFRESH" note. Watched: default board with the server up (five rows, down, B back) and with an unreachable server (the menu stays at normal speed, our list opens after about 16 s).
+
 The game's own board is now the default for LEADERBOARDS; --ac4_native_board=false brings back our own list (it has the pilot page on A).
 
 Tested on the native board (pad): up/down, scrolling past five rows and B work; A on a row does nothing; the mouse does nothing. New test setting --ac4_native_board_fake=N pads the list with fake rows.
