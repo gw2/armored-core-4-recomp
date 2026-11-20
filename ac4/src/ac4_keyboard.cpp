@@ -66,6 +66,8 @@ struct Session {
   std::string note;       // the board's empty text (why there is nothing: no server, no answer)
   bool is_board = false;  // the list screen shows the leaderboard (no JOIN)
   std::vector<Ac4BoardRow> board;
+  bool is_pilot = false;  // the list screen shows one pilot's page
+  Ac4PilotStats pilot;
   size_t rows() const { return is_board ? board.size() : matches.size(); }
   std::vector<Ac4MatchEntry> matches;
   int list_sel = 0, list_top = 0, list_button = -1;  // list_button: 0 JOIN, 1 REFRESH, 2 BACK when the pad / keys are on the buttons (-1: on the rows)
@@ -426,7 +428,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       pad.clear();
     }
     // The match list: up / down choose a row, A or START joins it, X refreshes, B goes back.
-    auto list_pick = [&](int v) { if (v >= 0 && ses.is_board) return; ses.list_pick = v; ses.accepted = true; ses.done = true; };
+    auto list_pick = [&](int v) { ses.list_pick = v; ses.accepted = true; ses.done = true; };
     auto list_step = [&](int d) {
       const int n = int(ses.rows());
       ses.list_sel = std::clamp(ses.list_sel + d, 0, std::max(0, n - 1));
@@ -434,7 +436,10 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       if (ses.list_sel < ses.list_top) ses.list_top = ses.list_sel;
       if (ses.list_sel >= ses.list_top + kVisible) ses.list_top = ses.list_sel - kVisible + 1;
     };
-    if (ses.is_list) {
+    if (ses.is_list && ses.is_pilot) {
+      for (int e : pad) if (e == kPadA || e == kPadB || e == kPadStart || e == kPadX) list_pick(-1);
+      pad.clear();
+    } else if (ses.is_list) {
       for (int e : pad) {
         switch (e) {
           case kPadUp: list_step(-1); break;
@@ -528,6 +533,61 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     ImFont* font = ImGui::GetFont();
     const ImU32 white = IM_COL32(235, 235, 235, 255), grey = IM_COL32(150, 150, 155, 255);
+    if (ses.is_list && ses.is_pilot) {
+      const Ac4PilotStats& ps = ses.pilot;
+      const float btn_y = 214.0f + 7 * 48.0f + 18.0f;
+      const ImVec2 b0 = P(244, btn_y), b1 = P(444, btn_y + 50);
+      const bool over_back = io.MousePos.x >= b0.x && io.MousePos.x <= b1.x && io.MousePos.y >= b0.y && io.MousePos.y <= b1.y;
+      if (over_back && ImGui::IsMouseClicked(0)) list_pick(-1);
+      dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(0, 0, 0, 170));
+      const ImVec2 fa = P(220, 140), fb = P(1060, btn_y + 50 + 50);
+      dl->AddRectFilledMultiColor(fa, fb, IM_COL32(44, 46, 52, 245), IM_COL32(44, 46, 52, 245), IM_COL32(18, 19, 22, 245), IM_COL32(18, 19, 22, 245));
+      dl->AddRect(fa, fb, IM_COL32(170, 170, 175, 255), 0.0f, 0, 2.0f * sc);
+      dl->AddRect(ImVec2(fa.x + 5 * sc, fa.y + 5 * sc), ImVec2(fb.x - 5 * sc, fb.y - 5 * sc), IM_COL32(90, 90, 95, 255), 0.0f, 0, 1.0f);
+      dl->AddText(font, 34.0f * sc, P(246, 152), white, ps.total.name.empty() ? "PILOT" : ps.total.name.c_str());
+      const std::string rank = ps.total.rank > 0 ? "RANK " + std::to_string(ps.total.rank) : std::string();
+      dl->AddText(font, 19.0f * sc, P(900, 164), grey, rank.c_str());
+      dl->AddLine(P(244, 196), P(1036, 196), grey, 1.0f);
+      if (!ses.note.empty()) {
+        dl->AddText(font, 22.0f * sc, P(262, 232), grey, ses.note.c_str());
+      } else {
+        auto mmss = [](int sec) { char t[32]; std::snprintf(t, sizeof t, "%d:%02d", sec / 60, sec % 60); return std::string(t); };
+        const Ac4BoardRow& t = ps.total;
+        const float lab = 17.0f * sc, val = 26.0f * sc;
+        struct Cell { const char* name; std::string v; };
+        const Cell cells[] = {{"ONLINE RATING", std::to_string(t.rating)}, {"BATTLES", std::to_string(t.battles)}, {"WINS", std::to_string(t.wins)},
+                              {"LOSSES", std::to_string(t.losses)}, {"DRAWS", std::to_string(t.draws)}, {"KILLS", std::to_string(t.kills)},
+                              {"DEATHS", std::to_string(t.deaths)}, {"TIME FOUGHT", mmss(t.seconds)}, {"BEST AP", std::to_string(t.best_ap)}};
+        for (int i = 0; i < 9; ++i) {
+          const float x = 252.0f + (i % 5) * 160.0f, y = 206.0f + (i / 5) * 64.0f;
+          dl->AddText(font, lab, P(x, y), grey, cells[i].name);
+          dl->AddText(font, val, P(x, y + 20), white, cells[i].v.c_str());
+        }
+        dl->AddLine(P(244, 340), P(1036, 340), grey, 1.0f);
+        auto label = [&](float x, const char* s2) { dl->AddText(font, lab, P(x, 346), grey, s2); };
+        label(252, "RECENT MATCHES"); label(520, "RESULT"); label(640, "KILLS"); label(730, "DEATHS"); label(840, "TIME"); label(930, "AP");
+        const float fs = 22.0f * sc;
+        for (int i = 0; i < 4 && i < int(ps.recent.size()); ++i) {
+          const Ac4PilotMatch& m = ps.recent[i];
+          const float y = 374.0f + i * 34.0f;
+          const char* res = m.outcome == "win" ? "WON" : m.outcome == "loss" ? "LOST" : "DRAW";
+          dl->AddText(font, fs, P(252, y), white, ("vs " + m.opponent).c_str());
+          dl->AddText(font, fs, P(520, y), white, res);
+          dl->AddText(font, fs, P(640, y), white, std::to_string(m.kills).c_str());
+          dl->AddText(font, fs, P(730, y), white, std::to_string(m.deaths).c_str());
+          dl->AddText(font, fs, P(840, y), white, mmss(m.seconds).c_str());
+          dl->AddText(font, fs, P(930, y), white, std::to_string(m.ap).c_str());
+        }
+        if (ps.recent.empty()) dl->AddText(font, fs, P(252, 374), grey, "No matches are recorded for this pilot yet.");
+      }
+      dl->AddRectFilledMultiColor(b0, b1, IM_COL32(176, 112, 52, 255), IM_COL32(176, 112, 52, 255), IM_COL32(96, 52, 22, 255), IM_COL32(96, 52, 22, 255));
+      dl->AddRect(b0, b1, IM_COL32(236, 160, 84, 255), 0.0f, 0, 1.5f);
+      const float bs = 24.0f * sc;
+      const ImVec2 ts = font->CalcTextSizeA(bs, 1e9f, 0.0f, "BACK");
+      dl->AddText(font, bs, ImVec2((b0.x + b1.x - ts.x) * 0.5f, (b0.y + b1.y - bs) * 0.5f), white, "BACK");
+      dl->AddText(font, 18.0f * sc, P(244, btn_y + 62), grey, "A  BACK     B  BACK");
+      return;
+    }
     if (ses.is_list) {
       constexpr int kVisible = 7;
       const float row_y0 = ses.is_board ? 222.0f : 214.0f, row_h = 44.0f, row_step = 48.0f;
@@ -613,7 +673,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         const ImVec2 ts = font->CalcTextSizeA(bs, 1e9f, 0.0f, label);
         dl->AddText(font, bs, ImVec2((rect.first.x + rect.second.x - ts.x) * 0.5f, (rect.first.y + rect.second.y - bs) * 0.5f), white, label);
       }
-      dl->AddText(font, 18.0f * sc, P(244, btn_y + 62), grey, ses.is_board ? "UP DOWN  CHOOSE     X  REFRESH     B  BACK" : "UP DOWN  CHOOSE     A  JOIN     X  REFRESH     B  BACK");
+      dl->AddText(font, 18.0f * sc, P(244, btn_y + 62), grey, ses.is_board ? "UP DOWN  CHOOSE     A  PILOT     X  REFRESH     B  BACK" : "UP DOWN  CHOOSE     A  JOIN     X  REFRESH     B  BACK");
       return;
     }
     if (form) {
@@ -837,7 +897,26 @@ bool Ac4KeyboardRequest(const std::u16string& title, const std::u16string& descr
   return true;
 }
 
-bool Ac4BoardRequest(std::vector<Ac4BoardRow> rows, const std::string& note, std::function<void(int)> done) {
+bool Ac4PilotRequest(Ac4PilotStats stats, const std::string& note, std::function<void(int)> done) {
+  if (!g_created.load()) return false;
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (g_session.active) return false;
+  g_session = Session{};
+  g_session.active = true;
+  g_session.user = 0;
+  g_session.buffer_len = 64;
+  g_session.is_list = true;
+  g_session.is_pilot = true;
+  g_session.pilot = std::move(stats);
+  g_session.note = note;
+  g_session.list_cb = std::move(done);
+  g_pad_events.clear();
+  g_held = 0xFFFF;
+  g_active = true;
+  return true;
+}
+
+bool Ac4BoardRequest(std::vector<Ac4BoardRow> rows, const std::string& note, std::function<void(int)> done, int select) {
   if (!g_created.load()) return false;
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_session.active) return false;
@@ -848,6 +927,8 @@ bool Ac4BoardRequest(std::vector<Ac4BoardRow> rows, const std::string& note, std
   g_session.is_list = true;
   g_session.is_board = true;
   g_session.board = std::move(rows);
+  g_session.list_sel = std::clamp(select, 0, std::max(0, int(g_session.board.size()) - 1));
+  g_session.list_top = std::max(0, g_session.list_sel - 6);
   g_session.note = note;
   g_session.list_cb = std::move(done);
   g_pad_events.clear();

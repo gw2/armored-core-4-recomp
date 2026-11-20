@@ -402,8 +402,47 @@ std::vector<Ac4BoardRow> ParseBoard(const std::string& j) {
 }
 
 // LEADERBOARDS: the server's ranking, on the list screen (REFRESH asks again, BACK returns to the menu).
-void ShowBoard() {
-  std::thread([]() {
+void ShowBoard(int select = 0);
+
+// A pilot's page: the server's totals and recent matches for the name (BACK returns to the board on the same row).
+void ShowPilot(std::string name, int row, int rank) {
+  std::thread([name, row, rank]() {
+    std::string server = REXCVAR_GET(ac4_online_server);
+    if (server.empty()) server = LoadLast().server;
+    Ac4PilotStats ps;
+    ps.total.name = name;
+    ps.total.rank = rank;
+    std::string note;
+    std::string enc;  // (pilot names are letters, digits, space . _ -: only the space needs encoding)
+    for (char c : name) enc += c == ' ' ? std::string("%20") : std::string(1, c);
+    const HttpReply r = Http("GET", ServerBase(server), "/v1/pilots/" + enc + "?limit=4", "", "");
+    if (r.status != 200) note = "The server did not answer (" + (r.status ? std::to_string(r.status) : std::string("no connection")) + ").";
+    else {
+      const size_t at = r.body.find("\"recent\"");
+      const std::string head = r.body.substr(0, at), tail = at == std::string::npos ? std::string() : r.body.substr(at);
+      auto num = [&](const char* key) { return std::atoi(JsonValue(head, key).c_str()); };
+      Ac4BoardRow& t = ps.total;
+      t.rating = num("rating"); t.battles = num("battles"); t.wins = num("wins"); t.losses = num("losses"); t.draws = num("draws");
+      t.kills = num("kills"); t.deaths = num("deaths"); t.seconds = num("seconds"); t.best_ap = num("best_ap");
+      for (size_t i = 0; (i = tail.find('{', i)) != std::string::npos && ps.recent.size() < 4;) {
+        const size_t e = tail.find('}', i);
+        if (e == std::string::npos) break;
+        const std::string o = tail.substr(i, e - i + 1);
+        i = e + 1;
+        Ac4PilotMatch m;
+        m.opponent = JsonValue(o, "opponent"); m.outcome = JsonValue(o, "outcome");
+        m.kills = std::atoi(JsonValue(o, "kills").c_str()); m.deaths = std::atoi(JsonValue(o, "deaths").c_str());
+        m.seconds = std::atoi(JsonValue(o, "seconds").c_str()); m.ap = std::atoi(JsonValue(o, "ap").c_str());
+        ps.recent.push_back(m);
+      }
+    }
+    REXLOG_INFO("[ac4] online: pilot {}: {} recent matches{}{}", name, ps.recent.size(), note.empty() ? "" : ": ", note);
+    if (!Ac4PilotRequest(ps, note, [row](int) { ShowBoard(row); })) REXLOG_INFO("[ac4] online: the pilot screen is busy");
+  }).detach();
+}
+
+void ShowBoard(int select) {
+  std::thread([select]() {
     std::string server = REXCVAR_GET(ac4_online_server);
     if (server.empty()) server = LoadLast().server;
     std::vector<Ac4BoardRow> rows;
@@ -415,7 +454,10 @@ void ShowBoard() {
       else rows = ParseBoard(r.body);
     }
     REXLOG_INFO("[ac4] online: leaderboards: {} rows{}{}", rows.size(), note.empty() ? "" : ": ", note);
-    if (!Ac4BoardRequest(rows, note, [](int pick) { if (pick == -2) ShowBoard(); }))
+    if (!Ac4BoardRequest(rows, note, [rows](int pick) {
+          if (pick == -2) ShowBoard();
+          else if (pick >= 0 && pick < int(rows.size())) ShowPilot(rows[pick].name, pick, rows[pick].rank);
+        }, select))
       REXLOG_INFO("[ac4] online: the leaderboards screen is busy");
   }).detach();
 }

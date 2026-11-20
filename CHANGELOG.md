@@ -6,7 +6,9 @@ Per-pilot statistics: each pilot's totals and recent matches.
 
 - The server already kept wins, losses, draws, kills, deaths, time and best AP per pilot (the leaderboard rows). It now also keeps a history of every counted match per pilot: opponent, win/loss/draw, kills, deaths, seconds and AP.
 - New `GET /v1/pilots/<name>?limit=N` returns one pilot's totals with the most recent matches (newest first).
-- Server only: the game does not show a pilot page yet. Test added (10 server tests pass). Not yet deployed to the TrueNAS server.
+- In the game: on LEADERBOARDS, A / START / a click on a pilot's row opens that pilot's page: rating, battles, wins, losses, draws, kills, deaths, time fought, best AP and the last four matches (opponent, WON / LOST / DRAW, kills, deaths, time, AP). BACK (A, B, START, X or the button) returns to the board on the same row.
+- Watched: the page for Raven on the TrueNAS server (totals, "no matches recorded yet": older matches have no history) and for Sparrow on a local server (three matches: draw, won, lost, newest first); BACK returned to the board on the same row (mouse). The pad's A on a row was not tried.
+- Deployed to the TrueNAS server (10 server tests pass).
 
 ## 0.5.13
 

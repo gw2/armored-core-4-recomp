@@ -178,7 +178,7 @@ class Store:
             raise ApiError(404, "no such pilot")
         pid, n, rating, w, l, d, k, de, sec, ap = r
         hist = self.db.execute("SELECT opponent,outcome,kills,deaths,seconds,ap,at FROM history WHERE player_id=? "
-                               "ORDER BY at DESC LIMIT ?", (pid, limit)).fetchall()
+                               "ORDER BY at DESC, rowid DESC LIMIT ?", (pid, limit)).fetchall()
         return dict(name=n, rating=rating, wins=w, losses=l, draws=d, battles=w + l + d, kills=k, deaths=de, seconds=sec, best_ap=ap,
                     recent=[dict(opponent=o, outcome=oc, kills=ki, deaths=dt, seconds=s, ap=a, at=int(t)) for o, oc, ki, dt, s, a, t in hist])
 

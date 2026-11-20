@@ -52,7 +52,19 @@ struct Ac4BoardRow {
   int rank = 0, rating = 0, battles = 0, wins = 0, losses = 0, draws = 0, kills = 0, deaths = 0, seconds = 0, best_ap = 0;
   std::string name;
 };
-bool Ac4BoardRequest(std::vector<Ac4BoardRow> rows, const std::string& note, std::function<void(int)> done);
+// `done(n >= 0)`: the pilot on row n was chosen (A, START or a click); `select` is the row to start on.
+bool Ac4BoardRequest(std::vector<Ac4BoardRow> rows, const std::string& note, std::function<void(int)> done, int select = 0);
+
+// One pilot's page (a leaderboard row chosen): the totals and the most recent matches. `done(-1)` when it is closed.
+struct Ac4PilotMatch {
+  std::string opponent, outcome;
+  int kills = 0, deaths = 0, seconds = 0, ap = 0;
+};
+struct Ac4PilotStats {
+  Ac4BoardRow total;
+  std::vector<Ac4PilotMatch> recent;
+};
+bool Ac4PilotRequest(Ac4PilotStats stats, const std::string& note, std::function<void(int)> done);
 bool Ac4MatchListRequest(std::vector<Ac4MatchEntry> matches, std::function<void(int)> done);
 
 bool Ac4ConnectRequest(bool host, const Ac4ConnectResult& initial, const std::string& error, std::function<void(bool, const Ac4ConnectResult&)> done);
