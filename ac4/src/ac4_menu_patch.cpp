@@ -1681,8 +1681,12 @@ bool InstallBundle(const std::filesystem::path& game_root, const std::filesystem
 
 }  // namespace
 
+static std::filesystem::path g_game_root;
+void Ac4SetGameRoot(const std::filesystem::path& game_root) { g_game_root = game_root; }
+
 bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
                                const std::filesystem::path& title_cache) {
+  g_game_root = game_root;
   // The System menu: extra rows and the VIDEO OPTIONS screen. GAME OPTIONS
   // loses its storage device buttons.
   const bool system_menu = InstallBundle(
@@ -1696,4 +1700,96 @@ bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
   // The MULTIPLAYER screens: the title strip "Xbox Live" reads ONLINE (the button is called that).
   InstallBundle(game_root, title_cache, "match", [](Layout&) { return true; }, PatchTitleBanner);
   return system_menu;
+}
+
+// ---------------------------------------------------------------------------
+// The game's text font
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// The files of app.000 (directory) + app.001 (data): records of 0x50 bytes from 0x50 {name[0x40], flag, offset/16, size/16, size}.
+struct AppFiles {
+  Bytes dir, data;
+  bool Get(const std::string& name, Bytes& out) const {
+    const uint32_t n = Be32(dir, 0);
+    for (uint32_t i = 0; i < n; ++i) {
+      const size_t r = 0x50 + size_t(0x50) * i;
+      if (r + 0x50 > dir.size()) break;
+      if (std::strncmp(reinterpret_cast<const char*>(dir.data() + r), name.c_str(), 0x40) != 0) continue;
+      const uint64_t off = uint64_t(Be32(dir, r + 0x44)) * 16, size = Be32(dir, r + 0x4C);
+      if (off + size > data.size()) return false;
+      out.assign(data.begin() + off, data.begin() + off + size);
+      return true;
+    }
+    return false;
+  }
+};
+
+}  // namespace
+
+bool Ac4LoadGameFont(const std::string& name, Ac4FontData& out) {
+  if (g_game_root.empty()) return false;
+  const auto dir_raw = ReadFile(g_game_root / "bind" / "us" / "app.000");
+  const auto data_raw = ReadFile(g_game_root / "bind" / "us" / "app.001");
+  if (!dir_raw || !data_raw) return false;
+  const auto dir = ReadBnd3(*dir_raw);
+  const auto data = ReadBnd3(*data_raw);
+  if (!dir || !data) return false;
+  AppFiles files{dir->payload, data->payload};
+  Bytes ccm, xpr;
+  if (!files.Get("font\\" + name + "\\" + name + ".ccm", ccm) || !files.Get("font\\" + name + "\\tex\\" + name + ".xpr", xpr)) return false;
+  if (ccm.size() < 0x80 || xpr.size() < 0x60) return false;
+  // the glyph table: header {version, size, cell height (u16), ..., count (u16 at 0x12)}, then (first, last, index) triples from 0x20, then
+  // the records (4 floats u0 v0 u1 v1, bearing, width, advance, 0) from 0x80
+  const int cell = (ccm[8] << 8) | ccm[9];
+  const uint32_t count = (uint32_t(ccm[0x12]) << 8) | ccm[0x13];
+  std::vector<uint32_t> codes;
+  for (size_t pos = 0x20; codes.size() < count && pos + 12 <= 0x80; pos += 12)
+    for (uint32_t cp = Be32(ccm, pos); cp <= Be32(ccm, pos + 4) && codes.size() < count; ++cp) codes.push_back(cp);
+  if (codes.size() != count || 0x80 + size_t(24) * count > ccm.size()) return false;
+  // the texture: one DXT5 surface; the glyphs are white, so only the alpha blocks are needed
+  if (Be32(xpr, 12) < 1) return false;
+  const uint32_t desc = Be32(xpr, 16 + 4), hdr = Be32(xpr, 4) + 12;
+  if (size_t(desc) + 52 > xpr.size()) return false;
+  const uint32_t d1 = Be32(xpr, desc + 44), d2 = Be32(xpr, desc + 48);
+  if ((d1 & 0x3F) != 0x14) return false;
+  const int w = int(d2 & 0x1FFF) + 1, h = int((d2 >> 13) & 0x1FFF) + 1;
+  const size_t base = size_t(hdr) + ((d1 >> 12) << 12);
+  const int wb = w / 4, hb = h / 4;
+  if (w % 4 || h % 4 || base + size_t(wb) * hb * 16 > xpr.size()) return false;
+  out.w = w;
+  out.h = h;
+  out.cell = cell;
+  out.alpha.assign(size_t(w) * h, 0);
+  for (int by = 0; by < hb; ++by) {
+    for (int bx = 0; bx < wb; ++bx) {
+      const size_t o = base + TiledOffset(uint32_t(bx), uint32_t(by), uint32_t(wb), 4);
+      if (o + 16 > xpr.size()) return false;
+      uint8_t blk[8];
+      for (int i = 0; i < 8; i += 2) { blk[i] = xpr[o + i + 1]; blk[i + 1] = xpr[o + i]; }  // 16-bit byte swap
+      uint64_t bits = 0;
+      for (int i = 0; i < 6; ++i) bits |= uint64_t(blk[2 + i]) << (8 * i);
+      int pal[8];
+      pal[0] = blk[0];
+      pal[1] = blk[1];
+      if (blk[0] > blk[1]) { for (int i = 1; i < 7; ++i) pal[i + 1] = ((7 - i) * blk[0] + i * blk[1]) / 7; }
+      else { for (int i = 1; i < 5; ++i) pal[i + 1] = ((5 - i) * blk[0] + i * blk[1]) / 5; pal[6] = 0; pal[7] = 255; }
+      for (int i = 0; i < 16; ++i)
+        out.alpha[size_t(by * 4 + (i >> 2)) * w + bx * 4 + (i & 3)] = uint8_t(pal[(bits >> (3 * i)) & 7]);
+    }
+  }
+  out.glyphs.clear();
+  for (uint32_t i = 0; i < count; ++i) {
+    const size_t r = 0x80 + size_t(24) * i;
+    auto f = [&](size_t off) { uint32_t v = Be32(ccm, r + off); float x; std::memcpy(&x, &v, 4); return x; };
+    Ac4FontGlyph g;
+    g.cp = codes[i];
+    g.u0 = f(0); g.v0 = f(4); g.u1 = f(8); g.v1 = f(12);
+    g.bearing = Be16(ccm, r + 16);
+    g.width = Be16(ccm, r + 18);
+    g.advance = Be16(ccm, r + 20);
+    out.glyphs.push_back(g);
+  }
+  return true;
 }

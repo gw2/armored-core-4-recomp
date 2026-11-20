@@ -11,9 +11,10 @@
 #include <vector>
 
 #include <rex/ui/imgui_drawer.h>
+#include <rex/ui/immediate_drawer.h>
 
 // Creates the overlay; call once from OnCreateDialogs.
-void Ac4CreateKeyboardOverlay(rex::ui::ImGuiDrawer* drawer);
+void Ac4CreateKeyboardOverlay(rex::ui::ImGuiDrawer* drawer, rex::ui::ImmediateDrawer* immediate_drawer);
 
 // True while the keyboard is up. The menus' mouse handling and pad injection stand down meanwhile.
 bool Ac4KeyboardActive();

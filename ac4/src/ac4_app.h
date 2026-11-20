@@ -395,7 +395,8 @@ class Ac4App : public rex::ReXApp {
   // Both are rebindable from the F4 settings overlay.
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
     Ac4CreatePerfOverlay(drawer);
-    Ac4CreateKeyboardOverlay(drawer);
+    Ac4SetGameRoot(game_data_root());
+    Ac4CreateKeyboardOverlay(drawer, immediate_drawer());
     rex::ui::RegisterBind("bind_quit", "F10", "Quit the game", [this] {
       if (window()) {
         window()->RequestClose();

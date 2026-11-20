@@ -7,6 +7,8 @@
 
 #include "ac4_keyboard.h"
 
+#include "ac4_menu_patch.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -14,7 +16,9 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -23,8 +27,10 @@
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
+#include <rex/logging.h>
 #include <rex/ppc.h>
 #include <rex/ui/imgui_dialog.h>
+#include <rex/ui/immediate_drawer.h>
 
 REXCVAR_DEFINE_BOOL(ac4_game_keyboard, true, "AC4",
                     "Use the game-style on-screen keyboard (controller, mouse, PC keyboard) for names; false: the SDK's small text box");
@@ -38,6 +44,88 @@ constexpr uint32_t kErrorIoPending = 997, kErrorCancelled = 1223, kErrorEmpty = 
 // Pad buttons (XINPUT_GAMEPAD wButtons).
 constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008, kStart = 0x0010, kBack = 0x0020, kA = 0x1000,
                    kB = 0x2000, kX = 0x4000, kY = 0x8000;
+
+// The text is drawn with the game's own font (ac4_e1): its glyph atlas is read from the game folder and made a texture of its own (through
+// the SDK's immediate drawer; ImGui's font texture is uploaded only once, so the atlas cannot be added to it), and each glyph is a textured
+// quad. If the font cannot be loaded the overlay falls back to ImGui's font.
+struct GameFont {
+  static constexpr float kTracking = 1.5f;  // extra space between glyphs, in atlas pixels (the game spaces its text wider than the glyph table says)
+  bool data_tried = false, data_ok = false;
+  Ac4FontData data;
+  rex::ui::ImmediateDrawer* drawer = nullptr;
+  std::unique_ptr<rex::ui::ImmediateTexture> tex;
+  std::unordered_map<uint32_t, int> index;
+
+  bool Ready() {
+    if (!data_tried) {
+      data_tried = true;
+      if (Ac4LoadGameFont("ac4_e1", data) && !data.glyphs.empty()) {
+        data_ok = true;
+        for (size_t i = 0; i < data.glyphs.size(); ++i) index[data.glyphs[i].cp] = int(i);
+      }
+      REXLOG_INFO("[ac4] game font: {}", data_ok ? "loaded" : "not loaded (the overlay uses ImGui's font)");
+    }
+    if (!data_ok || !drawer) return false;
+    if (!tex) {  // (the texture needs the GPU device: tried again each frame until it is there)
+      std::vector<uint8_t> rgba(size_t(data.w) * data.h * 4, 255);
+      for (size_t i = 0; i < data.alpha.size(); ++i) rgba[i * 4 + 3] = data.alpha[i];
+      tex = drawer->CreateTexture(uint32_t(data.w), uint32_t(data.h), rex::ui::ImmediateTextureFilter::kLinear, false, rgba.data());
+      if (tex) REXLOG_INFO("[ac4] game font: texture {}x{} created", data.w, data.h);
+    }
+    return tex != nullptr;
+  }
+  const Ac4FontGlyph* Find(uint32_t cp) const {
+    auto it = index.find(cp);
+    if (it == index.end()) it = index.find('?');
+    return it == index.end() ? nullptr : &data.glyphs[it->second];
+  }
+  static uint32_t Next(const char*& s) {  // the next code point of a UTF-8 string
+    const uint8_t c = uint8_t(*s++);
+    if (c < 0x80) return c;
+    int n = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : 1;
+    uint32_t cp = c & (0x3F >> n);
+    while (n-- && (uint8_t(*s) & 0xC0) == 0x80) cp = (cp << 6) | (uint8_t(*s++) & 0x3F);
+    return cp;
+  }
+  float Width(const char* text, float size) const {
+    const float scale = size / float(data.cell);
+    float x = 0;
+    while (*text) {
+      const Ac4FontGlyph* g = Find(Next(text));
+      if (g) x += (g->advance + kTracking) * scale;
+    }
+    return x;
+  }
+  void Draw(ImDrawList* dl, float size, ImVec2 pos, ImU32 col, const char* text) {
+    const float scale = size / float(data.cell);
+    const ImTextureRef ref(reinterpret_cast<ImTextureID>(tex.get()));
+    float x = pos.x;
+    while (*text) {
+      const Ac4FontGlyph* g = Find(Next(text));
+      if (!g) continue;
+      const float gw = (g->u1 - g->u0) * data.w, gh = (g->v1 - g->v0) * data.h;
+      if (gw > 0 && gh > 0) {
+        const ImVec2 a(x + g->bearing * scale, pos.y);
+        dl->AddImage(ref, a, ImVec2(a.x + gw * scale, a.y + gh * scale), ImVec2(g->u0, g->v0), ImVec2(g->u1, g->v1), col);
+      }
+      x += (g->advance + kTracking) * scale;
+    }
+  }
+};
+GameFont g_game_font;
+
+// What the drawing code calls: the game's font when it loaded, ImGui's otherwise.
+struct Fnt {
+  ImFont* im;
+  ImVec2 CalcTextSizeA(float size, float max_width, float wrap_width, const char* text) const {
+    if (g_game_font.Ready()) return ImVec2(g_game_font.Width(text, size), size);
+    return im->CalcTextSizeA(size, max_width, wrap_width, text);
+  }
+  void Draw(ImDrawList* dl, float size, ImVec2 pos, ImU32 col, const char* text) const {
+    if (g_game_font.Ready()) g_game_font.Draw(dl, size, pos, col, text);
+    else dl->AddText(im, size, pos, col, text);
+  }
+};
 
 enum Pad { kPadUp, kPadDown, kPadLeft, kPadRight, kPadA, kPadB, kPadX, kPadY, kPadStart };
 
@@ -531,7 +619,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
 
     // ---- drawing, in the game's colours ----
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    ImFont* font = ImGui::GetFont();
+    const Fnt font{ImGui::GetFont()};
     const ImU32 white = IM_COL32(235, 235, 235, 255), grey = IM_COL32(150, 150, 155, 255);
     if (ses.is_list && ses.is_pilot) {
       const Ac4PilotStats& ps = ses.pilot;
@@ -544,12 +632,12 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       dl->AddRectFilledMultiColor(fa, fb, IM_COL32(44, 46, 52, 245), IM_COL32(44, 46, 52, 245), IM_COL32(18, 19, 22, 245), IM_COL32(18, 19, 22, 245));
       dl->AddRect(fa, fb, IM_COL32(170, 170, 175, 255), 0.0f, 0, 2.0f * sc);
       dl->AddRect(ImVec2(fa.x + 5 * sc, fa.y + 5 * sc), ImVec2(fb.x - 5 * sc, fb.y - 5 * sc), IM_COL32(90, 90, 95, 255), 0.0f, 0, 1.0f);
-      dl->AddText(font, 34.0f * sc, P(246, 152), white, ps.total.name.empty() ? "PILOT" : ps.total.name.c_str());
+      font.Draw(dl, 34.0f * sc, P(246, 152), white, ps.total.name.empty() ? "PILOT" : ps.total.name.c_str());
       const std::string rank = ps.total.rank > 0 ? "RANK " + std::to_string(ps.total.rank) : std::string();
-      dl->AddText(font, 19.0f * sc, P(900, 164), grey, rank.c_str());
+      font.Draw(dl, 19.0f * sc, P(900, 164), grey, rank.c_str());
       dl->AddLine(P(244, 196), P(1036, 196), grey, 1.0f);
       if (!ses.note.empty()) {
-        dl->AddText(font, 22.0f * sc, P(262, 232), grey, ses.note.c_str());
+        font.Draw(dl, 22.0f * sc, P(262, 232), grey, ses.note.c_str());
       } else {
         auto mmss = [](int sec) { char t[32]; std::snprintf(t, sizeof t, "%d:%02d", sec / 60, sec % 60); return std::string(t); };
         const Ac4BoardRow& t = ps.total;
@@ -560,32 +648,32 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
                               {"DEATHS", std::to_string(t.deaths)}, {"TIME FOUGHT", mmss(t.seconds)}, {"BEST AP", std::to_string(t.best_ap)}};
         for (int i = 0; i < 9; ++i) {
           const float x = 252.0f + (i % 5) * 160.0f, y = 206.0f + (i / 5) * 64.0f;
-          dl->AddText(font, lab, P(x, y), grey, cells[i].name);
-          dl->AddText(font, val, P(x, y + 20), white, cells[i].v.c_str());
+          font.Draw(dl, lab, P(x, y), grey, cells[i].name);
+          font.Draw(dl, val, P(x, y + 20), white, cells[i].v.c_str());
         }
         dl->AddLine(P(244, 340), P(1036, 340), grey, 1.0f);
-        auto label = [&](float x, const char* s2) { dl->AddText(font, lab, P(x, 346), grey, s2); };
+        auto label = [&](float x, const char* s2) { font.Draw(dl, lab, P(x, 346), grey, s2); };
         label(252, "RECENT MATCHES"); label(520, "RESULT"); label(640, "KILLS"); label(730, "DEATHS"); label(840, "TIME"); label(930, "AP");
         const float fs = 22.0f * sc;
         for (int i = 0; i < 4 && i < int(ps.recent.size()); ++i) {
           const Ac4PilotMatch& m = ps.recent[i];
           const float y = 374.0f + i * 34.0f;
           const char* res = m.outcome == "win" ? "WON" : m.outcome == "loss" ? "LOST" : "DRAW";
-          dl->AddText(font, fs, P(252, y), white, ("vs " + m.opponent).c_str());
-          dl->AddText(font, fs, P(520, y), white, res);
-          dl->AddText(font, fs, P(640, y), white, std::to_string(m.kills).c_str());
-          dl->AddText(font, fs, P(730, y), white, std::to_string(m.deaths).c_str());
-          dl->AddText(font, fs, P(840, y), white, mmss(m.seconds).c_str());
-          dl->AddText(font, fs, P(930, y), white, std::to_string(m.ap).c_str());
+          font.Draw(dl, fs, P(252, y), white, ("vs " + m.opponent).c_str());
+          font.Draw(dl, fs, P(520, y), white, res);
+          font.Draw(dl, fs, P(640, y), white, std::to_string(m.kills).c_str());
+          font.Draw(dl, fs, P(730, y), white, std::to_string(m.deaths).c_str());
+          font.Draw(dl, fs, P(840, y), white, mmss(m.seconds).c_str());
+          font.Draw(dl, fs, P(930, y), white, std::to_string(m.ap).c_str());
         }
-        if (ps.recent.empty()) dl->AddText(font, fs, P(252, 374), grey, "No matches are recorded for this pilot yet.");
+        if (ps.recent.empty()) font.Draw(dl, fs, P(252, 374), grey, "No matches are recorded for this pilot yet.");
       }
       dl->AddRectFilledMultiColor(b0, b1, IM_COL32(176, 112, 52, 255), IM_COL32(176, 112, 52, 255), IM_COL32(96, 52, 22, 255), IM_COL32(96, 52, 22, 255));
       dl->AddRect(b0, b1, IM_COL32(236, 160, 84, 255), 0.0f, 0, 1.5f);
       const float bs = 24.0f * sc;
-      const ImVec2 ts = font->CalcTextSizeA(bs, 1e9f, 0.0f, "BACK");
-      dl->AddText(font, bs, ImVec2((b0.x + b1.x - ts.x) * 0.5f, (b0.y + b1.y - bs) * 0.5f), white, "BACK");
-      dl->AddText(font, 18.0f * sc, P(244, btn_y + 62), grey, "A  BACK     B  BACK");
+      const ImVec2 ts = font.CalcTextSizeA(bs, 1e9f, 0.0f, "BACK");
+      font.Draw(dl, bs, ImVec2((b0.x + b1.x - ts.x) * 0.5f, (b0.y + b1.y - bs) * 0.5f), white, "BACK");
+      font.Draw(dl, 18.0f * sc, P(244, btn_y + 62), grey, "A  BACK     B  BACK");
       return;
     }
     if (ses.is_list) {
@@ -619,13 +707,13 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       dl->AddRectFilledMultiColor(fa, fb, IM_COL32(44, 46, 52, 245), IM_COL32(44, 46, 52, 245), IM_COL32(18, 19, 22, 245), IM_COL32(18, 19, 22, 245));
       dl->AddRect(fa, fb, IM_COL32(170, 170, 175, 255), 0.0f, 0, 2.0f * sc);
       dl->AddRect(ImVec2(fa.x + 5 * sc, fa.y + 5 * sc), ImVec2(fb.x - 5 * sc, fb.y - 5 * sc), IM_COL32(90, 90, 95, 255), 0.0f, 0, 1.0f);
-      dl->AddText(font, 34.0f * sc, P(246, 152), white, ses.is_board ? "LEADERBOARDS" : "MATCH LIST");
+      font.Draw(dl, 34.0f * sc, P(246, 152), white, ses.is_board ? "LEADERBOARDS" : "MATCH LIST");
       const std::string count = ses.is_board ? std::to_string(ses.rows()) + (ses.rows() == 1 ? " pilot" : " pilots")
                                              : std::to_string(ses.rows()) + (ses.rows() == 1 ? " match on the server" : " matches on the server");
-      dl->AddText(font, 19.0f * sc, P(ses.is_board ? 640 : 520, 164), grey, count.c_str());
+      font.Draw(dl, 19.0f * sc, P(ses.is_board ? 640 : 520, 164), grey, count.c_str());
       dl->AddLine(P(244, 196), P(1036, 196), grey, 1.0f);
       if (ses.is_board) {
-        auto label = [&](float x, const char* t, bool r) { const float s2 = 17.0f * sc; const ImVec2 ws = font->CalcTextSizeA(s2, 1e9f, 0.0f, t); dl->AddText(font, s2, ImVec2(P(x, 0).x - (r ? ws.x : 0), P(0, 198).y), grey, t); };
+        auto label = [&](float x, const char* t, bool r) { const float s2 = 17.0f * sc; const ImVec2 ws = font.CalcTextSizeA(s2, 1e9f, 0.0f, t); font.Draw(dl, s2, ImVec2(P(x, 0).x - (r ? ws.x : 0), P(0, 198).y), grey, t); };
         label(300, "RANK", true); label(326, "PILOT", false); label(700, "ONLINE RATING", true); label(810, "BATTLES", true); label(900, "WINS", true); label(1010, "KILLS", true);
       }
       auto paint = [&](const std::pair<ImVec2, ImVec2>& r, bool sel) {
@@ -642,9 +730,9 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         const float ty = (rect.first.y + rect.second.y - fs) * 0.5f;
         if (ses.is_board) {
           const Ac4BoardRow& b = ses.board[m];
-          auto right = [&](float x, const std::string& t) { const ImVec2 ws = font->CalcTextSizeA(fs, 1e9f, 0.0f, t.c_str()); dl->AddText(font, fs, ImVec2(P(x, 0).x - ws.x, ty), white, t.c_str()); };
+          auto right = [&](float x, const std::string& t) { const ImVec2 ws = font.CalcTextSizeA(fs, 1e9f, 0.0f, t.c_str()); font.Draw(dl, fs, ImVec2(P(x, 0).x - ws.x, ty), white, t.c_str()); };
           right(300, std::to_string(b.rank));
-          dl->AddText(font, fs, ImVec2(P(326, 0).x, ty), white, b.name.c_str());
+          font.Draw(dl, fs, ImVec2(P(326, 0).x, ty), white, b.name.c_str());
           right(700, std::to_string(b.rating));
           right(810, std::to_string(b.battles));
           right(900, std::to_string(b.wins));
@@ -656,24 +744,24 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         if (!e.name.empty()) who += "  " + e.name;
         const std::string players = std::to_string(e.players) + " / " + std::to_string(e.max_players);
         const std::string where = e.address + ":" + std::to_string(e.port);
-        dl->AddText(font, fs, ImVec2(rect.first.x + 16 * sc, ty), white, who.c_str());
-        dl->AddText(font, fs, ImVec2(P(640, 0).x, ty), white, players.c_str());
-        const ImVec2 ws = font->CalcTextSizeA(fs, 1e9f, 0.0f, where.c_str());
-        dl->AddText(font, fs, ImVec2(rect.second.x - 20 * sc - ws.x, ty), white, where.c_str());
+        font.Draw(dl, fs, ImVec2(rect.first.x + 16 * sc, ty), white, who.c_str());
+        font.Draw(dl, fs, ImVec2(P(640, 0).x, ty), white, players.c_str());
+        const ImVec2 ws = font.CalcTextSizeA(fs, 1e9f, 0.0f, where.c_str());
+        font.Draw(dl, fs, ImVec2(rect.second.x - 20 * sc - ws.x, ty), white, where.c_str());
       }
-      if (!ses.rows()) dl->AddText(font, 22.0f * sc, P(262, 232), grey, ses.is_board ? (ses.note.empty() ? "No results are on the server yet. REFRESH to look again." : ses.note.c_str()) : "Nothing is listed. REFRESH to look again.");
-      if (ses.list_top > 0) dl->AddText(font, 18.0f * sc, P(1010, 200), grey, "^");
-      if (ses.list_top + kVisible < int(ses.rows())) dl->AddText(font, 18.0f * sc, P(1010, btn_y - 22), grey, "v");
+      if (!ses.rows()) font.Draw(dl, 22.0f * sc, P(262, 232), grey, ses.is_board ? (ses.note.empty() ? "No results are on the server yet. REFRESH to look again." : ses.note.c_str()) : "Nothing is listed. REFRESH to look again.");
+      if (ses.list_top > 0) font.Draw(dl, 18.0f * sc, P(1010, 200), grey, "^");
+      if (ses.list_top + kVisible < int(ses.rows())) font.Draw(dl, 18.0f * sc, P(1010, btn_y - 22), grey, "v");
       for (int c = 0; c < 3; ++c) {
         if (c == 0 && ses.is_board) continue;
         const auto rect = btn_rect(c);
         paint(rect, ses.list_button == c);
         const char* label = c == 0 ? "JOIN" : c == 1 ? "REFRESH" : "BACK";
         const float bs = 24.0f * sc;
-        const ImVec2 ts = font->CalcTextSizeA(bs, 1e9f, 0.0f, label);
-        dl->AddText(font, bs, ImVec2((rect.first.x + rect.second.x - ts.x) * 0.5f, (rect.first.y + rect.second.y - bs) * 0.5f), white, label);
+        const ImVec2 ts = font.CalcTextSizeA(bs, 1e9f, 0.0f, label);
+        font.Draw(dl, bs, ImVec2((rect.first.x + rect.second.x - ts.x) * 0.5f, (rect.first.y + rect.second.y - bs) * 0.5f), white, label);
       }
-      dl->AddText(font, 18.0f * sc, P(244, btn_y + 62), grey, ses.is_board ? "UP DOWN  CHOOSE     A  PILOT     X  REFRESH     B  BACK" : "UP DOWN  CHOOSE     A  JOIN     X  REFRESH     B  BACK");
+      font.Draw(dl, 18.0f * sc, P(244, btn_y + 62), grey, ses.is_board ? "UP DOWN  CHOOSE     A  PILOT     X  REFRESH     B  BACK" : "UP DOWN  CHOOSE     A  JOIN     X  REFRESH     B  BACK");
       return;
     }
     if (form) {
@@ -708,9 +796,9 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       dl->AddRect(fa, fb, IM_COL32(170, 170, 175, 255), 0.0f, 0, 2.0f * sc);
       dl->AddRect(ImVec2(fa.x + 5 * sc, fa.y + 5 * sc), ImVec2(fb.x - 5 * sc, fb.y - 5 * sc), IM_COL32(90, 90, 95, 255), 0.0f, 0, 1.0f);
       std::string t8 = Narrow8(ses.form_title.empty() ? std::u16string(u"ONLINE") : ses.form_title);
-      dl->AddText(font, 34.0f * sc, P(246, 152), white, t8.c_str());
+      font.Draw(dl, 34.0f * sc, P(246, 152), white, t8.c_str());
       if (!ses.conn.error.empty())
-        dl->AddText(font, 19.0f * sc, ImVec2(P(246, 0).x + font->CalcTextSizeA(34.0f * sc, 1e9f, 0.0f, t8.c_str()).x + 24.0f * sc, P(0, 164).y),
+        font.Draw(dl, 19.0f * sc, ImVec2(P(246, 0).x + font.CalcTextSizeA(34.0f * sc, 1e9f, 0.0f, t8.c_str()).x + 24.0f * sc, P(0, 164).y),
                     IM_COL32(236, 120, 90, 255), ses.conn.error.c_str());
       dl->AddLine(P(244, 196), P(1036, 196), grey, 1.0f);
       auto paint = [&](const std::pair<ImVec2, ImVec2>& r, bool sel) {
@@ -730,21 +818,21 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         else if (f == 3) value = ses.conn.list ? "<  YES  >" : "<  NO  >";
         else value = port_inert() ? "FROM THE LIST" : std::to_string(ses.conn.port);
         const float fs = 26.0f * sc;
-        dl->AddText(font, fs, ImVec2(rect.first.x + 16 * sc, (rect.first.y + rect.second.y - fs) * 0.5f), white, label);
-        const ImVec2 vs = font->CalcTextSizeA(fs, 1e9f, 0.0f, value.c_str());
-        dl->AddText(font, fs, ImVec2(rect.second.x - 24 * sc - vs.x, (rect.first.y + rect.second.y - fs) * 0.5f), white, value.c_str());
+        font.Draw(dl, fs, ImVec2(rect.first.x + 16 * sc, (rect.first.y + rect.second.y - fs) * 0.5f), white, label);
+        const ImVec2 vs = font.CalcTextSizeA(fs, 1e9f, 0.0f, value.c_str());
+        font.Draw(dl, fs, ImVec2(rect.second.x - 24 * sc - vs.x, (rect.first.y + rect.second.y - fs) * 0.5f), white, value.c_str());
       }
       if (!ses.conn_host && ses.conn.mode == 2)
-        dl->AddText(font, 17.0f * sc, P(250, row_y0 + 3 * row_step - 4), grey, "MATCHMAKING: QUICK MATCH joins the first match, CUSTOM MATCH shows the list");
+        font.Draw(dl, 17.0f * sc, P(250, row_y0 + 3 * row_step - 4), grey, "MATCHMAKING: QUICK MATCH joins the first match, CUSTOM MATCH shows the list");
       for (int c = 0; c < 2; ++c) {
         const auto rect = btn_rect(c);
         paint(rect, ses.row == R && ses.col == c);
         const char* label = c == 0 ? (ses.conn_host ? "HOST" : "CONNECT") : "CANCEL";
         const float fs = 24.0f * sc;
-        const ImVec2 ts = font->CalcTextSizeA(fs, 1e9f, 0.0f, label);
-        dl->AddText(font, fs, ImVec2((rect.first.x + rect.second.x - ts.x) * 0.5f, (rect.first.y + rect.second.y - fs) * 0.5f), white, label);
+        const ImVec2 ts = font.CalcTextSizeA(fs, 1e9f, 0.0f, label);
+        font.Draw(dl, fs, ImVec2((rect.first.x + rect.second.x - ts.x) * 0.5f, (rect.first.y + rect.second.y - fs) * 0.5f), white, label);
       }
-      dl->AddText(font, 18.0f * sc, P(244, panel_bottom - 34), grey, "A  SELECT     LEFT RIGHT  CHANGE     START  CONNECT     B  CANCEL");
+      font.Draw(dl, 18.0f * sc, P(244, panel_bottom - 34), grey, "A  SELECT     LEFT RIGHT  CHANGE     START  CONNECT     B  CANCEL");
       return;
     }
     dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(0, 0, 0, 170));
@@ -755,12 +843,12 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     const std::u16string& title16 = ses.title.empty() ? std::u16string(u"ENTER NAME") : ses.title;
     std::string title;
     for (char16_t c : title16) title.push_back(c < 128 ? char(c) : '?');
-    dl->AddText(font, 34.0f * sc, P(246, 152), white, title.c_str());
+    font.Draw(dl, 34.0f * sc, P(246, 152), white, title.c_str());
     if (ses.callback && !ses.description.empty()) {  // (the port's own requests carry a note: what to type)
       std::string note;
       for (char16_t c : ses.description) note.push_back(c < 128 ? char(c) : '?');
-      const float tw = font->CalcTextSizeA(34.0f * sc, 1e9f, 0.0f, title.c_str()).x;
-      dl->AddText(font, 19.0f * sc, ImVec2(P(246, 0).x + tw + 24.0f * sc, P(0, 164).y), grey, note.c_str());
+      const float tw = font.CalcTextSizeA(34.0f * sc, 1e9f, 0.0f, title.c_str()).x;
+      font.Draw(dl, 19.0f * sc, ImVec2(P(246, 0).x + tw + 24.0f * sc, P(0, 164).y), grey, note.c_str());
     }
     dl->AddLine(P(244, 196), P(1036, 196), grey, 1.0f);
     // the text field
@@ -770,11 +858,11 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     for (char16_t c : ses.text) text.push_back(c < 128 ? char(c) : '?');
     const bool blink = (int(ImGui::GetTime() * 2.0) & 1) == 0;
     const std::string shown = text + (blink ? "_" : "");
-    dl->AddText(font, 32.0f * sc, P(258, 222), white, shown.c_str());
+    font.Draw(dl, 32.0f * sc, P(258, 222), white, shown.c_str());
     char count[32];
     snprintf(count, sizeof count, "%d / %u", int(ses.text.size()), maxlen);
-    const ImVec2 cs = font->CalcTextSizeA(20.0f * sc, 1e9f, 0.0f, count);
-    dl->AddText(font, 20.0f * sc, ImVec2(P(1024, 0).x - cs.x, P(0, 230).y), grey, count);
+    const ImVec2 cs = font.CalcTextSizeA(20.0f * sc, 1e9f, 0.0f, count);
+    font.Draw(dl, 20.0f * sc, ImVec2(P(1024, 0).x - cs.x, P(0, 230).y), grey, count);
     // the keys
     const std::vector<Key>& shown_keys = layout();
     for (int i = 0; i < int(shown_keys.size()) && !compact; ++i) {
@@ -790,16 +878,16 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       std::string label = k.label;
       if (k.kind == Key::kChar && ses.shift && k.ch >= 'a' && k.ch <= 'z') label[0] = char(k.ch - 'a' + 'A');
       const float fs = (k.kind == Key::kChar ? 28.0f : 22.0f) * sc;
-      const ImVec2 ts = font->CalcTextSizeA(fs, 1e9f, 0.0f, label.c_str());
-      dl->AddText(font, fs, ImVec2((a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f), lit && !sel ? IM_COL32(236, 160, 84, 255) : white, label.c_str());
+      const ImVec2 ts = font.CalcTextSizeA(fs, 1e9f, 0.0f, label.c_str());
+      font.Draw(dl, fs, ImVec2((a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f), lit && !sel ? IM_COL32(236, 160, 84, 255) : white, label.c_str());
     }
     // the hints
     const char* hints[5] = {"A  TYPE", "X  DELETE", ses.numeric ? "Y  ABC" : "Y  SHIFT", "START  OK", "B  CANCEL"};
     if (compact) {
-      dl->AddText(font, 20.0f * sc, P(244, 290), grey, "ENTER  OK");
-      dl->AddText(font, 20.0f * sc, P(420, 290), grey, "ESC  CANCEL");
+      font.Draw(dl, 20.0f * sc, P(244, 290), grey, "ENTER  OK");
+      font.Draw(dl, 20.0f * sc, P(420, 290), grey, "ESC  CANCEL");
     } else {
-      for (int i = 0; i < 5; ++i) dl->AddText(font, 20.0f * sc, P(244.0f + i * 160.0f, 604), grey, hints[i]);
+      for (int i = 0; i < 5; ++i) font.Draw(dl, 20.0f * sc, P(244.0f + i * 160.0f, 604), grey, hints[i]);
     }
   }
 
@@ -809,7 +897,8 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
 
 }  // namespace
 
-void Ac4CreateKeyboardOverlay(rex::ui::ImGuiDrawer* drawer) {
+void Ac4CreateKeyboardOverlay(rex::ui::ImGuiDrawer* drawer, rex::ui::ImmediateDrawer* immediate_drawer) {
+  g_game_font.drawer = immediate_drawer;
   new KeyboardOverlay(drawer);
   g_created = true;
 }
