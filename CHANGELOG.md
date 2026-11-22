@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.19
+
+ACSIS: the picture click equips on the BOOSTER and WEAPON pages too.
+
+- The part picker's picture is in the same place on BASE, BOOSTER and WEAPON; the click now works on all three (it presses the page's focused slot button through its owner). The STABILIZER page has its own part window, which already took a picture click.
+- Watched: BOOSTER (arrow right showed GAN01-SS-ML.CG, a click on the picture gave EQUIPPED and the totals changed). WEAPON: the click pressed the slot's button (3F2) but this save has no other weapon for R ARM (the pad's Right stays on REMOVE too), so no equip was seen there.
+
 ## 0.5.18
 
 ACSIS: a click on the part picker's picture equips the part.
