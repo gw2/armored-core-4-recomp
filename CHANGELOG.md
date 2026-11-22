@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.18
+
+ACSIS: a click on the part picker's picture equips the part.
+
+- On the BASE page the picker's arrows browse the parts (they worked) but nothing equipped the shown part with the mouse except a click on the slot's row; a click on the picture, the natural place, did nothing. It now presses the page's focused slot button through its owner, which is what A does (a {0x180, A} message to the menu root asked "Apply changes to schematic?" instead, so that is not used).
+- Watched: arrow right showed GAN01-SS-H (red numbers), a click on the picture gave the EQUIPPED tag and the totals changed. Not tried: the BOOSTER and WEAPON pages' pictures (the click is only handled on BASE).
+
 ## 0.5.17
 
 The overlay screens use the game's own font.

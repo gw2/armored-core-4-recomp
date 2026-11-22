@@ -1104,6 +1104,24 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part picker arrow {}", on_right ? "right" : "left");
     }
   }
+  // A click on the part picker's picture equips the part shown (A on the pad), on the BASE page (the slot's row does the same).
+  if (gd != 0 && !window_with_buttons && inside && g_left_clicks.load() > 0 && mx >= 445.0f && mx <= 665.0f && my >= 412.0f && my <= 662.0f) {
+    const uint32_t scene_obj = g_garage_scene.load();
+    if (PlausibleGuestPointer(scene_obj) && Load32(base, scene_obj) == 0x820234A0 && Load32(base, scene_obj + 0xAA0) == 0) {
+      // What A does here: the page's focused slot button is pressed through its owner (the same call as a click on the row;
+      // a {0x180, A} message sent to the root asks "Apply changes to schematic?" instead).
+      const uint32_t page = Load32(base, scene_obj + 0xAA4);
+      const uint32_t page_dialog = PlausibleGuestPointer(page) ? Load32(base, page + 4) : 0;
+      const uint32_t fc = PlausibleGuestPointer(page_dialog) ? Load32(base, page_dialog + 0x68) : 0;
+      if (PlausibleGuestPointer(fc) && Load32(base, fc) == kButtonVtable && PlausibleGuestPointer(Load32(base, fc + 0xC))) {
+        g_left_clicks = 0;
+        ctx.r3.u64 = Load32(base, fc + 0xC);
+        ctx.r4.u64 = Load32(base, fc + 4);
+        __imp__sub_824A4D68(ctx, base);
+        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part picker picture -> pressed slot button {:X}", Load32(base, fc + 4));
+      }
+    }
+  }
   // The slot column (HEAD, CORE, ARMS, LEGS, FCS, GENERATOR, then BOOSTER) is drawn by the screen, not made of controls.
   // Two words in the dialog's memory hold the selected slot; hovering a row moves it with the pad's own up and down
   // presses and a click presses it, as with the lists.

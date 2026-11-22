@@ -349,3 +349,4 @@ The path from X to the selector, for anyone who wants to hook it later:
 ## After 1.0
 
 - Chromehounds
+- [ ] backlog (ACSIS mouse): the picture click equips on the BASE page only (0.5.18); BOOSTER and WEAPON pages' pictures, and the STABILIZER / TUNE pages, not checked. The mouse menu items listed as not re-tested after 0.4.98zk are still unchecked except the part picker arrows (checked 2026-11-22)
