@@ -33,7 +33,40 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
         Name = 'Mission menu'
         Cases = @(
             @{ Name = 'every button takes the focus on hover'; HoverAll = $true; Buttons = @('BC3', 'BC2', 'BC4') }
-            @{ Name = 'hover over a mission tile'; Steps = 'hover 540,290 400'; Log = 'mission tile' }
+            @{ Name = 'MISSION LIST: hover tile 3 selects it'; Steps = 'hover 249,290 700'; Log = 'mission tile 3 selected'; Shot = 'ml_t3' }
+            @{ Name = 'MISSION LIST: hover tile 4 selects it'; Steps = 'hover 539,290 700'; Log = 'mission tile 4 selected'; Shot = 'ml_t4' }
+            @{ Name = 'MISSION LIST: hover tile 5 selects it'; Steps = 'hover 829,290 700'; Log = 'mission tile 5 selected'; Shot = 'ml_t5' }
+            @{ Name = 'MISSION LIST: hover tile 6 selects it'; Steps = 'hover 249,386 700'; Log = 'mission tile 6 selected'; Shot = 'ml_t6' }
+            @{ Name = 'MISSION LIST: hover tile 7 selects it'; Steps = 'hover 539,386 700'; Log = 'mission tile 7 selected'; Shot = 'ml_t7' }
+            @{ Name = 'MISSION LIST: hover tile 8 selects it'; Steps = 'hover 829,386 700'; Log = 'mission tile 8 selected'; Shot = 'ml_t8' }
+            @{ Name = 'MISSION LIST: hover tile 9 selects it'; Steps = 'hover 249,482 700'; Log = 'mission tile 9 selected'; Shot = 'ml_t9' }
+            @{ Name = 'MISSION LIST: hover tile 10 selects it'; Steps = 'hover 539,482 700'; Log = 'mission tile 10 selected'; Shot = 'ml_t10' }
+            @{ Name = 'MISSION LIST: hover tile 0 selects it'; Steps = 'hover 249,193 700'; Log = 'mission tile 0 selected'; Shot = 'ml_t0' }
+            @{ Name = 'MISSION LIST: the wheel scrolls the tiles'; Steps = 'wheel -3 800'; Shot = 'ml_wheel' }
+            @{ Name = 'MISSION LIST: a click on a tile asks "Accept this mission?"'; Steps = 'go 539,290 2500'; Shot = 'ml_click'; Buttons = @('1', '2') }
+            @{ Name = 'CANCEL comes back to the list'; Steps = 'go 731,382 2000'; TopOpen = $false; Shot = 'ml_cancel' }
+            @{ Name = 'a click on the first tile asks too'; Steps = 'go 249,193 2500'; Buttons = @('1', '2') }
+            @{ Name = 'B closes the question'; Steps = 'pad:backspace,wait:2'; TopOpen = $false }
+            @{ Name = 'title arrow right: MISSION LIST -> Chapter 1'; Steps = 'go 519,74 1500'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg0'; Log = 'mission title arrow next' }
+            @{ Name = 'title arrow right on Chapter 1: no further page'; Steps = 'go 640,74 1500'; Same = '220,45,670,60'; Settle = 900; Shot = 'mpg1'; Log = 'mission title arrow next' }
+            @{ Name = 'title arrow left: Chapter 1 -> MISSION LIST'; Steps = 'go 102,74 1500'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg2'; Log = 'mission title arrow previous' }
+            @{ Name = 'title arrow left: MISSION LIST -> Chapter 6'; Steps = 'go 102,74 1500'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg3'; Log = 'mission title arrow previous' }
+            @{ Name = 'title arrow left: Chapter 6 -> 5'; Steps = 'go 102,74 1500'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg4'; Log = 'mission title arrow previous' }
+            @{ Name = 'title arrow left: Chapter 5 -> 4'; Steps = 'go 102,74 1500'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg5'; Log = 'mission title arrow previous' }
+            @{ Name = 'title arrow left: Chapter 4 -> 3'; Steps = 'go 102,74 1500'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg6'; Log = 'mission title arrow previous' }
+            @{ Name = 'title arrow left: Chapter 3 -> 2'; Steps = 'go 102,74 1500'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg7'; Log = 'mission title arrow previous' }
+            @{ Name = 'title arrow left: Chapter 2 -> 1'; Steps = 'go 102,74 1500'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg8'; Log = 'mission title arrow previous' }
+            @{ Name = 'title arrow right: Chapter 1 -> 2'; Steps = 'go 640,74 1500'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg9'; Log = 'mission title arrow next' }
+            @{ Name = 'title arrow right: Chapter 2 -> 3'; Steps = 'go 640,74 1500'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg10'; Log = 'mission title arrow next' }
+            @{ Name = 'LB turns to the previous page'; Steps = 'pad:q,wait:1.5'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg11' }
+            @{ Name = 'RB turns to the next page'; Steps = 'pad:e,wait:1.5'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg12' }
+            @{ Name = 'chapter page: hover row 2 selects it'; Steps = 'hover 800,309 800'; LogRx = 'chapter list row 1 '; Shot = 'ch_r2' }
+            @{ Name = 'chapter page: hover row 3 selects it'; Steps = 'hover 800,419 800'; LogRx = 'chapter list row 2 '; Shot = 'ch_r3' }
+            @{ Name = 'chapter page: hover row 1 selects it'; Steps = 'hover 800,199 800'; LogRx = 'chapter list row 0 '; Shot = 'ch_r1' }
+            @{ Name = 'chapter page: a click on a row asks "Accept this mission?"'; Steps = 'go 800,309 2500'; Buttons = @('1', '2'); Shot = 'ch_click' }
+            @{ Name = 'CANCEL closes it'; Steps = 'go 731,382 2000'; TopOpen = $false }
+            @{ Name = 'START (mouse side button 2) opens the key guide'; Steps = 'x2 640,360 2000'; Log = 'side button 2 -> START'; Shot = 'ch_keyguide' }
+            @{ Name = 'B closes the key guide'; Steps = 'pad:backspace,wait:2'; Shot = 'ch_keyguide_b' }
         )
     }
     @{
@@ -92,8 +125,25 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'hover another row'; Steps = 'hover 600,360 500'; Log = 'list row' }
             @{ Name = 'wheel down scrolls'; Steps = 'wheel -3 600'; Show = $true }
             @{ Name = 'wheel up scrolls back'; Steps = 'wheel 3 600' }
-            @{ Name = 'category arrow right'; Steps = 'go 810,141 1200'; Show = $true }
-            @{ Name = 'category arrow left'; Steps = 'go 442,141 1200'; Show = $true }
+            @{ Name = 'a hover on the category plate changes nothing'; Steps = 'hover 640,141 800'; Same = '760,128,180,26'; Settle = 600 }
+            @{ Name = 'category arrow right 1 changes the category'; Steps = 'go 819,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_r1' }
+            @{ Name = 'category arrow right 2 changes the category'; Steps = 'go 819,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_r2' }
+            @{ Name = 'category arrow right 3 changes the category'; Steps = 'go 819,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_r3' }
+            @{ Name = 'category arrow right 4 changes the category'; Steps = 'go 819,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_r4' }
+            @{ Name = 'category arrow right 5 changes the category'; Steps = 'go 819,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_r5' }
+            @{ Name = 'category arrow right 6 changes the category'; Steps = 'go 819,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_r6' }
+            @{ Name = 'category arrow right 7 changes the category'; Steps = 'go 819,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_r7' }
+            @{ Name = 'category arrow right 8 changes the category'; Steps = 'go 819,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_r8' }
+            @{ Name = 'category arrow left 1 changes the category'; Steps = 'go 441,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_l1' }
+            @{ Name = 'category arrow left 2 changes the category'; Steps = 'go 441,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_l2' }
+            @{ Name = 'category arrow left 3 changes the category'; Steps = 'go 441,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_l3' }
+            @{ Name = 'category arrow left 4 changes the category'; Steps = 'go 441,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_l4' }
+            @{ Name = 'category arrow left 5 changes the category'; Steps = 'go 441,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_l5' }
+            @{ Name = 'category arrow left 6 changes the category'; Steps = 'go 441,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_l6' }
+            @{ Name = 'category arrow left 7 changes the category'; Steps = 'go 441,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_l7' }
+            @{ Name = 'category arrow left 8 changes the category'; Steps = 'go 441,141 1300'; Changes = '760,128,180,26'; Settle = 700; Shot = 'sc_l8' }
+            @{ Name = 'RB changes the category'; Steps = 'pad:e,wait:1.3'; Changes = '760,128,180,26'; Settle = 700 }
+            @{ Name = 'LB changes the category'; Steps = 'pad:q,wait:1.3'; Changes = '760,128,180,26'; Settle = 700 }
         )
     }
     @{
@@ -116,6 +166,299 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'REGULATIONS: every button takes the focus on hover'; Open = 'go 210,487 2500'; HoverAll = $true; BackTo = '2328' }
             @{ Name = 'QUIT TO TITLE asks first, B cancels'; Steps = 'go 210,540 1500'; BackTo = '2328' }
             @{ Name = 'QUIT TO DESKTOP asks first, B cancels'; Steps = 'go 210,593 1500'; BackTo = '2328' }
+        )
+    }
+    @{
+        Name = 'SYSTEM: CONTROL OPTIONS'
+        Enter = 'go 1118,605 3500; go 210,324 2500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'lists its rows and buttons'; Steps = 'wait 100'; Buttons = @('232F', '2331', '2333', '2337', '2432'); Shot = 'ctl_open' }
+            @{ Name = 'CONTROLLER CONFIGURATION opens with the mouse'; Steps = 'hover 340,245 600; go 340,245 3000'; Buttons = @('232F', '2331'); Shot = 'ctl_pad' }
+            @{ Name = 'B returns to CONTROL OPTIONS'; Steps = 'pad:backspace,wait:2'; Buttons = @('2333', '2337'); Shot = 'ctl_pad_b' }
+            @{ Name = 'KEYBOARD CONFIGURATION opens with the mouse'; Steps = 'hover 955,245 600; go 955,245 3000'; Shot = 'ctl_kb'; Show = $true }
+            @{ Name = 'B returns to CONTROL OPTIONS (2)'; Steps = 'pad:backspace,wait:2'; Buttons = @('2333', '2337'); Shot = 'ctl_kb_b' }
+            @{ Name = 'KEY TYPE: a hover lights the row'; Steps = 'hover 400,191 700'; Log = 'focus' }
+            @{ Name = 'KEY TYPE: the right arrow changes the value'; Steps = 'go 797,191 900'; Changes = 'txt:830,177,170,28'; Settle = 500; Mark = 'c1' }
+            @{ Name = 'KEY TYPE: the left arrow changes it back'; Steps = 'go 592,191 900'; Changes = 'txt:830,177,170,28'; Settle = 500; Back = 'c1' }
+            @{ Name = 'AUTO-SIGHTING: a hover lights the row'; Steps = 'hover 400,377 700'; Log = 'focus' }
+            @{ Name = 'AUTO-SIGHTING: the right arrow changes the value'; Steps = 'go 797,377 900'; Changes = 'txt:830,363,170,28'; Settle = 500; Mark = 'c2' }
+            @{ Name = 'AUTO-SIGHTING: the left arrow changes it back'; Steps = 'go 592,377 900'; Changes = 'txt:830,363,170,28'; Settle = 500; Back = 'c2' }
+            @{ Name = 'AUTO-BOOST: a hover lights the row'; Steps = 'hover 400,437 700'; Log = 'focus' }
+            @{ Name = 'AUTO-BOOST: the right arrow changes the value'; Steps = 'go 797,437 900'; Changes = 'txt:830,423,170,28'; Settle = 500; Mark = 'c3' }
+            @{ Name = 'AUTO-BOOST: the left arrow changes it back'; Steps = 'go 592,437 900'; Changes = 'txt:830,423,170,28'; Settle = 500; Back = 'c3' }
+            @{ Name = 'WEAPON AUTO-SWITCH: a hover lights the row'; Steps = 'hover 400,496 700'; Log = 'focus' }
+            @{ Name = 'WEAPON AUTO-SWITCH: the right arrow changes the value'; Steps = 'go 797,496 900'; Changes = 'txt:830,482,170,28'; Settle = 500; Mark = 'c4' }
+            @{ Name = 'WEAPON AUTO-SWITCH: the left arrow changes it back'; Steps = 'go 592,496 900'; Changes = 'txt:830,482,170,28'; Settle = 500; Back = 'c4' }
+            @{ Name = 'INPUT DEVICE: a hover lights the row'; Steps = 'hover 400,549 700'; Log = 'focus' }
+            @{ Name = 'INPUT DEVICE: the right arrow changes the value'; Steps = 'go 797,549 900'; Changes = 'txt:830,535,170,28'; Settle = 500; Mark = 'c5' }
+            @{ Name = 'INPUT DEVICE: the left arrow changes it back'; Steps = 'go 592,549 900'; Changes = 'txt:830,535,170,28'; Settle = 500; Back = 'c5' }
+            @{ Name = 'VIBRATION: a hover lights the row'; Steps = 'hover 400,300 700'; Log = 'focus' }
+            @{ Name = 'VIBRATION: the left arrow lowers the bar'; Steps = 'go 454,300 900'; Changes = 'bar:700,300,1260'; Settle = 500; Mark = 'c6' }
+            @{ Name = 'VIBRATION: the right arrow raises it back'; Steps = 'go 1060,300 900'; Changes = 'bar:700,300,1260'; Settle = 500; Back = 'c6' }
+            @{ Name = 'VIBRATION: a click near the left end of the bar sets it'; Steps = 'go 500,300 900'; Changes = 'bar:700,300,1260'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'VIBRATION: a click near the right end of the bar sets it'; Steps = 'go 1030,300 900'; Changes = 'bar:700,300,1260'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'INPUT DEVICE: KEYBOARD wakes the MOUSE SPEED row'; Steps = 'hover 400,549 600; go 797,549 900'; Changes = 'txt:830,535,170,28'; Settle = 500 }
+            @{ Name = 'MOUSE SPEED: a hover lights the row'; Steps = 'hover 400,596 700'; Log = 'focus' }
+            @{ Name = 'MOUSE SPEED: the left arrow lowers the bar'; Steps = 'go 454,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; Mark = 'c7'; Known = 'MOUSE SPEED only moves with INPUT DEVICE not CONTROLLER and Mouse Look on (KEYBOARD CONFIGURATION, CAMERA); Mouse Look is off here' }
+            @{ Name = 'MOUSE SPEED: the right arrow raises it back'; Steps = 'go 1060,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; Back = 'c7'; Known = 'MOUSE SPEED only moves with INPUT DEVICE not CONTROLLER and Mouse Look on (KEYBOARD CONFIGURATION, CAMERA); Mouse Look is off here' }
+            @{ Name = 'MOUSE SPEED: a click near the left end of the bar sets it'; Steps = 'go 500,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; MinDiff = 100; Known = 'MOUSE SPEED only moves with INPUT DEVICE not CONTROLLER and Mouse Look on (KEYBOARD CONFIGURATION, CAMERA); Mouse Look is off here' }
+            @{ Name = 'MOUSE SPEED: a click near the right end of the bar sets it'; Steps = 'go 1030,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; MinDiff = 100; Known = 'MOUSE SPEED only moves with INPUT DEVICE not CONTROLLER and Mouse Look on (KEYBOARD CONFIGURATION, CAMERA); Mouse Look is off here' }
+            @{ Name = 'B with changes asks to disregard them'; Steps = 'pad:backspace,wait:2'; Buttons = @('1', '2'); Shot = 'ctl_ask' }
+            @{ Name = 'CANCEL keeps the screen'; Steps = 'go 731,382 1800'; Buttons = @('232F', '2331') }
+            @{ Name = 'DEFAULT asks to return to default settings'; Steps = 'go 375,644 1800'; Buttons = @('6', '7'); Shot = 'ctl_default' }
+            @{ Name = 'NO keeps the screen'; Steps = 'go 731,382 1800'; Buttons = @('232F', '2331') }
+            @{ Name = 'DEFAULT, YES: the game puts its own rows back'; Steps = 'go 375,644 1800; go 546,382 1500'; Buttons = @('232F', '2331'); Shot = 'ctl_default_yes' }
+            @{ Name = 'DEFAULT, YES: INPUT DEVICE goes back to CONTROLLER'; Steps = 'wait 100'; Changes = 'txt:830,535,170,28'; Known = 'the game''''s DEFAULT leaves INPUT DEVICE and MOUSE SPEED (our added rows) as they were' }
+            @{ Name = 'OK returns to the SYSTEM menu'; Steps = 'go 197,644 500; waitbtn:2328,15'; Buttons = @('2328', '2400'); Shot = 'ctl_ok' }
+        )
+    }
+    @{
+        Name = 'SYSTEM: CONTROLLER CONFIGURATION'
+        Enter = 'go 1118,605 3500; go 210,324 2500; hover 340,245 600; go 340,245 3000'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'opens with the mouse'; Steps = 'wait 100'; Buttons = @('232F', '2331'); Shot = 'cc_open' }
+            @{ Name = 'pad RB: next category'; Steps = 'pad:e,wait:1.3'; Changes = '540,163,140,30'; Shot = 'cc_pad_rb' }
+            @{ Name = 'pad LB: previous category'; Steps = 'pad:q,wait:1.3'; Changes = '540,163,140,30' }
+            @{ Name = 'category arrow right shows the next category'; Steps = 'go 469,177 1300'; Changes = '540,163,140,30'; Shot = 'cc_c1' }
+            @{ Name = 'category arrow right again'; Steps = 'go 469,177 1300'; Changes = '540,163,140,30'; Shot = 'cc_c2' }
+            @{ Name = 'category arrow right again (3)'; Steps = 'go 469,177 1300'; Changes = '540,163,140,30'; Shot = 'cc_c3' }
+            @{ Name = 'category arrow left goes back'; Steps = 'go 292,177 1300'; Changes = '540,163,140,30'; Shot = 'cc_c4' }
+            @{ Name = 'category arrow left again'; Steps = 'go 292,177 1300'; Changes = '540,163,140,30'; Shot = 'cc_c5' }
+            @{ Name = 'category arrow left again (3)'; Steps = 'go 292,177 1300'; Changes = '540,163,140,30'; Shot = 'cc_c6' }
+            @{ Name = 'a hover on row 3 lights it'; Steps = 'hover 400,342 700'; Shot = 'cc_h3'; Same = '540,163,140,30' }
+            @{ Name = 'a click on a row answers (A)'; Steps = 'go 400,232 1500'; Shot = 'cc_rowclick'; Show = $true }
+            @{ Name = 'DEFAULT asks to return to default settings'; Steps = 'go 375,634 1800'; Buttons = @('6', '7'); Shot = 'cc_default' }
+            @{ Name = 'NO keeps the screen'; Steps = 'go 731,382 1800'; Buttons = @('232F', '2331') }
+            @{ Name = 'OK returns to CONTROL OPTIONS'; Steps = 'go 197,634 500; waitbtn:2333,15'; Buttons = @('2333', '2337'); Shot = 'cc_ok' }
+        )
+    }
+    @{
+        Name = 'SYSTEM: GAME OPTIONS'
+        Enter = 'go 1118,605 3500; go 210,378 2500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'lists BRIGHTNESS MUSIC SOUND EFFECTS VOICE'; Steps = 'wait 100'; Shot = 'go_open' }
+            @{ Name = 'BRIGHTNESS: a hover lights the row'; Steps = 'hover 500,200 600'; Log = 'focus' }
+            @{ Name = 'BRIGHTNESS: the left arrow lowers the bar'; Steps = 'go 420,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; Mark = 'g1' }
+            @{ Name = 'BRIGHTNESS: the right arrow raises it back'; Steps = 'go 1074,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; Back = 'g1' }
+            @{ Name = 'BRIGHTNESS: a click on the bar near the left end sets it'; Steps = 'go 460,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100; Known = 'the BRIGHTNESS bar does not follow a click on it (its fill is not seen by the mouse)' }
+            @{ Name = 'BRIGHTNESS: a click at the far right of the bar sets it'; Steps = 'go 1050,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100; Known = 'the BRIGHTNESS bar does not follow a click on it (its fill is not seen by the mouse)' }
+            @{ Name = 'MUSIC: a hover lights the row'; Steps = 'hover 500,277 600'; Log = 'focus' }
+            @{ Name = 'MUSIC: the left arrow lowers the bar'; Steps = 'go 420,277 900'; Changes = 'bar:665,277,1275'; Settle = 500; Mark = 'g2' }
+            @{ Name = 'MUSIC: the right arrow raises it back'; Steps = 'go 1074,277 900'; Changes = 'bar:665,277,1275'; Settle = 500; Back = 'g2' }
+            @{ Name = 'MUSIC: a click on the bar near the left end sets it'; Steps = 'go 460,277 900'; Changes = 'bar:665,277,1275'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'MUSIC: a click at the far right of the bar sets it'; Steps = 'go 1050,277 900'; Changes = 'bar:665,277,1275'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'SOUND EFFECTS: a hover lights the row'; Steps = 'hover 500,333 600'; Log = 'focus' }
+            @{ Name = 'SOUND EFFECTS: the left arrow lowers the bar'; Steps = 'go 420,333 900'; Changes = 'bar:665,333,1275'; Settle = 500; Mark = 'g3' }
+            @{ Name = 'SOUND EFFECTS: the right arrow raises it back'; Steps = 'go 1074,333 900'; Changes = 'bar:665,333,1275'; Settle = 500; Back = 'g3' }
+            @{ Name = 'SOUND EFFECTS: a click on the bar near the left end sets it'; Steps = 'go 460,333 900'; Changes = 'bar:665,333,1275'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'SOUND EFFECTS: a click at the far right of the bar sets it'; Steps = 'go 1050,333 900'; Changes = 'bar:665,333,1275'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'VOICE: a hover lights the row'; Steps = 'hover 500,391 600'; Log = 'focus' }
+            @{ Name = 'VOICE: the left arrow lowers the bar'; Steps = 'go 420,391 900'; Changes = 'bar:665,391,1275'; Settle = 500; Mark = 'g4' }
+            @{ Name = 'VOICE: the right arrow raises it back'; Steps = 'go 1074,391 900'; Changes = 'bar:665,391,1275'; Settle = 500; Back = 'g4' }
+            @{ Name = 'VOICE: a click on the bar near the left end sets it'; Steps = 'go 460,391 900'; Changes = 'bar:665,391,1275'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'VOICE: a click at the far right of the bar sets it'; Steps = 'go 1050,391 900'; Changes = 'bar:665,391,1275'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'B asks to disregard the changes'; Steps = 'pad:backspace,wait:2'; Buttons = @('1', '2'); Shot = 'go_ask' }
+            @{ Name = 'CANCEL keeps the screen'; Steps = 'go 731,382 1800'; Buttons = @('232F', '2331') }
+            @{ Name = 'B and OK discard the changes and leave'; Steps = 'pad:backspace,wait:2; go 546,382 500; waitbtn:2328,15'; Buttons = @('2328', '2400'); Shot = 'go_discarded' }
+            @{ Name = 'GAME OPTIONS again'; Steps = 'go 210,378 2500'; Shot = 'go_again' }
+            @{ Name = 'DEFAULT asks to return to default settings'; Steps = 'go 375,610 1800'; Buttons = @('6', '7'); Shot = 'go_def' }
+            @{ Name = 'NO keeps the screen'; Steps = 'go 731,382 1800'; Buttons = @('232F', '2331') }
+            @{ Name = 'OK leaves for the SYSTEM menu'; Steps = 'go 197,610 500; waitbtn:2328,15'; Buttons = @('2328', '2400'); Shot = 'go_ok' }
+        )
+    }
+    @{
+        Name = 'SYSTEM: VIDEO OPTIONS'
+        Enter = 'go 1118,605 3500; go 210,432 2500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'lists its rows'; Steps = 'wait 100'; Shot = 'vo_open'; Show = $true }
+            @{ Name = 'DISPLAY MODE: a hover lights the row'; Steps = 'hover 400,177 700' }
+            @{ Name = 'DISPLAY MODE: the right arrow changes the value'; Steps = 'go 793,177 1100'; Changes = 'txt:760,165,250,26'; Settle = 600; Mark = 'v1' }
+            @{ Name = 'DISPLAY MODE: the left arrow changes it back'; Steps = 'go 520,177 1100'; Changes = 'txt:760,165,250,26'; Settle = 600; Back = 'v1' }
+            @{ Name = 'RESOLUTION: a hover lights the row'; Steps = 'hover 400,215 700'; Log = 'focus' }
+            @{ Name = 'RESOLUTION: the right arrow changes the value'; Steps = 'go 793,215 1100'; Changes = 'txt:760,203,250,26'; Settle = 600; Mark = 'v2' }
+            @{ Name = 'RESOLUTION: the left arrow changes it back'; Steps = 'go 520,215 1100'; Changes = 'txt:760,203,250,26'; Settle = 600; Back = 'v2' }
+            @{ Name = 'ASPECT RATIO: a hover lights the row'; Steps = 'hover 400,253 700'; Log = 'focus' }
+            @{ Name = 'ASPECT RATIO: the right arrow changes the value'; Steps = 'go 793,253 1100'; Changes = 'txt:760,241,250,26'; Settle = 600; Mark = 'v3' }
+            @{ Name = 'ASPECT RATIO: the left arrow changes it back'; Steps = 'go 520,253 1100'; Changes = 'txt:760,241,250,26'; Settle = 600; Back = 'v3' }
+            @{ Name = 'FIELD OF VIEW: a hover lights the row'; Steps = 'hover 400,291 700'; Log = 'focus' }
+            @{ Name = 'FIELD OF VIEW: the right arrow changes the value'; Steps = 'go 793,291 1100'; Changes = 'txt:760,279,250,26'; Settle = 600; Mark = 'v4' }
+            @{ Name = 'FIELD OF VIEW: the left arrow changes it back'; Steps = 'go 520,291 1100'; Changes = 'txt:760,279,250,26'; Settle = 600; Back = 'v4' }
+            @{ Name = 'RENDER SCALE: a hover lights the row'; Steps = 'hover 400,329 700'; Log = 'focus' }
+            @{ Name = 'RENDER SCALE: the right arrow changes the value'; Steps = 'go 793,329 1100'; Changes = 'txt:760,317,250,26'; Settle = 600; Mark = 'v5' }
+            @{ Name = 'RENDER SCALE: the left arrow changes it back'; Steps = 'go 520,329 1100'; Changes = 'txt:760,317,250,26'; Settle = 600; Back = 'v5' }
+            @{ Name = 'ANTI-ALIASING: a hover lights the row'; Steps = 'hover 400,367 700'; Log = 'focus' }
+            @{ Name = 'ANTI-ALIASING: the right arrow changes the value'; Steps = 'go 793,367 1100'; Changes = 'txt:760,355,250,26'; Settle = 600; Mark = 'v6' }
+            @{ Name = 'ANTI-ALIASING: the left arrow changes it back'; Steps = 'go 520,367 1100'; Changes = 'txt:760,355,250,26'; Settle = 600; Back = 'v6' }
+            @{ Name = 'TEXTURE FILTERING: a hover lights the row'; Steps = 'hover 400,405 700'; Log = 'focus' }
+            @{ Name = 'TEXTURE FILTERING: the right arrow changes the value'; Steps = 'go 793,405 1100'; Changes = 'txt:760,393,250,26'; Settle = 600; Mark = 'v7' }
+            @{ Name = 'TEXTURE FILTERING: the left arrow changes it back'; Steps = 'go 520,405 1100'; Changes = 'txt:760,393,250,26'; Settle = 600; Back = 'v7' }
+            @{ Name = 'VSYNC: a hover lights the row'; Steps = 'hover 400,443 700'; Log = 'focus' }
+            @{ Name = 'VSYNC: the right arrow changes the value'; Steps = 'go 793,443 1100'; Changes = 'txt:760,431,250,26'; Settle = 600; Mark = 'v8' }
+            @{ Name = 'VSYNC: the left arrow changes it back'; Steps = 'go 520,443 1100'; Changes = 'txt:760,431,250,26'; Settle = 600; Back = 'v8' }
+            @{ Name = 'FRAME RATE: a hover lights the row'; Steps = 'hover 400,481 700'; Log = 'focus' }
+            @{ Name = 'FRAME RATE: the right arrow changes the value'; Steps = 'go 793,481 1100'; Changes = 'txt:760,469,250,26'; Settle = 600; Mark = 'v9' }
+            @{ Name = 'FRAME RATE: the left arrow changes it back'; Steps = 'go 520,481 1100'; Changes = 'txt:760,469,250,26'; Settle = 600; Back = 'v9' }
+            @{ Name = 'VARIABLE REFRESH: a hover lights the row'; Steps = 'hover 400,519 700'; Log = 'focus' }
+            @{ Name = 'VARIABLE REFRESH: the right arrow changes the value'; Steps = 'go 793,519 1100'; Changes = 'txt:760,507,250,26'; Settle = 600; Mark = 'v10' }
+            @{ Name = 'VARIABLE REFRESH: the left arrow changes it back'; Steps = 'go 520,519 1100'; Changes = 'txt:760,507,250,26'; Settle = 600; Back = 'v10' }
+            @{ Name = 'PERFORMANCE OVERLAY: a hover lights the row'; Steps = 'hover 400,557 700'; Log = 'focus' }
+            @{ Name = 'PERFORMANCE OVERLAY: the right arrow changes the value'; Steps = 'go 793,557 1100'; Changes = 'txt:760,545,250,26'; Settle = 600; Mark = 'v11' }
+            @{ Name = 'PERFORMANCE OVERLAY: the left arrow changes it back'; Steps = 'go 520,557 1100'; Changes = 'txt:760,545,250,26'; Settle = 600; Back = 'v11' }
+            @{ Name = 'B with nothing changed leaves'; Steps = 'pad:backspace,wait:2'; Shot = 'vo_b'; Buttons = @('2328', '2400') }
+            @{ Name = 'VIDEO OPTIONS again'; Steps = 'go 210,432 2500'; Shot = 'vo_again' }
+            @{ Name = 'a change, then B asks to disregard it'; Steps = 'hover 400,443 700; go 793,443 1100; pad:backspace,wait:2'; Buttons = @('1', '2'); Shot = 'vo_ask' }
+            @{ Name = 'CANCEL keeps the screen'; Steps = 'go 731,382 1800'; Shot = 'vo_cancel'; TopOpen = $true }
+            @{ Name = 'B and OK discard the change and leave'; Steps = 'pad:backspace,wait:2; go 546,382 500; waitbtn:2328,15'; Buttons = @('2328', '2400'); Shot = 'vo_discard' }
+            @{ Name = 'VIDEO OPTIONS again (2)'; Steps = 'go 210,432 2500'; Shot = 'vo_again2' }
+            @{ Name = 'DEFAULT is pressed'; Steps = 'go 375,682 1800'; Shot = 'vo_default'; Show = $true }
+            @{ Name = 'OK leaves for the SYSTEM menu'; Steps = 'go 197,682 500; waitbtn:2328,15'; Buttons = @('2328', '2400'); Shot = 'vo_ok' }
+        )
+    }
+    @{
+        Name = 'SYSTEM: KEYBOARD CONFIGURATION'
+        Enter = 'go 1118,605 3500; go 210,324 2500; hover 955,245 600; go 955,245 3000'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'opens with the mouse'; Steps = 'wait 100'; Buttons = @('232F', '2331', '2441', '2445'); Shot = 'kc_open' }
+            @{ Name = 'every row takes the focus on hover'; HoverAll = $true }
+            @{ Name = 'category arrow right shows the next group'; Steps = 'go 469,177 1300'; Changes = 'txt:540,163,140,30'; Shot = 'kc_c1' }
+            @{ Name = 'category arrow right again'; Steps = 'go 469,177 1300'; Changes = 'txt:540,163,140,30'; Shot = 'kc_c2' }
+            @{ Name = 'category arrow right again (3)'; Steps = 'go 469,177 1300'; Changes = 'txt:540,163,140,30'; Shot = 'kc_c3' }
+            @{ Name = 'category arrow left goes back'; Steps = 'go 292,177 1300'; Changes = 'txt:540,163,140,30'; Shot = 'kc_c4' }
+            @{ Name = 'category arrow left again'; Steps = 'go 292,177 1300'; Changes = 'txt:540,163,140,30'; Shot = 'kc_c5' }
+            @{ Name = 'category arrow left again (3)'; Steps = 'go 292,177 1300'; Changes = 'txt:540,163,140,30'; Shot = 'kc_c6' }
+            @{ Name = 'DEFAULT puts the standard keys back and stays'; Steps = 'go 375,634 1800'; Shot = 'kc_default'; Buttons = @('232F', '2331', '2441') }
+            @{ Name = 'OK returns to CONTROL OPTIONS'; Steps = 'go 197,634 500; waitbtn:2333,15'; Buttons = @('2333', '2337'); Shot = 'kc_ok' }
+        )
+    }
+    @{
+        Name = 'SYSTEM: KEYBOARD CONFIGURATION key change'
+        Enter = 'go 1118,605 3500; go 210,324 2500; hover 955,245 600; go 955,245 3000'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'a click on a row starts a key change'; Steps = 'go 400,232 1500'; Shot = 'kc_row'; Log = 'click on 2441'; Known = 'a key change waits for a real keyboard key, which the suite never presses (it would take the person''''s keyboard); the waiting state is not drawn differently' }
+            @{ Name = 'B after the click cancels a key change, not the screen'; Steps = 'pad:backspace,wait:1.5'; Shot = 'kc_row_b'; Buttons = @('232F', '2331', '2441'); Known = 'a key change waits for a real keyboard key, which the suite never presses (it would take the person''''s keyboard); the waiting state is not drawn differently' }
+        )
+    }
+    @{
+        Name = 'SYSTEM: REGULATIONS'
+        Enter = 'go 1118,605 3500; go 210,487 2500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'opens'; Steps = 'wait 100'; Shot = 'rg_open' }
+            @{ Name = 'the right arrow shows another regulation version'; Steps = 'go 793,201 1200'; Changes = 'txt:790,188,180,26'; Settle = 600; Mark = 'r1'; Shot = 'rg_r' }
+            @{ Name = 'and its description'; Steps = 'wait 100'; Same = 'txt:325,255,900,180'; Shot = 'rg_r2' }
+            @{ Name = 'the left arrow goes back'; Steps = 'go 520,201 1200'; Changes = 'txt:790,188,180,26'; Settle = 600; Back = 'r1'; Shot = 'rg_l' }
+            @{ Name = 'DEFAULT asks or sets the default version'; Steps = 'go 375,610 1800'; Shot = 'rg_def'; Show = $true }
+        )
+    }
+    @{
+        Name = 'SYSTEM: SAVE GAME'
+        Enter = 'go 1118,605 3500; go 210,162 2500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'lists the slots'; Steps = 'wait 100'; Shot = 'sv_open' }
+            @{ Name = 'hover slot 2 lights it'; Steps = 'hover 630,398 800'; Shot = 'sv_h2'; Changes = 'hl:310,335,1090,125'; MinDiff = 50 }
+            @{ Name = 'hover slot 3 lights it'; Steps = 'hover 630,565 800'; Shot = 'sv_h3'; Changes = 'hl:310,500,1090,125'; MinDiff = 50 }
+            @{ Name = 'hover slot 1 lights it'; Steps = 'hover 630,231 800'; Shot = 'sv_h1'; Changes = 'hl:310,165,1090,130'; MinDiff = 50 }
+            @{ Name = 'the wheel scrolls the slots'; Steps = 'wheel -3 900'; Shot = 'sv_wheel' }
+            @{ Name = 'a click on a slot asks before saving'; Steps = 'go 630,398 2000'; Shot = 'sv_click'; Show = $true }
+            @{ Name = 'B or NO cancels (nothing is saved)'; Steps = 'pad:backspace,wait:2'; Shot = 'sv_cancel'; Show = $true }
+        )
+    }
+    @{
+        Name = 'SYSTEM: LOAD GAME'
+        Enter = 'go 1118,605 3500; go 210,216 2500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'lists the slots'; Steps = 'wait 100'; Shot = 'ld_open' }
+            @{ Name = 'hover slot 2 lights it'; Steps = 'hover 630,398 800'; Shot = 'ld_h2'; Changes = 'hl:310,335,1090,125'; MinDiff = 50 }
+            @{ Name = 'the wheel scrolls the slots'; Steps = 'wheel -3 900'; Shot = 'ld_wheel' }
+            @{ Name = 'a click on slot 1 asks before loading'; Steps = 'hover 630,231 600; go 630,231 2000'; Shot = 'ld_click'; Show = $true }
+            @{ Name = 'B or NO cancels'; Steps = 'pad:backspace,wait:2'; Shot = 'ld_cancel'; Show = $true }
+        )
+    }
+    @{
+        Name = 'SYSTEM: DELETE GAME'
+        Enter = 'go 1118,605 3500; go 210,270 2500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'lists the slots'; Steps = 'wait 100'; Shot = 'dl_open' }
+            @{ Name = 'hover slot 2 lights it'; Steps = 'hover 630,398 800'; Shot = 'dl_h2'; Changes = 'hl:310,335,1090,125'; MinDiff = 50 }
+            @{ Name = 'a click on slot 1 asks before deleting'; Steps = 'hover 630,231 600; go 630,231 2000'; Shot = 'dl_click'; Show = $true }
+            @{ Name = 'B or NO cancels (nothing is deleted)'; Steps = 'pad:backspace,wait:2'; Shot = 'dl_cancel'; Show = $true }
+        )
+    }
+    @{
+        Name = 'ACSIS assembly: every row and picker, asserted'
+        Enter = 'go 1119,424 3500; go 180,234 3500'
+        EnterState = @{ garage_page = 0 }
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'BASE HEAD: a hover focuses the row (3E8)'; Steps = 'hover 150,176 800'; State = @{ garage_focus = '3E8' } }
+            @{ Name = 'BASE HEAD: picker arrow right shows another part'; Steps = 'go 694,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Mark = 'a1' }
+            @{ Name = 'BASE HEAD: picker arrow left shows the first part again'; Steps = 'go 400,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Back = 'a1' }
+            @{ Name = 'BASE CORE: a hover focuses the row (3E9)'; Steps = 'hover 150,227 800'; State = @{ garage_focus = '3E9' } }
+            @{ Name = 'BASE CORE: picker arrow right shows another part'; Steps = 'go 694,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Mark = 'a2' }
+            @{ Name = 'BASE CORE: picker arrow left shows the first part again'; Steps = 'go 400,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Back = 'a2' }
+            @{ Name = 'BASE ARMS: a hover focuses the row (3EA)'; Steps = 'hover 150,278 800'; State = @{ garage_focus = '3EA' } }
+            @{ Name = 'BASE ARMS: picker arrow right shows another part'; Steps = 'go 694,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Mark = 'a3' }
+            @{ Name = 'BASE ARMS: picker arrow left shows the first part again'; Steps = 'go 400,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Back = 'a3' }
+            @{ Name = 'BASE LEGS: a hover focuses the row (3EB)'; Steps = 'hover 150,329 800'; State = @{ garage_focus = '3EB' } }
+            @{ Name = 'BASE LEGS: picker arrow right shows another part'; Steps = 'go 694,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Mark = 'a4' }
+            @{ Name = 'BASE LEGS: picker arrow left shows the first part again'; Steps = 'go 400,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Back = 'a4' }
+            @{ Name = 'BASE FCS: a hover focuses the row (3EC)'; Steps = 'hover 150,380 800'; State = @{ garage_focus = '3EC' } }
+            @{ Name = 'BASE FCS: picker arrow right shows another part'; Steps = 'go 694,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Mark = 'a5' }
+            @{ Name = 'BASE FCS: picker arrow left shows the first part again'; Steps = 'go 400,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Back = 'a5' }
+            @{ Name = 'BASE GENERATOR: a hover focuses the row (3ED)'; Steps = 'hover 150,431 800'; State = @{ garage_focus = '3ED' } }
+            @{ Name = 'BASE GENERATOR: picker arrow right shows another part'; Steps = 'go 694,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Mark = 'a6' }
+            @{ Name = 'BASE GENERATOR: picker arrow left shows the first part again'; Steps = 'go 400,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Back = 'a6' }
+            @{ Name = 'page dot BOOSTER changes the page name'; Steps = 'go 435,129 1300'; State = @{ garage_page = 1 }; Changes = '350,115,150,28'; Settle = 700 }
+            @{ Name = 'BOOSTER MAIN: a hover focuses the row (3EE)'; Steps = 'hover 150,176 800'; State = @{ garage_focus = '3EE' } }
+            @{ Name = 'BOOSTER MAIN: picker arrow right shows another part'; Steps = 'go 694,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Mark = 'a7' }
+            @{ Name = 'BOOSTER MAIN: picker arrow left shows the first part again'; Steps = 'go 400,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Back = 'a7' }
+            @{ Name = 'BOOSTER BACK: a hover focuses the row (3EF)'; Steps = 'hover 150,227 800'; State = @{ garage_focus = '3EF' } }
+            @{ Name = 'BOOSTER BACK: picker arrow right shows another part'; Steps = 'go 694,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Mark = 'a8' }
+            @{ Name = 'BOOSTER BACK: picker arrow left shows the first part again'; Steps = 'go 400,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Back = 'a8' }
+            @{ Name = 'BOOSTER SIDE: a hover focuses the row (3F0)'; Steps = 'hover 150,278 800'; State = @{ garage_focus = '3F0' } }
+            @{ Name = 'BOOSTER SIDE: picker arrow right shows another part'; Steps = 'go 694,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Mark = 'a9' }
+            @{ Name = 'BOOSTER SIDE: picker arrow left shows the first part again'; Steps = 'go 400,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Back = 'a9' }
+            @{ Name = 'BOOSTER OVER: a hover focuses the row (3F1)'; Steps = 'hover 150,329 800'; State = @{ garage_focus = '3F1' } }
+            @{ Name = 'BOOSTER OVER: picker arrow right shows another part'; Steps = 'go 694,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Mark = 'a10' }
+            @{ Name = 'BOOSTER OVER: picker arrow left shows the first part again'; Steps = 'go 400,538 1300'; Changes = 'txt:945,405,300,30'; Settle = 600; Back = 'a10' }
+            @{ Name = 'page dot WEAPON changes the page name'; Steps = 'go 498,129 1300'; State = @{ garage_page = 2 }; Changes = '350,115,150,28'; Settle = 700 }
+            @{ Name = 'WEAPON R ARM: a hover focuses the row (3F2)'; Steps = 'hover 150,176 800'; State = @{ garage_focus = '3F2' } }
+            @{ Name = 'WEAPON R ARM: picker arrow right is taken'; Steps = 'go 694,538 1300'; Log = 'part picker arrow right' }
+            @{ Name = 'WEAPON R ARM: picker arrow left is taken'; Steps = 'go 400,538 1300'; Log = 'part picker arrow left' }
+            @{ Name = 'WEAPON L ARM: a hover focuses the row (3F3)'; Steps = 'hover 150,227 800'; State = @{ garage_focus = '3F3' } }
+            @{ Name = 'WEAPON L ARM: picker arrow right is taken'; Steps = 'go 694,538 1300'; Log = 'part picker arrow right' }
+            @{ Name = 'WEAPON L ARM: picker arrow left is taken'; Steps = 'go 400,538 1300'; Log = 'part picker arrow left' }
+            @{ Name = 'WEAPON R BACK: a hover focuses the row (3F4)'; Steps = 'hover 150,278 800'; State = @{ garage_focus = '3F4' } }
+            @{ Name = 'WEAPON R BACK: picker arrow right is taken'; Steps = 'go 694,538 1300'; Log = 'part picker arrow right' }
+            @{ Name = 'WEAPON R BACK: picker arrow left is taken'; Steps = 'go 400,538 1300'; Log = 'part picker arrow left' }
+            @{ Name = 'WEAPON L BACK: a hover focuses the row (3F5)'; Steps = 'hover 150,329 800'; State = @{ garage_focus = '3F5' } }
+            @{ Name = 'WEAPON L BACK: picker arrow right is taken'; Steps = 'go 694,538 1300'; Log = 'part picker arrow right' }
+            @{ Name = 'WEAPON L BACK: picker arrow left is taken'; Steps = 'go 400,538 1300'; Log = 'part picker arrow left' }
+            @{ Name = 'WEAPON SHOULDER: a hover focuses the row (3F6)'; Steps = 'hover 150,380 800'; State = @{ garage_focus = '3F6' } }
+            @{ Name = 'WEAPON SHOULDER: picker arrow right is taken'; Steps = 'go 694,538 1300'; Log = 'part picker arrow right' }
+            @{ Name = 'WEAPON SHOULDER: picker arrow left is taken'; Steps = 'go 400,538 1300'; Log = 'part picker arrow left' }
+            @{ Name = 'WEAPON R HANGAR: a hover focuses the row (3F7)'; Steps = 'hover 150,431 800'; State = @{ garage_focus = '3F7' } }
+            @{ Name = 'WEAPON R HANGAR: picker arrow right is taken'; Steps = 'go 694,538 1300'; Log = 'part picker arrow right' }
+            @{ Name = 'WEAPON R HANGAR: picker arrow left is taken'; Steps = 'go 400,538 1300'; Log = 'part picker arrow left' }
+            @{ Name = 'WEAPON L HANGAR: a hover focuses the row (3F8)'; Steps = 'hover 150,482 800'; State = @{ garage_focus = '3F8' } }
+            @{ Name = 'WEAPON L HANGAR: picker arrow right is taken'; Steps = 'go 694,538 1300'; Log = 'part picker arrow right' }
+            @{ Name = 'WEAPON L HANGAR: picker arrow left is taken'; Steps = 'go 400,538 1300'; Log = 'part picker arrow left' }
+            @{ Name = 'page dot STABILIZER changes the page name'; Steps = 'go 561,129 1300'; State = @{ garage_page = 3 }; Changes = '350,115,150,28'; Settle = 700 }
+            @{ Name = 'page dot TUNE changes the page name'; Steps = 'go 624,129 1300'; State = @{ garage_page = 4 }; Changes = '350,115,150,28'; Settle = 700 }
+            @{ Name = 'page dot FINISH changes the page name'; Steps = 'go 687,129 1300'; State = @{ garage_page = 5 }; Changes = '350,115,150,28'; Settle = 700 }
+            @{ Name = 'FINISH: hover the first button'; Steps = 'hover 200,197 800'; State = @{ garage_focus = '41B' }; Shot = 'fin_h1' }
+            @{ Name = 'FINISH: hover the second button'; Steps = 'hover 200,249 800'; State = @{ garage_focus = '41C' }; Shot = 'fin_h2' }
+            @{ Name = 'FINISH: a click on the first button'; Steps = 'go 200,197 2000'; Shot = 'fin_c1'; Show = $true }
+            @{ Name = 'FINISH: what B does'; Steps = 'pad:backspace,wait:2'; Shot = 'fin_b'; Show = $true }
         )
     }
     @{

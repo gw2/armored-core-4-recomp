@@ -29,4 +29,5 @@ void Ac4ControlMenuReset();
 // Called from the menu command hook (sub_824DBE60) for OK, DEFAULT and the
 // back command while the dialog is open. Never consumes the command: the
 // game's own handling still runs.
-void Ac4ControlMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, uint32_t code);
+// Returns true when the command is answered here and the game must not see it (DEFAULT, see the .cpp).
+bool Ac4ControlMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, uint32_t code);

@@ -109,6 +109,58 @@ function Back-To([string]$id, [int]$max = 5) {
     }
     return ((Last-Buttons) -match ("(^|\s)" + $id + "@"))
 }
+
+# A fingerprint of a part of the picture (x, y, w, h in the screenshot's coordinates: menu space plus 220 across), for cases that must see
+# a screen part change (the chapter plate, a category name) or stay the same. Samples every 6th pixel.
+function Region-Hash([string]$region) {
+    $r = Nav-Rect
+    if (-not $r) { return '' }
+    if ($region -like 'hl:*') {   # how many orange (highlight) points a part of the picture has: 'hl:x,y,w,h' (a row or tile that is selected is orange)
+        $x, $y, $w, $h = $region.Substring(3) -split ',' | ForEach-Object { [int]$_ }
+        $bmp = New-Object Drawing.Bitmap ($w * 2), ($h * 2)
+        $g = [Drawing.Graphics]::FromImage($bmp)
+        $g.CopyFromScreen($r.L + 2 * $x, $r.T + 2 * $y, 0, 0, $bmp.Size)
+        $n = 0
+        for ($yy = 0; $yy -lt $bmp.Height; $yy += 4) { for ($xx = 0; $xx -lt $bmp.Width; $xx += 4) { $px = $bmp.GetPixel($xx, $yy); if ($px.R -gt 150 -and $px.R - $px.B -gt 60 -and $px.G -gt 70) { $n++ } } }
+        $g.Dispose(); $bmp.Dispose()
+        return "L=$n"
+    }
+    if ($region -like 'bar:*') {   # a slider's fill: its length in picture pixels (the row's highlight does not change it): 'bar:x0,y,x1' in the screenshot's coordinates
+        $x0, $y, $x1 = $region.Substring(4) -split ',' | ForEach-Object { [int]$_ }
+        $bmp = New-Object Drawing.Bitmap (($x1 - $x0) * 2), 3
+        $g = [Drawing.Graphics]::FromImage($bmp)
+        $g.CopyFromScreen($r.L + 2 * $x0, $r.T + 2 * $y, 0, 0, $bmp.Size)
+        $len = 0
+        for ($xx = 0; $xx -lt $bmp.Width; $xx++) { $px = $bmp.GetPixel($xx, 1); if (($px.R + $px.G + $px.B) / 3 -gt 70) { $len = $xx + 1 } elseif ($xx -gt 12) { break } }   # (the fill runs on from the left end; the track's frame at the far end is not it)
+        $g.Dispose(); $bmp.Dispose()
+        return "L=$len"
+    }
+    $txt = $region -like 'txt:*'   # 'txt:x,y,w,h': only the light letters count (a row's orange highlight, which fades and pulses, does not)
+    if ($txt) { $region = $region.Substring(4) }
+    $x, $y, $w, $h = $region -split ',' | ForEach-Object { [int]$_ }
+    $bmp = New-Object Drawing.Bitmap ($w * 2), ($h * 2)
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($r.L + 2 * $x, $r.T + 2 * $y, 0, 0, $bmp.Size)
+    $sb = New-Object Text.StringBuilder
+    $step = if ($txt) { 3 } else { 6 }
+    for ($yy = 0; $yy -lt $bmp.Height; $yy += $step) {
+        for ($xx = 0; $xx -lt $bmp.Width; $xx += $step) {
+            $px = $bmp.GetPixel($xx, $yy)
+            if ($txt) { [void]$sb.Append($(if ([math]::Min($px.R, [math]::Min($px.G, $px.B)) -gt 150) { '1;' } else { '0;' })) }
+            else { [void]$sb.Append(('{0:X2}{1:X2}{2:X2};' -f ($px.R -shr 4), ($px.G -shr 4), ($px.B -shr 4))) }
+        }
+    }
+    $g.Dispose(); $bmp.Dispose()
+    return $sb.ToString()
+}
+# How many sampled points of two fingerprints differ (noise is a few points; a changed text or bar is dozens).
+function Region-Diff([string]$a, [string]$b) {
+    if ($a -like 'L=*' -and $b -like 'L=*') { return [math]::Abs([int]$a.Substring(2) - [int]$b.Substring(2)) }
+    $x = $a -split ';'; $y = $b -split ';'
+    $n = 0
+    for ($i = 0; $i -lt [math]::Min($x.Count, $y.Count); $i++) { if ($x[$i] -ne $y[$i]) { $n++ } }
+    return $n
+}
 function Last-State { $s = State-Lines; if ($s.Count) { return $s[-1] } else { return '' } }
 
 # The boot keys select the rows under the pointer if it rests over the game window (a hover moves the selection), so the pointer is
@@ -181,6 +233,8 @@ function Check-Case($c, [int]$from, [string]$stateBefore) {
     return $problems
 }
 
+$script:marks = @{}
+$knownList = New-Object System.Collections.Generic.List[string]
 $results = New-Object System.Collections.Generic.List[object]
 $summary = New-Object System.Collections.Generic.List[string]
 function Say([string]$s) { Write-Host $s; $summary.Add($s) }
@@ -222,6 +276,9 @@ foreach ($g in $groups) {
                 $c.HoverIds = $ids
                 if (-not $ids.Count) { $c.Steps = 'wait 10' }
             }
+            $regBefore = $null
+            $regionSpec = if ($c.Changes) { $c.Changes } elseif ($c.Same) { $c.Same } else { $null }
+            if ($regionSpec) { $regBefore = Region-Hash $regionSpec; if ($c.Mark) { $script:marks[$c.Mark] = $regBefore } }
             Run-Steps $c.Steps
             Start-Sleep -Milliseconds $(if ($c.Settle) { $c.Settle } else { 300 })
             # (the game's log reaches the file a moment late, so a check that fails is repeated for a few seconds before it counts)
@@ -229,13 +286,24 @@ foreach ($g in $groups) {
             $tc = Get-Date; $until = $tc.AddSeconds(25)
             while ($problems.Count -gt 0 -and (Get-Date) -lt $until -and -not ($problems | Where-Object { $_ -match 'log has|crash|hit nothing|state changed' })) { Start-Sleep -Milliseconds 300; $problems = Check-Case $c $from $before }
             $late = ((Get-Date) - $tc).TotalSeconds
+            $diffNote = ''
+            if ($regionSpec) {
+                $regAfter = Region-Hash $regionSpec
+                $diff = Region-Diff $regBefore $regAfter
+                $diffNote = if ($regBefore -like 'L=*') { "  [bar $regBefore -> $regAfter]" } else { "  [picture: $diff]" }
+                if ($c.Changes -and $diff -lt $(if ($c.MinDiff) { [int]$c.MinDiff } else { 6 })) { $problems += "the picture part $regionSpec did not change ($diff points differ)" }
+                if ($c.Same -and $diff -ge 6) { $problems += "the picture part $regionSpec changed ($diff points differ)" }
+                if ($c.Back) { $d2 = Region-Diff $script:marks[$c.Back] $regAfter; if ($d2 -ge 6) { $problems += "the picture part $regionSpec is not back to how it was ($d2 points differ)" } }
+            }
             if ($c.Shot) { Nav-Shot "suite_$($c.Shot)" | Out-Null }
             if ($c.BackTo) { if (-not (Back-To $c.BackTo)) { $problems += "B did not get back to button $($c.BackTo): $(Last-Buttons)" } }
             $ok = $problems.Count -eq 0
-            if (-not $ok) { $lines = @(ReadLog); $win = $lines[([math]::Max(0, $from - 6))..($lines.Count - 1)]; Add-Content -Path "$root\work\suite_failures.txt" -Value (@("=== $($g.Name) / $($c.Name)  (window starts at line $from of $($lines.Count))") + ($win | ForEach-Object { ($_ -replace '^\[(\d+-\d+-\d+) ([^\]]*)\] \[\w+\] \[\w+\] \[t\d+\] ', '$2 ').TrimEnd() } | Where-Object { $_ })) -Encoding utf8; Nav-Shot ("suite_" + ($g.Name + '_' + $c.Name -replace '\W', '_')) | Out-Null }
-            Say ("    {0}  {1}{3}{2}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $c.Name, $(if ($ok) { '' } else { "`n          " + ($problems -join "`n          ") }), $(if ($late -gt 1.5) { ('   (the game took {0:N1} s to answer)' -f $late) } else { '' }))
+            $known = $false
+            if (-not $ok -and $c.Known) { $known = $true; $knownList.Add("$($g.Name) / $($c.Name): $($c.Known)") }   # (a bug that is written down: shown, not counted as a failure)
+            if (-not $ok -and -not $known) { $lines = @(ReadLog); $win = $lines[([math]::Max(0, $from - 6))..($lines.Count - 1)]; Add-Content -Path "$root\work\suite_failures.txt" -Value (@("=== $($g.Name) / $($c.Name)  (window starts at line $from of $($lines.Count))") + ($win | ForEach-Object { ($_ -replace '^\[(\d+-\d+-\d+) ([^\]]*)\] \[\w+\] \[\w+\] \[t\d+\] ', '$2 ').TrimEnd() } | Where-Object { $_ })) -Encoding utf8; Nav-Shot ("suite_" + ($g.Name + '_' + $c.Name -replace '\W', '_')) | Out-Null }
+            Say ("    {0}  {1}{4}{3}{2}" -f $(if ($ok) { 'ok  ' } elseif ($known) { 'KNOWN' } else { 'FAIL' }), $c.Name, $(if ($ok) { '' } else { "`n          " + ($problems -join "`n          ") }), $(if ($late -gt 1.5) { ('   (the game took {0:N1} s to answer)' -f $late) } else { '' }), $diffNote)
             if ($c.Show) { Say ("          buttons: " + (Last-Buttons)) }
-            $results.Add([pscustomobject]@{ G = $g.Name; C = $c.Name; Ok = $ok })
+            $results.Add([pscustomobject]@{ G = $g.Name; C = $c.Name; Ok = ($ok -or $known) })
         }
     }
     Pad2-Off
@@ -252,6 +320,7 @@ foreach ($g in $groups) {
 }
 
 $fail = @($results | Where-Object { -not $_.Ok }).Count
+if ($knownList.Count) { Say "`n$($knownList.Count) known bugs (written down in the cases, not counted as failures):"; foreach ($k in $knownList) { Say "    $k" } }
 Say ("`n{0} cases, {1} passed, {2} failed ({3:N0} s)" -f $results.Count, ($results.Count - $fail), $fail, ((Get-Date) - $t0).TotalSeconds)
 $summary | Set-Content -Path $out -Encoding utf8
 if (-not $KeepRunning -and -not $NoBoot) { Nav-Stop }

@@ -258,9 +258,9 @@ bool g_in_sub_screen = false;
 std::chrono::steady_clock::time_point g_sub_busy_until{};
 }  // namespace
 
-void Ac4ControlMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, uint32_t code) {
+bool Ac4ControlMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, uint32_t code) {
   if (!g_open) {
-    return;
+    return false;
   }
   // The caller still needs its own arguments afterwards.
   const uint64_t r3 = ctx.r3.u64, r4 = ctx.r4.u64, r5 = ctx.r5.u64, lr = ctx.lr;
@@ -279,29 +279,29 @@ void Ac4ControlMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id
   constexpr uint32_t kKeyAssignButton = 0x2337;
   if (control_id == kKeyAssignButton && (code >> 16) == kButtonPressed && (code & 0xFFFF) == kAc4ControlDialogId) {
     g_in_sub_screen = true;  // CONTROLLER CONFIGURATION was opened
-    return;
+    return false;
   }
   // OK or DEFAULT of another screen (not this dialog's): that screen is closing.
   if ((control_id == kOkButton || control_id == kDefaultButton) && (code >> 16) == kButtonPressed &&
       (code & 0xFFFF) != kAc4ControlDialogId) {
     if (g_in_sub_screen) g_sub_busy_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1200);
     g_in_sub_screen = false;
-    return;
+    return false;
   }
   if (control_id == kBackCommand) {
     if (g_in_sub_screen) {  // the sub-screen's back: not ours
       g_in_sub_screen = false;
       g_sub_busy_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1200);
-      return;
+      return false;
     }
-    if (std::chrono::steady_clock::now() < g_sub_busy_until) return;  // repeats of that back command
-    if (Ac4KeysMenuBusy()) return;  // that is the keyboard screen's back command (or its repeats)
+    if (std::chrono::steady_clock::now() < g_sub_busy_until) return false;  // repeats of that back command
+    if (Ac4KeysMenuBusy()) return false;  // that is the keyboard screen's back command (or its repeats)
     g_open = false;  // the pending values are simply dropped
     REXLOG_INFO("[ac4] control options: left without keeping changes");
-    return;
+    return false;
   }
   if ((code >> 16) != kButtonPressed || (code & 0xFFFF) != kAc4ControlDialogId) {
-    return;
+    return false;
   }
   if (control_id == kOkButton) {
     for (int row = 0; row < kAc4ControlRowCount; ++row) Settings()[row].set(g_pending[row]);
@@ -311,7 +311,12 @@ void Ac4ControlMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id
   } else if (control_id == kDefaultButton) {
     for (int row = 0; row < kAc4ControlRowCount; ++row) g_pending[row] = Settings()[row].fallback;
     ShowValues(ctx, base);
+    // The game's own DEFAULT handler of this screen crashed the game (a write to guest 0: it walks all the rows, and the two added ones have no
+    // data of the game's kind), so it is not run: DEFAULT sets INPUT DEVICE and MOUSE SPEED back (OK keeps them). Found by the menu test suite.
+    REXLOG_INFO("[ac4] control options: DEFAULT (our two rows only)");
+    return true;
   }
+  return false;
 }
 
 // The dialog's message handler: left and right on one of our rows steps its

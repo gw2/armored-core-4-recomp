@@ -443,7 +443,10 @@ REX_HOOK_RAW(sub_824DBE60) {
     return;
   }
   // OK, DEFAULT and back on CONTROL OPTIONS (never consumed).
-  Ac4ControlMenuOnCommand(ctx, base, ctx.r4.u32, ctx.r5.u32);
+  if (Ac4ControlMenuOnCommand(ctx, base, ctx.r4.u32, ctx.r5.u32)) {
+    ctx.r3.u64 = 1;
+    return;
+  }
   // The VIDEO OPTIONS button and the buttons of the screen it opens.
   if (Ac4VideoMenuOnCommand(ctx, base, ctx.r4.u32, ctx.r5.u32)) {
     ctx.r3.u64 = 1;

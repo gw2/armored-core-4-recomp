@@ -693,6 +693,9 @@ void KeyOrPad(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
   // Only dialogs watched to take it: GAME OPTIONS (82049030), PAINT's edit colour (82023FD0) and the garage pages (82023220).
   const uint32_t vt = Load32(base, dialog);
   // The COPY / SETTINGS dialog takes keys itself (its slot 7 hands them to the focused button, as the pad's do), without the root.
+  // (The SCHEMATICS list takes the shoulder buttons from the pad only: its handler reports them taken and the category stays. The click on
+  // the category selector's arrows did nothing. Found by the menu test suite.)
+  if (vt == 0x82029058 && (key == kKeyLB || key == kKeyRB)) { PushKey(key); return; }
   if ((vt == 0x82045718 || vt == 0x82029058) && CallKeyHandler(ctx, base, dialog, key)) return;
   (void)root;
   if (!RootKey(ctx, base, key)) PushKey(key);  // the pad's own route: the message to the menu root
@@ -1346,7 +1349,24 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       ctx.lr = 0;
       (rex::runtime::ResolveIndirectFunction(Load32(base, Load32(base, 0x87C93C10) + 8)))(ctx, base);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission title arrow {}", prev ? "previous" : "next");
+      if (REXCVAR_GET(ac4_log_state)) REXLOG_INFO("[ac4] mission page: {} (scene +0x12C {}, selected {})", Load32(base, scene + 0x12C) ? "MISSION LIST" : "chapter", Load32(base, scene + 0x12C), Load32(base, scene + 0x188));
     }
+  }
+  // CONTROLLER CONFIGURATION (dialog 82049078) and KEYBOARD CONFIGURATION (82030B98): the category selector (MOVE, SIGHT, ...) between its two arrows is what LB and RB step.
+  // Found by the menu test suite: a click on its arrows did nothing.
+  bool group_selector_screen = dialog != 0 && Load32(base, dialog) == 0x82049078;
+  if (!group_selector_screen && dialog != 0 && Load32(base, dialog) == 0x82030B98) {  // KEYBOARD CONFIGURATION: rows 0x2441 and up (the REGULATIONS screen has none)
+    const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+    for (uint32_t i = 0; i < cnt && i < 400 && PlausibleGuestPointer(arr) && !group_selector_screen; ++i) {
+      const uint32_t c = Load32(base, arr + i * 4);
+      group_selector_screen = PlausibleGuestPointer(c) && Load32(base, c) == kButtonVtable && Load32(base, c + 4) == 0x2441;
+    }
+  }
+  if (group_selector_screen && inside && g_left_clicks.load() > 0 && mx >= 277.0f && mx <= 487.0f && my >= 161.0f && my <= 195.0f) {
+    g_left_clicks = 0;
+    const bool next = mx >= 382.0f;
+    PushKey(next ? kKeyRB : kKeyLB);
+    if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: controller configuration category {}", next ? "next" : "previous");
   }
   static bool pending_hover = false;
   if (g_moved.load()) pending_hover = true;
@@ -1957,7 +1977,9 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     // between them chooses the value shown, as A does.)
     const bool split_popup = Load32(base, dialog) == 0x82044628 && Load32(base, dialog + 0x1C) == 18 && hit.right - hit.left > 300.0f &&
                              hit.right - hit.left < 340.0f && (mx - hit.left < 45.0f || hit.right - mx < 45.0f);
-    const bool row = hit.right - hit.left > 405.0f || hit.id == 0x1399 || hit.id == 0x139A || split_popup;
+    // (KEYBOARD CONFIGURATION's key rows, 0x2441 to 0x2446, are wide but press A to change the key, not Left / Right: found by the menu test suite.)
+    const bool key_row = hit.id >= 0x2441 && hit.id <= 0x2446;
+    const bool row = (hit.right - hit.left > 405.0f && !key_row) || hit.id == 0x1399 || hit.id == 0x139A || split_popup;
     const bool slider = hit.right - hit.left > 900.0f;
     track_l = hit.left + 333.0f;  // the bar between the arrows
     track_r = hit.right - 128.0f;
@@ -2013,7 +2035,10 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       // DECAL's tile menu (SELECT / MOVE / LEVEL UP / LEVEL DOWN / REMOVE): its owner takes A as a key.
       SendKey(ctx, base, Load32(base, hit.control + 0xC), key);
       if (log) REXLOG_INFO("[ac4] mouse menu: DECAL menu {:X} via key to its owner", hit.id);
-    } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && ((hit.id >= 0x2700 && hit.id <= 0x27FF) || (Load32(base, dialog) == kPromptVtable && MissionPauseMenuUp(base)))) {
+    } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && ((hit.id >= 0x2700 && hit.id <= 0x27FF) || hit.id == 0x2337 || hit.id == 0x2432 || hit.id == 0x232F || hit.id == 0x2331 || (hit.id >= 0x2441 && hit.id <= 0x2446) || (Load32(base, dialog) == kPromptVtable && MissionPauseMenuUp(base)))) {
+      // (CONTROLLER CONFIGURATION, 0x2337, and KEYBOARD CONFIGURATION, 0x2432, of CONTROL OPTIONS opened nothing with a direct press, and its OK,
+      // 0x232F, crashed the game (a write to guest 0): found by the menu test suite; the pad's A does all three. DEFAULT, 0x2331, is the pad's
+      // too, so CONTROL OPTIONS' DEFAULT acts the same with the mouse as with the pad.)
       // The pause menus of the missions, the craft test and the tutorials (CONTINUE, RESTART, QUIT, ...): their owner is not ready for a
       // press from outside the game's own input handling now and then (the direct press crashed the game with a write to guest 0x3
       // or 0x4 in the TEST's pause menu), so the control is focused and A is queued like the pad's. Found by the menu test suite.
