@@ -351,3 +351,5 @@ The path from X to the selector, for anyone who wants to hook it later:
 
 - Chromehounds
 - [ ] backlog (ACSIS mouse): the picture click equips on BASE and BOOSTER (watched) and WEAPON (pressed, but the test save had no weapon to switch to); the TUNE page not checked. The mouse menu items listed as not re-tested after 0.4.98zk are still unchecked except the part picker arrows (checked 2026-11-22)
+
+- [ ] 0.5.22 mouse gaps found by the menu suite: the EDIT IMAGE editor's LAYERS list (hover, click), the SIMULATOR pack / opponent / map lists (hover, click), a crash when the pointer hovers the OK of "Terminate battle simulation?" and one on RESTART in the TEST pause menu; the suite's pause-menu cases are timing-sensitive

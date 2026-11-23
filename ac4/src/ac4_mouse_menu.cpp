@@ -826,6 +826,26 @@ static uint32_t ImageGrid(const uint8_t* base, uint32_t dialog) {
     if (Load32(base, a) == 0x82028AA0 && Load32(base, a + 0x48) == 6) cached = a;
   return cached;
 }
+// Is a pause menu of a mission, the craft test or a tutorial (buttons 0x2710 to 0x27FF: CONTINUE, RESTART, QUIT ...) open? Its
+// questions ("Restart the test?") and its own buttons take the mouse's presses like the pad's A, not as a direct call: the direct
+// press crashed the game there now and then (a write to guest 0 to 4).
+static bool MissionPauseMenuUp(const uint8_t* base) {
+  for (auto [list, d] : Ac4AllDialogs()) {
+    if (!PlausibleGuestPointer(d) || !PlausibleGuestPointer(list) || Load32(base, d) != 0x82044628) continue;
+    const uint32_t n = Load32(base, list + 0x84);
+    bool in_stack = false;
+    for (uint32_t i = 0; i < n && i < 32 && !in_stack; ++i) in_stack = Load32(base, list + 4 + i * 4) == d;
+    if (!in_stack) continue;
+    const uint32_t arr = Load32(base, d + 0x18), cnt = Load32(base, d + 0x1C);
+    for (uint32_t i = 0; i < cnt && i < 60 && PlausibleGuestPointer(arr); ++i) {
+      const uint32_t c = Load32(base, arr + i * 4);
+      if (!PlausibleGuestPointer(c) || Load32(base, c) != 0x820438B8) continue;
+      const uint32_t id = Load32(base, c + 4);
+      if (id >= 0x2710 && id <= 0x27FF) return true;
+    }
+  }
+  return false;
+}
 static uint32_t g_last_stab_page = 0;
 static uint32_t g_popup_pending = 0, g_dismissed_popup = 0;
 
@@ -958,7 +978,17 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   }
   // The STABILIZER page's part window is a dialog of its own (82044A98) whose buttons take the focus when an option is flipped:
   // the page itself (82044628, whose rows the mouse works on) is the one in the focus history that still holds its rows.
+  // (Not for the part window of X on the other pages (its SELL button, id 0x44C): it is a dialog of the same kind, and it is the one the mouse
+  // works on there; the redirect sent the mouse to an old menu dialog and the window's buttons did nothing. Found by the menu test suite.)
+  bool sell_window = false;
   if (dialog != 0 && Load32(base, dialog) == 0x82044A98) {
+    const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+    for (uint32_t i = 0; i < cnt && i < 80 && PlausibleGuestPointer(arr) && !sell_window; ++i) {
+      const uint32_t c = Load32(base, arr + i * 4);
+      sell_window = PlausibleGuestPointer(c) && Load32(base, c) == kButtonVtable && Load32(base, c + 4) == 0x44C && (base[c + 0x14] & 0x40) != 0;
+    }
+  }
+  if (dialog != 0 && Load32(base, dialog) == 0x82044A98 && !sell_window) {
     uint32_t recent[4];
     {
       std::lock_guard<std::mutex> lock(g_focus_mutex);
@@ -1468,12 +1498,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
     }
   }
-  // The SELECT IMAGE grid: tiles 80 apart from (227, 208) in menu space, 66 square, 73 between rows. Hover selects the tile (the game's own
+  // The SELECT IMAGE grid: tiles 80 apart, the first tile's top left at (194, 175) in menu space (its middle is (227, 208)), 66 square, 73 between rows.
+  // (The tile areas began at the first tile's middle until the menu test suite hovered a tile's left half and got the tile before it.) Hover selects the tile (the game's own
   // set-selection call, which also scrolls to it), the wheel moves the selection a row, a click presses it.
   if (const uint32_t ig = ImageGrid(base, dialog)) {
     int col = -1, rw = -1;
-    if (inside && mx >= 227.0f && my >= 208.0f) {
-      const float fx = (mx - 227.0f) / 80.0f, fy = (my - 208.0f) / 73.0f;
+    if (inside && mx >= 194.0f && my >= 175.0f) {
+      const float fx = (mx - 194.0f) / 80.0f, fy = (my - 175.0f) / 73.0f;
       col = int(fx); rw = int(fy);
       if (col > 5 || rw > 5 || (fx - col) > 0.83f || (fy - rw) > 0.9f) col = rw = -1;
     }
@@ -1982,6 +2013,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       // DECAL's tile menu (SELECT / MOVE / LEVEL UP / LEVEL DOWN / REMOVE): its owner takes A as a key.
       SendKey(ctx, base, Load32(base, hit.control + 0xC), key);
       if (log) REXLOG_INFO("[ac4] mouse menu: DECAL menu {:X} via key to its owner", hit.id);
+    } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && ((hit.id >= 0x2700 && hit.id <= 0x27FF) || (Load32(base, dialog) == kPromptVtable && MissionPauseMenuUp(base)))) {
+      // The pause menus of the missions, the craft test and the tutorials (CONTINUE, RESTART, QUIT, ...): their owner is not ready for a
+      // press from outside the game's own input handling now and then (the direct press crashed the game with a write to guest 0x3
+      // or 0x4 in the TEST's pause menu), so the control is focused and A is queued like the pad's. Found by the menu test suite.
+      focus(hit.id, hit.control);
+      PushKey(kKeyConfirm);  // (queued like the pad's A, which the game takes in its own input handling)
+      if (log) REXLOG_INFO("[ac4] mouse menu: pressed {:X} with A to the dialog", hit.id);
     } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && Load32(base, hit.control) == kButtonVtable &&
         PlausibleGuestPointer(Load32(base, hit.control + 0xC))) {
       // What A does on a button: its owner presses the control with its id (the same call, no pad involved).

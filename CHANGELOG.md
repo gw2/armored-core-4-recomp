@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.22
+
+The menu test suite covers the screens it left out (209 cases, about 30 minutes), and four mouse bugs it found are fixed.
+
+- New cases: SYSTEM LINK and SPLIT-SCREEN (a second virtual pad plays player 2: `pad2:` steps), the part window's SELL / DISPLAY / arrows, the tuning panel (AUTO / MANUAL, rows, bars, arrows, the discard question), the EMBLEM and EDIT IMAGE grids and popups, SIMULATOR (to a battle and back), TEST, TUTORIAL (the pause menus too), the ONLINE screens (ranking, PLAYER MATCH, the host and connect forms, the numpad and keyboard overlays). New step kinds: `pad2:`, `waitbtn:`, `waitlog:`, `startuntil:`; new check `TopOpen`.
+- Fixed: the part window on X (SELL / DISPLAY) took no mouse input again (the mouse was sent to an old menu dialog); the SELECT IMAGE grid's tile areas began at the first tile's middle, so the left half of a tile picked the tile before it; a press on a pause-menu button of a mission, the craft test or a tutorial crashed the game now and then (a write to guest 0 to 4): it is now a focus and a queued A, like the pad's.
+- Known, not fixed: the EDIT IMAGE editor's LAYERS list does not follow the pointer (the wheel works); the SIMULATOR's pack, opponent and map lists ignore hover and click (the pad works); hovering the OK button of "Terminate battle simulation?" crashed the game once (write to guest 0); RESTART in the TEST pause menu crashed once. The pause-menu cases of TEST, TUTORIAL and SIMULATOR are timing-sensitive and fail now and then on a run (they pass alone).
+
 ## 0.5.21
 
 The menu test suite covers more screens (85 cases, about 12 minutes), and a crash on Y in the schematics FULL view is fixed.

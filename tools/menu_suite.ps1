@@ -38,13 +38,54 @@ $groups = & "$root\tests\menu_cases.ps1"
 if ($Only) { $groups = @($groups | ForEach-Object { $g = $_; if ($g.Name -match $Only) { $g } else { $c = @($g.Cases | Where-Object { $_.Name -match $Only }); if ($c) { $h = $g.Clone(); $h.Cases = $c; $h } } }) }
 if ($List) { foreach ($g in $groups) { "[$($g.Name)]"; foreach ($c in $g.Cases) { "    $($c.Name)" } }; return }
 
+# A second virtual pad (the game's player 2). It is made when a step first needs it and unplugged after each group.
+$script:Pad2 = $null
+function Pad2-Off { if ($script:Pad2) { try { $script:Pad2.Disconnect() } catch {}; $script:Pad2 = $null; Start-Sleep -Milliseconds 500 } }
+function Pad2-Keys([string]$keys) {
+    Nav-PadConnect
+    if (-not $script:Pad2) { $script:Pad2 = $script:PadClient.CreateXbox360Controller(); $script:Pad2.Connect(); Start-Sleep -Milliseconds 1200 }
+    $btn = [Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button]
+    foreach ($k in ($keys -split ',')) {
+        $k = $k.Trim(); if (-not $k) { continue }
+        if ($k -like 'wait:*') { Start-Sleep -Milliseconds ([int](1000 * [double]$k.Substring(5))); continue }
+        $name = if ($script:PadMap.ContainsKey($k)) { $script:PadMap[$k] } else { $k }
+        $b = $null
+        foreach ($f in $btn.GetFields('Public,Static')) { if ($f.Name -ieq $name) { $b = $f.GetValue($null) } }
+        if ($null -eq $b) { continue }
+        $script:Pad2.SetButtonState($b, $true); Start-Sleep -Milliseconds 120; $script:Pad2.SetButtonState($b, $false); Start-Sleep -Milliseconds 180
+    }
+}
+
 # Steps are seq.ps1 steps (mouse, in menu space) or "pad:<keys>" (Nav-Keys). Several can be chained with ';'.
 function Run-Steps([string]$steps) {
     $mouse = @()
+    $script:waitFrom = (LogCount)
     foreach ($raw in ($steps -split ';')) {
         $s = $raw.Trim()
         if (-not $s) { continue }
-        if ($s -like 'pad:*') {
+        if ($s -like 'startuntil:*') {   # press START now and then (the pad) until the pause menu's button is on the screen (a mission takes input some seconds after it begins)
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
+            $id = $s.Substring(11)
+            $until = (Get-Date).AddSeconds(60)
+            while ((Get-Date) -lt $until -and -not (((Last-Buttons) -match ('(^|\s)' + [regex]::Escape($id) + '@')) -and ((Last-State) -match 'top=(?!0{8})\w+ top_vtable=82'))) { Nav-Keys 'enter' | Out-Null; Start-Sleep -Milliseconds 3000 }   # (the buttons line stays after a menu closes: the state's top dialog says it is open)
+        }
+        elseif ($s -like 'waitbtn:*' -or $s -like 'waitlog:*') {   # wait (up to the seconds given, default 30) for a button on the screen / a text in the game's log
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
+            $what, $arg = $s -split ':', 2
+            $arg, $secs = ($arg -split ',(?=\d+$)')
+            $until = (Get-Date).AddSeconds($(if ($secs) { [int]$secs } else { 30 }))
+            $startLine = $script:waitFrom
+            while ((Get-Date) -lt $until) {
+                if ($what -eq 'waitbtn') { if ((Last-Buttons) -match ('(^|\s)' + [regex]::Escape($arg) + '@')) { break } }
+                else { if (((@(ReadLog) | Select-Object -Skip $startLine) -join "`n") -match [regex]::Escape($arg)) { break } }
+                Start-Sleep -Milliseconds 250
+            }
+        }
+        elseif ($s -like 'pad2:*') {   # keys of a second virtual pad (player 2: the split-screen's START, a second player's menus)
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
+            Pad2-Keys $s.Substring(5)
+        }
+        elseif ($s -like 'pad:*') {
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
             Nav-Keys $s.Substring(4) | Out-Null
         }
@@ -61,7 +102,8 @@ function Back-To([string]$id, [int]$max = 5) {
     for ($i = 0; $i -lt $max; $i++) {
         $bl = Last-Buttons
         if ($bl -match ("(^|\s)" + $id + "@")) { return $true }
-        if ($bl -match '(^|\s)6@\d+,\d+,\d+,\d+ 7@') { Run-Steps 'go 638,382 2200' }
+        if ($bl -match '^dialog_vtable=82047908 6@\d+,\d+,\d+,\d+ 7@\d+,\d+,\d+,\d+$') { Run-Steps 'go 731,382 2200' }   # (a YES / NO question of two buttons: NO is the right one)
+        elseif ($bl -match '(^|\s)6@\d+,\d+,\d+,\d+ 7@') { Run-Steps 'go 638,382 2200' }
         elseif ($bl -match '^dialog_vtable=82047908 1@\d+,\d+,\d+,\d+ 2@') { Nav-Keys 'wait:0.8,space,wait:1.6' | Out-Null }   # a two-button question (OK / CANCEL, YES / NO): the first button, the one the game has focused
         else { Nav-Keys 'wait:0.8,backspace,wait:1.4' | Out-Null }
     }
@@ -80,6 +122,7 @@ function Park-Pointer {
     [NSuite.SuiteMs]::SetCursorPos($p.Left + 40, $p.Top + [int]($p.Height / 2)) | Out-Null   # (the left edge, in the pillarbox; NOT a corner: the bottom right one is the taskbar's Show Desktop button)
 }
 function Boot {
+    Pad2-Off
     $saved = [Windows.Forms.Cursor]::Position   # (put back when the boot is over)
     Park-Pointer
     Nav-PadDisconnect   # (the game's boot plugs in its own pad in another process; it must be the first, player 1)
@@ -129,6 +172,10 @@ function Check-Case($c, [int]$from, [string]$stateBefore) {
         $bl = Last-Buttons
         foreach ($id in @($c.Buttons)) { if ($id -and $bl -notmatch ("(^|\s)" + [regex]::Escape($id) + "@")) { $problems += "button $id is not on the screen: $bl" } }
         foreach ($id in @($c.ButtonsNot)) { if ($id -and $bl -match ("(^|\s)" + [regex]::Escape($id) + "@")) { $problems += "button $id is on the screen: $bl" } }
+    }
+    if ($c.TopOpen -ne $null) {   # is a dialog on top (a menu or question open)? the buttons line is not enough: it stays after a menu closes
+        $open = (Last-State) -match 'top=(?!0{8})\w+ top_vtable=82'
+        if ([bool]$c.TopOpen -ne [bool]$open) { $problems += "a dialog on top: wanted $($c.TopOpen), state: $((Last-State) -replace '^.*state: ','')" }
     }
     if ($c.NoStateChange -and (Last-State) -ne $stateBefore) { $problems += 'the state changed' }
     return $problems
@@ -191,8 +238,9 @@ foreach ($g in $groups) {
             $results.Add([pscustomobject]@{ G = $g.Name; C = $c.Name; Ok = $ok })
         }
     }
+    Pad2-Off
     if ($g.Leave) { Run-Steps $g.Leave }
-    if ($g.LeaveTo) { if (-not (Back-To $g.LeaveTo 6)) { Say "    (could not get back to $($g.LeaveTo))" } }
+    if ($g.LeaveTo) { if (-not (Back-To $g.LeaveTo 9)) { Say "    (could not get back to $($g.LeaveTo))" } }
     # back at the hub? If not, start the game over so one broken group does not take the rest with it.
     Start-Sleep -Milliseconds 400
     if ($g.Leave -or $g.LeaveTo -or $g.Enter) {
