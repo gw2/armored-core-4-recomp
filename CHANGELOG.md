@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.20
+
+The menu test suite, and the ACSIS part picker that went dead after a trip out of the assembly screen.
+
+- `tools\menu_suite.ps1` boots the game once to the mission menu and runs every case in `tests\menu_cases.ps1`: the mission menu, the ACSIS menu (each entry opens and comes back), the assembly screen (every page: each row takes the focus on hover, the picker arrows, the picture click, the page dots and arrows, LB / RB), the SCHEMATICS list, and the SYSTEM menu (each entry opens and B comes back, and every button of CONTROL / GAME / VIDEO OPTIONS and REGULATIONS takes the focus on hover). 55 cases, about 7 minutes, `-Only text` runs part of it, `-List` prints the cases. A failure names the group and the case and keeps the log lines and a screenshot of it (work\suite_failures.txt, work\suite_<case>.png).
+- The cases read what the game says, not the picture: two test cvars write `[ac4] state:` (top dialog, assembly page and focused slot) and `[ac4] buttons:` (every visible button of the dialog the mouse works on, with its rectangle) lines when they change (`--ac4_log_state=true`), and the generic "every button takes the focus on hover" case builds itself from that list, so a new button is tested without writing a case.
+- Found by the first full run and fixed: after leaving the assembly screen (B, NO) and entering it again, the part picker's arrows and the picture click did nothing on every page (the weapon selection in particular). The dialog tracker kept a dialog whose close it had missed, the screen's own dialog was never the top one, and the page's own dialog then counted as "a window with buttons of its own". The screen is now looked for among all the tracked dialogs, and the page's own dialog never counts as a window.
+- `tools\menu_test.ps1 -GameArgs` takes several flags (commas or spaces).
+
 ## 0.5.19
 
 ACSIS: the picture click equips on the BOOSTER and WEAPON pages too.

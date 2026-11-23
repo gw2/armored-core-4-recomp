@@ -65,7 +65,7 @@ function MoveTo($key, $x, $y) {
     }
 }
 
-Nav-Launch $GameArgs
+Nav-Launch @(($GameArgs -join " ") -split "[, ]" | Where-Object { $_ })
 # Title: START until the game logs that it skipped the Xbox Live check.
 $start = PressUntil 'enter' 'title: skipping the Xbox Live regulation check' 80
 if ($start) {
@@ -109,7 +109,7 @@ if (-not $Retried -and (Seen 'installed the patched')) {
     "menus were reinstalled on this launch; running again"
     Nav-PadDisconnect                    # the next run plugs in its own pad, which must be player 1
     Start-Sleep -Milliseconds 800
-    & $PSCommandPath -BundleDir $BundleDir -Tag $Tag -Keys $Keys -Goto $Goto -KeepRunning:$KeepRunning -Retried -GameArgs $GameArgs
+    & $PSCommandPath -BundleDir $BundleDir -Tag $Tag -Keys $Keys -Goto $Goto -KeepRunning:$KeepRunning -Retried -GameArgs ($GameArgs -join ",")
     return
 }
 "START accepted: $start | game alive: $(Alive)"

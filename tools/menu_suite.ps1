@@ -1,0 +1,207 @@
+# The menu test suite: boots the game once to the mission menu (the hub) and runs every case in tests\menu_cases.ps1, each group
+# entering a screen, trying its options (mouse and pad), checking what the game logged, and leaving again. Run it between builds;
+# a FAIL names the group and the case, so the change that broke it can be bisected.
+#
+#   powershell -File tools\menu_suite.ps1                 run everything
+#   powershell -File tools\menu_suite.ps1 -Only weapon    only the groups / cases whose name matches the text (a regular expression)
+#   powershell -File tools\menu_suite.ps1 -NoBoot         use a game that is already at the mission menu (NAV_PID / NAV_LOG as seq.ps1)
+#   powershell -File tools\menu_suite.ps1 -List           print the cases and stop
+#
+# What a case can check (tests\menu_cases.ps1 explains the fields): log lines that must / must not appear after its steps,
+# and the game's state line ("[ac4] state: ... garage_page=N garage_focus=ID", written with --ac4_log_state=true).
+# Results go to work\menu_suite.txt, screenshots of failures to work\suite_<case>.png. The exit code is the number of failures.
+# The game's own FPS and animation make pixel checks fragile, so the suite reads the game's state and log, not the picture; a case
+# may take a screenshot ("Shot") for a person to look at afterwards.
+param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning)
+
+$root = Split-Path $PSScriptRoot -Parent
+. "$PSScriptRoot\nav.ps1"
+$log = if ($env:NAV_LOG) { $env:NAV_LOG } else { "$root\ac4\run.log" }
+$out = "$root\work\menu_suite.txt"
+$gameArgs = '--ac4_log_mouse_menu=true --ac4_log_state=true'
+
+function ReadLog {
+    if (-not (Test-Path $log)) { return @() }
+    try {
+        $fs = New-Object IO.FileStream($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)
+        $t = $sr.ReadToEnd(); $sr.Dispose(); $fs.Dispose()
+        $a = @($t -split "`n")
+        if ($a.Count -and $a[-1] -eq '') { $a = $a[0..($a.Count - 2)] }   # (the text ends in a newline: not a line of its own, or a count would skip a line)
+        return $a
+    } catch { return @() }
+}
+function LogCount { return @(ReadLog).Count }
+
+# The cases.
+$groups = & "$root\tests\menu_cases.ps1"
+if ($Only) { $groups = @($groups | ForEach-Object { $g = $_; if ($g.Name -match $Only) { $g } else { $c = @($g.Cases | Where-Object { $_.Name -match $Only }); if ($c) { $h = $g.Clone(); $h.Cases = $c; $h } } }) }
+if ($List) { foreach ($g in $groups) { "[$($g.Name)]"; foreach ($c in $g.Cases) { "    $($c.Name)" } }; return }
+
+# Steps are seq.ps1 steps (mouse, in menu space) or "pad:<keys>" (Nav-Keys). Several can be chained with ';'.
+function Run-Steps([string]$steps) {
+    $mouse = @()
+    foreach ($raw in ($steps -split ';')) {
+        $s = $raw.Trim()
+        if (-not $s) { continue }
+        if ($s -like 'pad:*') {
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
+            Nav-Keys $s.Substring(4) | Out-Null
+        }
+        else { $mouse += $s }
+    }
+    if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null }
+}
+
+function State-Lines { return @(ReadLog | Where-Object { $_ -match '\[ac4\] state:' }) }
+function Last-Buttons { $b = @(ReadLog | Where-Object { $_ -match '\[ac4\] buttons:' }); if ($b.Count) { return ($b[-1] -replace '^.*buttons: ', '').Trim() } else { return '' } }
+# Press B until the button $id is on the screen (at most $max times). "Apply changes to schematic?" (buttons 6 7 2) is answered NO.
+# Returns true if it got there.
+function Back-To([string]$id, [int]$max = 5) {
+    for ($i = 0; $i -lt $max; $i++) {
+        $bl = Last-Buttons
+        if ($bl -match ("(^|\s)" + $id + "@")) { return $true }
+        if ($bl -match '(^|\s)6@\d+,\d+,\d+,\d+ 7@') { Run-Steps 'go 638,382 2200' }
+        else { Nav-Keys 'wait:0.8,backspace,wait:1.4' | Out-Null }
+    }
+    return ((Last-Buttons) -match ("(^|\s)" + $id + "@"))
+}
+function Last-State { $s = State-Lines; if ($s.Count) { return $s[-1] } else { return '' } }
+
+# The boot keys select the rows under the pointer if it rests over the game window (a hover moves the selection), so the pointer is
+# put out of the way first: the middle of another screen if there is one, else a corner of this one.
+Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);' -Name SuiteMs -Namespace NSuite -ErrorAction SilentlyContinue
+Add-Type -AssemblyName System.Windows.Forms
+function Park-Pointer {
+    $other = [Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary } | Select-Object -First 1
+    if ($other) { [NSuite.SuiteMs]::SetCursorPos($other.Bounds.X + [int]($other.Bounds.Width / 2), $other.Bounds.Y + [int]($other.Bounds.Height / 2)) | Out-Null }
+    else { $p = [Windows.Forms.Screen]::PrimaryScreen.Bounds; [NSuite.SuiteMs]::SetCursorPos($p.Right - 1, $p.Bottom - 1) | Out-Null }
+}
+function Boot {
+    Park-Pointer
+    Nav-PadDisconnect   # (the game's boot plugs in its own pad in another process; it must be the first, player 1)
+    # (the boot to the mission menu now and then stops on the LOAD GAME screen: it is checked by the menu's own buttons, and tried again)
+    foreach ($try in 1..3) {
+        Nav-Stop
+        Nav-PadDisconnect
+        Start-Sleep -Milliseconds 500
+        $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs ($gameArgs -replace ' ', ',') 2>&1 | Out-String
+        Start-Sleep -Milliseconds 800
+        if (-not (Nav-Game)) { continue }
+        $end = (Get-Date).AddSeconds(25)
+        while ((Get-Date) -lt $end -and (Last-Buttons) -notmatch '(^|\s)BC2@') { Start-Sleep -Milliseconds 500 }
+        if ((Last-Buttons) -match '(^|\s)BC2@') { Start-Sleep -Seconds 5; return $true }   # (the mission menu takes no input for a few seconds after it appears)
+        Say "    (the boot did not reach the mission menu: $(Last-Buttons); trying again)"
+    }
+    return $false
+}
+
+# Does the log text since line $from satisfy the case? Returns a list of problems (empty = pass).
+function Check-Case($c, [int]$from, [string]$stateBefore) {
+    $problems = @()
+    $lines = @(ReadLog)
+    $since = if ($from -lt $lines.Count) { $lines[$from..($lines.Count - 1)] } else { @() }
+    $text = ($since -join "`n")
+    foreach ($p in @($c.Log)) { if ($p -and $text -notmatch [regex]::Escape($p)) { $problems += "log lacks: $p" } }
+    foreach ($p in @($c.LogRx)) { if ($p -and $text -notmatch $p) { $problems += "log lacks (rx): $p" } }
+    foreach ($p in @($c.NoLog)) { if ($p -and $text -match [regex]::Escape($p)) { $problems += "log has: $p" } }
+    foreach ($p in @('click at \(\d+,\d+\) hit nothing')) { if ($c.AllowMiss -ne $true -and $text -match $p) { $problems += "a click hit nothing" } }
+    if ($text -match 'Unhandled|access violation|CRASH|crash') { $problems += 'the log mentions a crash' }
+    if ($c.State) {
+        $st = Last-State
+        foreach ($k in $c.State.Keys) {
+            if ($st -notmatch ("\b" + [regex]::Escape($k) + "=" + [regex]::Escape([string]$c.State[$k]) + "(\s|$)")) { $problems += "state: wanted $k=$($c.State[$k]), have: $($st -replace '^.*state: ','')" }
+        }
+    }
+    if ($c.HoverIds -ne $null) {
+        if (-not @($c.HoverIds).Count) { $problems += 'the game listed no buttons to hover' }
+        $first = $true
+        foreach ($id in @($c.HoverIds)) {
+            # (a button that already had the focus when the sweep began logs no change)
+            if ($first) { $first = $false; if ($text -notmatch ("mouse menu: focus " + $id + " at")) { continue } }
+            if ($text -notmatch ("mouse menu: focus " + $id + " at")) { $problems += "hovering button $id did not focus it" }
+        }
+    }
+    if ($c.Buttons -or $c.ButtonsNot) {
+        $bl = Last-Buttons
+        foreach ($id in @($c.Buttons)) { if ($id -and $bl -notmatch ("(^|\s)" + [regex]::Escape($id) + "@")) { $problems += "button $id is not on the screen: $bl" } }
+        foreach ($id in @($c.ButtonsNot)) { if ($id -and $bl -match ("(^|\s)" + [regex]::Escape($id) + "@")) { $problems += "button $id is on the screen: $bl" } }
+    }
+    if ($c.NoStateChange -and (Last-State) -ne $stateBefore) { $problems += 'the state changed' }
+    return $problems
+}
+
+$results = New-Object System.Collections.Generic.List[object]
+$summary = New-Object System.Collections.Generic.List[string]
+function Say([string]$s) { Write-Host $s; $summary.Add($s) }
+
+if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not start'; exit 99 } }
+if (-not (Nav-Game)) { Say 'no game running'; exit 99 }
+$hub = Last-State
+Say ("hub state: " + ($hub -replace '^.*state: ', ''))
+$t0 = Get-Date
+Remove-Item "$root\work\suite_failures.txt" -ErrorAction SilentlyContinue
+
+foreach ($g in $groups) {
+    Say "[$($g.Name)]"
+    $ready = $true
+    if ($g.Enter) {
+        $from = LogCount
+        Run-Steps $g.Enter
+        if ($g.EnterState) {
+            $st = Last-State
+            foreach ($k in $g.EnterState.Keys) { if ($st -notmatch ("\b$k=" + [regex]::Escape([string]$g.EnterState[$k]) + "(\s|$)")) { $ready = $false } }
+        }
+        if (-not $ready) { Say "    FAIL  (could not enter the screen)  state: $((Last-State) -replace '^.*state: ','')"; Nav-Shot "suite_enter_$($g.Name -replace '\W','_')" | Out-Null; $results.Add([pscustomobject]@{ G = $g.Name; C = '(enter)'; Ok = $false }) }
+    }
+    if ($ready) {
+        foreach ($c in $g.Cases) {
+            $from = LogCount
+            $before = Last-State
+            if ($c.HoverAll) {
+                # Hover the middle of every visible button of the dialog the mouse works on (the game lists them in its "buttons:" line)
+                # and check that each one takes the focus.
+                if ($c.Open) { Run-Steps $c.Open; Start-Sleep -Seconds 2 }   # (steps that bring up the screen to sweep)
+                $bl = Last-Buttons
+                $ids = @(); $st = @()
+                foreach ($m in [regex]::Matches($bl, '([0-9A-F]+)@(\d+),(\d+),(\d+),(\d+)')) {
+                    $ids += $m.Groups[1].Value
+                    $st += ('hover {0},{1} 350' -f [int](([int]$m.Groups[2].Value + [int]$m.Groups[4].Value) / 2), [int](([int]$m.Groups[3].Value + [int]$m.Groups[5].Value) / 2))
+                }
+                $c.Steps = ($st -join '; ')
+                $c.HoverIds = $ids
+                if (-not $ids.Count) { $c.Steps = 'wait 10' }
+            }
+            Run-Steps $c.Steps
+            Start-Sleep -Milliseconds $(if ($c.Settle) { $c.Settle } else { 300 })
+            # (the game's log reaches the file a moment late, so a check that fails is repeated for a few seconds before it counts)
+            $problems = Check-Case $c $from $before
+            $tc = Get-Date; $until = $tc.AddSeconds(25)
+            while ($problems.Count -gt 0 -and (Get-Date) -lt $until -and -not ($problems | Where-Object { $_ -match 'log has|crash|hit nothing|state changed' })) { Start-Sleep -Milliseconds 300; $problems = Check-Case $c $from $before }
+            $late = ((Get-Date) - $tc).TotalSeconds
+            if ($c.BackTo) { if (-not (Back-To $c.BackTo)) { $problems += "B did not get back to button $($c.BackTo): $(Last-Buttons)" } }
+            if ($c.Shot) { Nav-Shot "suite_$($c.Shot)" | Out-Null }
+            $ok = $problems.Count -eq 0
+            if (-not $ok) { $lines = @(ReadLog); $win = $lines[([math]::Max(0, $from - 6))..($lines.Count - 1)]; Add-Content -Path "$root\work\suite_failures.txt" -Value (@("=== $($g.Name) / $($c.Name)  (window starts at line $from of $($lines.Count))") + ($win | ForEach-Object { ($_ -replace '^\[(\d+-\d+-\d+) ([^\]]*)\] \[\w+\] \[\w+\] \[t\d+\] ', '$2 ').TrimEnd() } | Where-Object { $_ })) -Encoding utf8; Nav-Shot ("suite_" + ($g.Name + '_' + $c.Name -replace '\W', '_')) | Out-Null }
+            Say ("    {0}  {1}{3}{2}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $c.Name, $(if ($ok) { '' } else { "`n          " + ($problems -join "`n          ") }), $(if ($late -gt 1.5) { ('   (the game took {0:N1} s to answer)' -f $late) } else { '' }))
+            if ($c.Show) { Say ("          buttons: " + (Last-Buttons)) }
+            $results.Add([pscustomobject]@{ G = $g.Name; C = $c.Name; Ok = $ok })
+        }
+    }
+    if ($g.Leave) { Run-Steps $g.Leave }
+    if ($g.LeaveTo) { if (-not (Back-To $g.LeaveTo 6)) { Say "    (could not get back to $($g.LeaveTo))" } }
+    # back at the hub? If not, start the game over so one broken group does not take the rest with it.
+    Start-Sleep -Milliseconds 400
+    if ($g.Leave -or $g.LeaveTo -or $g.Enter) {
+        if ((Last-Buttons) -notmatch '(^|\s)BC2@') {
+            Say "    (did not come back to the mission menu: $(Last-Buttons); starting the game over)"
+            if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not restart'; break } }
+        }
+    }
+}
+
+$fail = @($results | Where-Object { -not $_.Ok }).Count
+Say ("`n{0} cases, {1} passed, {2} failed ({3:N0} s)" -f $results.Count, ($results.Count - $fail), $fail, ((Get-Date) - $t0).TotalSeconds)
+$summary | Set-Content -Path $out -Encoding utf8
+if (-not $KeepRunning -and -not $NoBoot) { Nav-Stop }
+exit $fail

@@ -40,6 +40,7 @@ REXCVAR_DEFINE_BOOL(ac4_mouse_menus, true, "AC4",
 REXCVAR_DEFINE_BOOL(ac4_skip_logos, true, "AC4",
                     "A click during the logos before the intro movie skips them (settings file only, not in the game's menus)");
 REXCVAR_DEFINE_BOOL(ac4_log_mouse_menu, false, "AC4", "Log what the mouse does in the menus (testing)");
+REXCVAR_DEFINE_BOOL(ac4_log_state, false, "AC4", "Log the menu state (top dialog, garage page and focus) whenever it changes (menu test suite)");
 
 REX_EXTERN(sub_824A6C08);  // dialog: focus control(dialog, id)
 REX_EXTERN(sub_824A6C78);  // dialog: set focus to a control(dialog, control)
@@ -841,6 +842,30 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       REXLOG_INFO("[ac4]   dialog {:08X} in list {:08X}: vtable {:08X} flags {:08X} focus {:08X} controls {}", d, list,
                   Load32(base, d), Load32(base, d + 0x14), Load32(base, d + 0x68), Load32(base, d + 0x1C));
   }
+  if (REXCVAR_GET(ac4_log_state)) {
+    // For the menu test suite (tools\menu_suite.ps1): one line whenever the screen's state changes, so a test can read where the
+    // game is (the top dialog, and on the garage screen the page and the page's focused button) instead of guessing from pixels.
+    static uint32_t s_top = 1, s_page = 99, s_focus = 1;
+    const uint32_t top = Ac4TopDialog(base);
+    uint32_t page_no = 99, focus_id = 0;
+    const uint32_t scene_obj = g_garage_scene.load();
+    if (PlausibleGuestPointer(scene_obj) && Load32(base, scene_obj) == 0x820234A0) {
+      page_no = Load32(base, scene_obj + 0xAA0);
+      if (page_no < 6) {
+        const uint32_t page = Load32(base, scene_obj + 0xAA4 + page_no * 4);
+        const uint32_t pd = PlausibleGuestPointer(page) ? Load32(base, page + 4) : 0;
+        const uint32_t fc = PlausibleGuestPointer(pd) ? Load32(base, pd + 0x68) : 0;
+        if (PlausibleGuestPointer(fc) && Load32(base, fc) == 0x820438B8) focus_id = Load32(base, fc + 4);
+      }
+    }
+    if (top != s_top || page_no != s_page || focus_id != s_focus) {
+      s_top = top;
+      s_page = page_no;
+      s_focus = focus_id;
+      REXLOG_INFO("[ac4] state: top={:08X} top_vtable={:08X} garage_page={} garage_focus={:X}", top, top ? Load32(base, top) : 0,
+                  page_no == 99 ? -1 : int(page_no), focus_id);
+    }
+  }
   {
     // A popup answered by a click (AUTO / MANUAL on STABILIZER and TUNE) is remembered once the game has dropped it from the top,
     // so that its stale focus does not pass for the screen; when it opens again it counts again.
@@ -1016,6 +1041,24 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     if (!shown) gd = garage_screen = 0;
   }
+  // The dialog tracker keeps dialogs whose close it missed (a prompt closed by NO, say) above the screen, and the screen's own
+  // dialog may then never be the top one; look for it among all the tracked dialogs: one that is alive and shows its page
+  // button 424. (Found by the menu test suite: after a trip out of the assembly screen and back in, the part picker's arrows
+  // and the picture did nothing.)
+  if (gd == 0) {
+    for (auto [list, d] : Ac4AllDialogs()) {
+      if (!live(d)) continue;
+      const uint32_t arr = Load32(base, d + 0x18), cnt = Load32(base, d + 0x1C);
+      for (uint32_t i = 0; i < cnt && i < 400; ++i) {
+        const uint32_t c = Load32(base, arr + i * 4);
+        if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x424 && (base[c + 0x14] & 0x40)) {
+          gd = garage_screen = d;
+          break;
+        }
+      }
+      if (gd != 0) break;
+    }
+  }
   // The slot rows of the BASE, BOOSTER and WEAPON pages are real buttons (ids 1000 and up, and the ">>NEXT PAGE" row 1050) in
   // a dialog of their own (vtable 82023220), one per page, which the game focuses with its own focus call. While the
   // garage screen is up and nothing like a prompt is on top, that dialog is the one the mouse works on: hover focuses the
@@ -1024,7 +1067,18 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   // (Not while a window with buttons of its own is up, like the part's SELL / DISPLAY window on X: then the mouse is for that.)
   const bool nothing_open = Ac4TopDialog(base) == 0;
   bool window_with_buttons = false;
-  if (!nothing_open && gd != 0 && dialog != 0 && dialog != gd) {
+  const uint32_t wb_dialog = dialog;
+  // (The dialog tracker may hand over the page's own dialog as the top one, after a trip out of the screen and back in: the rows
+  // of the page are not a window of their own, so that one does not count.)
+  uint32_t own_page_dialog = 0;
+  {
+    const uint32_t scene_obj = g_garage_scene.load();
+    if (PlausibleGuestPointer(scene_obj) && Load32(base, scene_obj) == 0x820234A0 && Load32(base, scene_obj + 0xAA0) < 6) {
+      const uint32_t page = Load32(base, scene_obj + 0xAA4 + Load32(base, scene_obj + 0xAA0) * 4);
+      own_page_dialog = PlausibleGuestPointer(page) ? Load32(base, page + 4) : 0;
+    }
+  }
+  if (!nothing_open && gd != 0 && dialog != 0 && dialog != gd && dialog != own_page_dialog) {
     const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
     for (uint32_t i = 0; i < cnt && i < 400 && !window_with_buttons && PlausibleGuestPointer(arr); ++i) {
       const uint32_t c = Load32(base, arr + i * 4);
@@ -1062,6 +1116,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       sub_821F6198(ctx, base);
       rect_buf = ctx.r3.u32;
     }
+    std::string button_list;  // (for the menu test suite: every visible button of the dialog the mouse works on, with its rectangle)
     const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
     for (uint32_t i = 0; rect_buf && i < cnt && i < 200 && PlausibleGuestPointer(arr); ++i) {
       const uint32_t c = Load32(base, arr + i * 4);
@@ -1072,7 +1127,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       const bool has_rect = ControlRect(base, c, l, t, r, b);
       // (A popup that opens beside a button, like the SPLIT-SCREEN MAP and TIME selectors, keeps rectangles relative to the
       // button; the game's own answer is in screen places, so it wins when the two differ by a lot.)
-      const float own_l = l, own_t = t;
+      const float own_l = l, own_t = t, own_r = r, own_b = b;
       ctx.r3.u64 = rect_buf;
       ctx.r4.u64 = c;
       sub_824A81C0(ctx, base);
@@ -1080,9 +1135,24 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       t = LoadFloat(base, rect_buf + 4);
       r = LoadFloat(base, rect_buf + 8);
       b = LoadFloat(base, rect_buf + 12);
+      const bool game_rect_ok = r - l > 20.0f && b - t > 10.0f && l >= 0 && t >= 0 && r <= kMenuWidth && b <= kMenuHeight;
+      if (REXCVAR_GET(ac4_log_state) && (game_rect_ok || has_rect)) {
+        const float bl = game_rect_ok ? l : own_l, bt = game_rect_ok ? t : own_t;
+        button_list += fmt::format(" {:X}@{:.0f},{:.0f},{:.0f},{:.0f}", Load32(base, c + 4), bl, bt, game_rect_ok ? r : bl + (own_r - own_l), game_rect_ok ? b : bt + (own_b - own_t));
+      }
       if (r - l > 20.0f && b - t > 10.0f && l >= 0 && t >= 0 && r <= kMenuWidth && b <= kMenuHeight &&
           (!has_rect || std::abs(l - own_l) > 30.0f || std::abs(t - own_t) > 30.0f))
         g_extra_rects.push_back({c, Load32(base, c + 4), l, t, r, b});
+    }
+    if (REXCVAR_GET(ac4_log_state)) {
+      static std::string last_buttons;
+      static uint32_t last_dialog_vt = 0;
+      const uint32_t vt = Load32(base, dialog);
+      if (button_list != last_buttons || vt != last_dialog_vt) {
+        last_buttons = button_list;
+        last_dialog_vt = vt;
+        REXLOG_INFO("[ac4] buttons: dialog_vtable={:08X}{}", vt, button_list.empty() ? " (none)" : button_list);
+      }
     }
   }
   // The part window on X has its own arrows (beside the part's picture) that flip to the category's previous / next part.
@@ -1701,8 +1771,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (log && left_clicks && !over) {
     // A click that hit nothing: say what the dialog holds (for working out how a new screen is laid out).
     const uint32_t array = Load32(base, dialog + 0x18), count = Load32(base, dialog + 0x1C);
-    REXLOG_INFO("[ac4] mouse menu: click at ({:.0f},{:.0f}) hit nothing; top dialog {:08X} vtable {:08X} ({} controls)", mx, my,
-                dialog, Load32(base, dialog), count);
+    REXLOG_INFO("[ac4] mouse menu: click at ({:.0f},{:.0f}) hit nothing; top dialog {:08X} vtable {:08X} ({} controls); garage screen {:08X} window_with_buttons {} nothing_open {} (dialog before the page switch {:08X} vtable {:08X})", mx, my,
+                dialog, Load32(base, dialog), count, gd, window_with_buttons, nothing_open, wb_dialog, Load32(base, wb_dialog));
     for (uint32_t i = 0; i < count && i < 40; ++i) {
       const uint32_t c = Load32(base, array + i * 4);
       if (!PlausibleGuestPointer(c)) continue;
