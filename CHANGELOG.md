@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.21
+
+The menu test suite covers more screens (85 cases, about 12 minutes), and a crash on Y in the schematics FULL view is fixed.
+
+- New cases: the ACSIS PAINT screens (COLOR, DECAL, EMBLEM, EDIT IMAGE, FINISH), the Y and X mouse buttons (mission menu, SCHEMATICS), the X part window, the TUNE page, the title menu, MULTIPLAYER and ONLINE. `tools\seq.ps1` has `middle` and `x1` steps for the mouse buttons.
+- Fixed: on the SCHEMATICS list, Y twice with the mouse's middle button crashed the game (the message to the menu root, sent when no dialog is tracked, is not safe in the FULL view). Y and X with no tracked dialog now go the pad's way, and the schematics row popups (82045718, 82028F98) are no longer taken for the screen from the focus history.
+- The mouse buttons write `[ac4] mouse menu: middle button -> Y` / `side button 1 -> X` lines with `--ac4_log_mouse_menu`.
+- Safety of the test tools: a click is only sent while the pointer is inside the game window (otherwise it is skipped and says so); the suite never moves the pointer to another screen, parks it at the left edge of the game window only during the boot, and puts it back.
+- Not covered yet: SYSTEM LINK and SPLIT-SCREEN, the tuning panel's controls, the SELL / DISPLAY window's buttons, the EMBLEM / EDIT IMAGE grids, SIMULATOR / TEST / TUTORIAL (hover only), the keyboard overlay screens.
+
 ## 0.5.20
 
 The menu test suite, and the ACSIS part picker that went dead after a trip out of the assembly screen.

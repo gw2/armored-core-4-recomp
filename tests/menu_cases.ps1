@@ -118,4 +118,75 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'QUIT TO DESKTOP asks first, B cancels'; Steps = 'go 210,593 1500'; BackTo = '2328' }
         )
     }
+    @{
+        Name = 'ACSIS PAINT'
+        Enter = 'go 1119,424 3500; go 181,272 3500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'lists COLOR DECAL EMBLEM EDIT IMAGE FINISH'; Steps = 'wait 100'; Buttons = @('1F40', '1F41', '1F42', '1F43', '1F44') }
+            @{ Name = 'every button takes the focus on hover'; HoverAll = $true }
+            @{ Name = 'COLOR: every button takes the focus on hover'; Open = 'go 200,166 2500'; HoverAll = $true; BackTo = '1F40' }
+            @{ Name = 'DECAL: every button takes the focus on hover'; Open = 'go 200,240 2500'; HoverAll = $true; BackTo = '1F40' }
+            @{ Name = 'COLOR opens, B returns'; Steps = 'go 200,166 2500'; ButtonsNot = @('1F40'); Shot = 'paint_color'; BackTo = '1F40' }
+            @{ Name = 'DECAL opens, B returns'; Steps = 'go 200,240 2500'; ButtonsNot = @('1F40'); Shot = 'paint_decal'; BackTo = '1F40' }
+            @{ Name = 'EMBLEM opens, B returns'; Steps = 'go 200,314 2500'; ButtonsNot = @('1F40'); Shot = 'paint_emblem'; BackTo = '1F40' }
+            @{ Name = 'EDIT IMAGE opens, B returns'; Steps = 'go 200,388 2500'; ButtonsNot = @('1F40'); Shot = 'paint_edit'; BackTo = '1F40' }
+            @{ Name = 'FINISH asks to apply the changes; NO leaves PAINT for the ACSIS menu'; Steps = 'go 200,462 2500'; Buttons = @('6', '7', '2'); Shot = 'paint_finish'; BackTo = 'FA0' }
+        )
+    }
+    @{
+        Name = 'Mouse buttons on the mission menu'
+        Cases = @(
+            @{ Name = 'Y (middle) goes to the GARAGE view'; Steps = 'middle 640,360 3000'; Log = 'middle button -> Y'; Shot = 'btn_hub_y' }
+            @{ Name = 'Y again goes back to MISSION SELECT'; Steps = 'middle 640,360 3000'; Log = 'middle button -> Y'; Shot = 'btn_hub_y2'; Buttons = @('BC2') }
+            @{ Name = 'X (side button 1) switches HARD'; Steps = 'x1 640,360 1500'; Log = 'side button 1 -> X'; Shot = 'btn_hub_x' }
+            @{ Name = 'X switches it back'; Steps = 'x1 640,360 1500'; Log = 'side button 1 -> X' }
+        )
+    }
+    @{
+        Name = 'SCHEMATICS list: Y and X'
+        Enter = 'go 1119,262 3500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'Y (FULL)'; Steps = 'middle 640,360 1500'; Shot = 'btn_sch_y'; Log = 'middle button -> Y' }
+            @{ Name = 'Y again (LIST)'; Steps = 'middle 640,360 1500'; Log = 'middle button -> Y' }
+            @{ Name = 'X (SORT)'; Steps = 'x1 640,360 1500'; Shot = 'btn_sch_x'; Log = 'side button 1 -> X' }
+        )
+    }
+    @{
+        Name = 'ACSIS assembly: X part window and the TUNE page'
+        Enter = 'go 1119,424 3500; go 180,234 3500'
+        EnterState = @{ garage_page = 0 }
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'X opens the part window'; Steps = 'hover 150,176 400; x1 640,360 1800'; Shot = 'btn_asm_x'; Log = 'side button 1 -> X' }
+            @{ Name = 'B closes it'; Steps = 'pad:backspace,wait:1.5'; State = @{ garage_page = 0 } }
+            @{ Name = 'TUNE page'; Steps = (Dot 4); State = @{ garage_page = 4 }; Buttons = @('438', '439') }
+            @{ Name = 'TUNE: first button opens the tuning panel'; Steps = 'go 350,357 2000'; Shot = 'tune_panel'; Show = $true }
+        )
+    }
+    @{
+        Name = 'SCHEMATICS list: Y with the pad'
+        Enter = 'go 1119,262 3500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'pad Y (FULL)'; Steps = 'wait 1500; pad:k,wait:2'; Shot = 'pad_sch_y1' }
+            @{ Name = 'pad Y again (LIST)'; Steps = 'pad:k,wait:2'; Shot = 'pad_sch_y2' }
+        )
+    }
+    @{
+        Name = 'Title menu and MULTIPLAYER (leaves the mission menu: the suite starts the game over afterwards)'
+        Enter = 'go 1118,605 3500; go 210,540 1500; go 545,382 6000; go 640,360 3000'
+        Cases = @(
+            @{ Name = 'a click on PRESS START brings up the title menu'; Steps = 'wait 1500'; Buttons = @('1F4', '1F5', '1F6'); Shot = 'title1' }
+            @{ Name = 'every title button takes the focus on hover'; HoverAll = $true }
+            @{ Name = 'MULTIPLAYER asks "Load game progress data?"'; Steps = 'hover 642,585 600; go 642,585 3000'; Buttons = @('6', '7'); Shot = 'mp0' }
+            @{ Name = 'hover NO focuses it'; Steps = 'hover 731,382 500'; Log = 'focus 7' }
+            @{ Name = 'NO opens the MULTIPLAYER menu'; Steps = 'hover 731,382 500; go 731,382 3000'; Buttons = @('1B58', '1B5B'); Shot = 'mp1' }
+            @{ Name = 'MULTIPLAYER: every button takes the focus on hover'; HoverAll = $true }
+            # (ONLINE is the last case: its B does not come back to this menu in a way the suite can follow, so the game is started over after it; SYSTEM LINK and SPLIT-SCREEN are not covered yet)
+            @{ Name = 'ONLINE opens'; Steps = 'go 210,163 3000'; ButtonsNot = @('1B58'); Shot = 'mp_online' }
+            @{ Name = 'ONLINE: every button takes the focus on hover'; HoverAll = $true }
+        )
+    }
 )

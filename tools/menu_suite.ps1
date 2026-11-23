@@ -62,6 +62,7 @@ function Back-To([string]$id, [int]$max = 5) {
         $bl = Last-Buttons
         if ($bl -match ("(^|\s)" + $id + "@")) { return $true }
         if ($bl -match '(^|\s)6@\d+,\d+,\d+,\d+ 7@') { Run-Steps 'go 638,382 2200' }
+        elseif ($bl -match '^dialog_vtable=82047908 1@\d+,\d+,\d+,\d+ 2@') { Nav-Keys 'wait:0.8,space,wait:1.6' | Out-Null }   # a two-button question (OK / CANCEL, YES / NO): the first button, the one the game has focused
         else { Nav-Keys 'wait:0.8,backspace,wait:1.4' | Out-Null }
     }
     return ((Last-Buttons) -match ("(^|\s)" + $id + "@"))
@@ -69,15 +70,17 @@ function Back-To([string]$id, [int]$max = 5) {
 function Last-State { $s = State-Lines; if ($s.Count) { return $s[-1] } else { return '' } }
 
 # The boot keys select the rows under the pointer if it rests over the game window (a hover moves the selection), so the pointer is
-# put out of the way first: the middle of another screen if there is one, else a corner of this one.
+# put out of the way first (a corner of the game's own screen; other screens are never used).
 Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);' -Name SuiteMs -Namespace NSuite -ErrorAction SilentlyContinue
 Add-Type -AssemblyName System.Windows.Forms
 function Park-Pointer {
-    $other = [Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary } | Select-Object -First 1
-    if ($other) { [NSuite.SuiteMs]::SetCursorPos($other.Bounds.X + [int]($other.Bounds.Width / 2), $other.Bounds.Y + [int]($other.Bounds.Height / 2)) | Out-Null }
-    else { $p = [Windows.Forms.Screen]::PrimaryScreen.Bounds; [NSuite.SuiteMs]::SetCursorPos($p.Right - 1, $p.Bottom - 1) | Out-Null }
+    # (never on another screen: the person may be working there) the left edge of the main screen, which is the game's own
+    # window and outside the 16:9 menu area
+    $p = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    [NSuite.SuiteMs]::SetCursorPos($p.Left + 40, $p.Top + [int]($p.Height / 2)) | Out-Null   # (the left edge, in the pillarbox; NOT a corner: the bottom right one is the taskbar's Show Desktop button)
 }
 function Boot {
+    $saved = [Windows.Forms.Cursor]::Position   # (put back when the boot is over)
     Park-Pointer
     Nav-PadDisconnect   # (the game's boot plugs in its own pad in another process; it must be the first, player 1)
     # (the boot to the mission menu now and then stops on the LOAD GAME screen: it is checked by the menu's own buttons, and tried again)
@@ -90,7 +93,7 @@ function Boot {
         if (-not (Nav-Game)) { continue }
         $end = (Get-Date).AddSeconds(25)
         while ((Get-Date) -lt $end -and (Last-Buttons) -notmatch '(^|\s)BC2@') { Start-Sleep -Milliseconds 500 }
-        if ((Last-Buttons) -match '(^|\s)BC2@') { Start-Sleep -Seconds 5; return $true }   # (the mission menu takes no input for a few seconds after it appears)
+        if ((Last-Buttons) -match '(^|\s)BC2@') { Start-Sleep -Seconds 5; [NSuite.SuiteMs]::SetCursorPos($saved.X, $saved.Y) | Out-Null; return $true }   # (the mission menu takes no input for a few seconds after it appears)
         Say "    (the boot did not reach the mission menu: $(Last-Buttons); trying again)"
     }
     return $false
@@ -179,8 +182,8 @@ foreach ($g in $groups) {
             $tc = Get-Date; $until = $tc.AddSeconds(25)
             while ($problems.Count -gt 0 -and (Get-Date) -lt $until -and -not ($problems | Where-Object { $_ -match 'log has|crash|hit nothing|state changed' })) { Start-Sleep -Milliseconds 300; $problems = Check-Case $c $from $before }
             $late = ((Get-Date) - $tc).TotalSeconds
-            if ($c.BackTo) { if (-not (Back-To $c.BackTo)) { $problems += "B did not get back to button $($c.BackTo): $(Last-Buttons)" } }
             if ($c.Shot) { Nav-Shot "suite_$($c.Shot)" | Out-Null }
+            if ($c.BackTo) { if (-not (Back-To $c.BackTo)) { $problems += "B did not get back to button $($c.BackTo): $(Last-Buttons)" } }
             $ok = $problems.Count -eq 0
             if (-not $ok) { $lines = @(ReadLog); $win = $lines[([math]::Max(0, $from - 6))..($lines.Count - 1)]; Add-Content -Path "$root\work\suite_failures.txt" -Value (@("=== $($g.Name) / $($c.Name)  (window starts at line $from of $($lines.Count))") + ($win | ForEach-Object { ($_ -replace '^\[(\d+-\d+-\d+) ([^\]]*)\] \[\w+\] \[\w+\] \[t\d+\] ', '$2 ').TrimEnd() } | Where-Object { $_ })) -Encoding utf8; Nav-Shot ("suite_" + ($g.Name + '_' + $c.Name -replace '\W', '_')) | Out-Null }
             Say ("    {0}  {1}{3}{2}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $c.Name, $(if ($ok) { '' } else { "`n          " + ($problems -join "`n          ") }), $(if ($late -gt 1.5) { ('   (the game took {0:N1} s to answer)' -f $late) } else { '' }))

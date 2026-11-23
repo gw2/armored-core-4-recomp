@@ -4,6 +4,7 @@
 #   go x,y [settle]     move there (the hover lands), click, wait for the game to log the press, then settle (default 350 ms)
 #   hover x,y [settle]  move there and wait for the game to log the focus (default settle 250 ms)
 #   right x,y [settle]  move, right click, wait for the log, settle
+#   middle x,y [settle] / x1 x,y [settle]   the same with the middle button (Y on the pad) / the first side button (X)
 #   wheel n [settle]    wheel notches at the current pointer (positive up)
 #   untilnew pattern [Ns]  like until, but only lines logged from now on
 #   lit x,y [Ns]        wait until the pixel there is the orange highlight (a button that is up and selected)
@@ -70,9 +71,20 @@ function MoveTo([double]$x, [double]$y) {
     [NMs.Ms]::SetCursorPos($p[0], $p[1]) | Out-Null
 }
 $pressPat = 'mouse menu: (pressed|click on|right click|list row|colour set|mission tile|key |page arrow|part |PAINT mode|click at)'
-function Click($right, $settle) {
+# A click is only ever sent while the pointer is inside the game window: anywhere else (another screen, the taskbar, a corner of
+# the desktop) it would hit something that is not ours.
+function PointerInGame {
+    $r = Nav-Rect
+    if (-not $r) { return $false }
+    $c = [Windows.Forms.Cursor]::Position
+    return ($c.X -gt $r.L + 2 -and $c.X -lt $r.R - 2 -and $c.Y -gt $r.T + 2 -and $c.Y -lt $r.B - 2)
+}
+function Click($right, $settle, $which = '') {
+    if (-not (PointerInGame)) { Write-Host 'click skipped: the pointer is not inside the game window'; return }
     $n = LogLines
-    if ($right) { [NMs.Ms]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [NMs.Ms]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero) }
+    if ($which -eq 'middle') { [NMs.Ms]::mouse_event(0x20, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [NMs.Ms]::mouse_event(0x40, 0, 0, 0, [UIntPtr]::Zero) }
+    elseif ($which -eq 'x1') { [NMs.Ms]::mouse_event(0x80, 0, 0, 1, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [NMs.Ms]::mouse_event(0x100, 0, 0, 1, [UIntPtr]::Zero) }
+    elseif ($right) { [NMs.Ms]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [NMs.Ms]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero) }
     else { [NMs.Ms]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [NMs.Ms]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
     [void](WaitLog $n $pressPat 1.2)
     Start-Sleep -Milliseconds $settle
@@ -105,6 +117,8 @@ foreach ($raw in ($Steps -split ';')) {
         'title'  { LaunchToTitle }
         'go'     { $xy = $w[1] -split ','; $n0 = LogLines; MoveTo $xy[0] $xy[1]; [void](WaitLog $n0 'mouse menu: (focus|list row|mission tile|colour set)' 0.7); Start-Sleep -Milliseconds 80; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) }
         'right'  { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $true $(if ($w[2]) { [int]$w[2] } else { 350 }) }
+        'middle' { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) 'middle' }
+        'x1'     { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) 'x1' }
         'hover'  { $xy = $w[1] -split ','; $n = LogLines; MoveTo $xy[0] $xy[1]; [void](WaitLog $n 'mouse menu: focus' 1.5); Start-Sleep -Milliseconds $(if ($w[2]) { [int]$w[2] } else { 250 }) }
         'wheel'  { [NMs.Ms]::mouse_event(0x800, 0, 0, [int]$w[1] * 120, [UIntPtr]::Zero); Start-Sleep -Milliseconds $(if ($w[2]) { [int]$w[2] } else { 500 }) }
         'wait'   { Start-Sleep -Milliseconds ([int]$w[1]) }

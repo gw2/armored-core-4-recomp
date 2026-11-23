@@ -129,9 +129,16 @@ class Listener final : public rex::ui::WindowInputListener {
       g_left_down = true;
     }
     else if (e.button() == rex::ui::MouseEvent::Button::kRight) ++g_right_clicks;
-    else if (e.button() == rex::ui::MouseEvent::Button::kMiddle) PushKey(kKeyY);  // the Y button (GARAGE, FULL, ...)
-    else if (e.button() == rex::ui::MouseEvent::Button::kX1) PushKey(kKeyX);      // X (SORT, ...)
-    else if (e.button() == rex::ui::MouseEvent::Button::kX2) PushKey(kKeyStart);  // START (KEY GUIDE)
+    else if (e.button() == rex::ui::MouseEvent::Button::kMiddle) {
+      PushKey(kKeyY);  // the Y button (GARAGE, FULL, ...)
+      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: middle button -> Y");
+    } else if (e.button() == rex::ui::MouseEvent::Button::kX1) {
+      PushKey(kKeyX);  // X (SORT, ...)
+      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: side button 1 -> X");
+    } else if (e.button() == rex::ui::MouseEvent::Button::kX2) {
+      PushKey(kKeyStart);  // START (KEY GUIDE)
+      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: side button 2 -> START");
+    }
     else return;
     e.set_handled(true);  // not for the keyboard emulation's mouse-button keys
   }
@@ -934,6 +941,10 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     for (uint32_t d : recent) {
       if (!live(d) || Load32(base, d) == kPromptVtable) continue;  // a prompt is always in the list while it is up
       if (d == g_dismissed_popup) continue;  // a popup that has been answered (AUTO / MANUAL) still looks focused
+      // The schematics row menu (82045718, five buttons) is a popup that the tracker sees when it opens; once it is closed it still looks
+      // focused, and in the schematics FULL view (no tracked dialog) it was taken for the screen: the hover then focused its hidden
+      // buttons and the next Y crashed the game. Found by the menu test suite.
+      if (Load32(base, d) == 0x82045718 || Load32(base, d) == 0x82028F98) continue;  // (and the four-button popup of the same screen)
       const uint32_t array = Load32(base, d + 0x18), count = Load32(base, d + 0x1C), focus = Load32(base, d + 0x68);
       bool holds_focus = false;
       if (PlausibleGuestPointer(focus) && Readable(base + focus + 0x14, 1) && (base[focus + 0x14] & 0x40)) {
@@ -996,8 +1007,22 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       take.swap(g_queue);
     }
     std::deque<uint32_t> keep;
+    // When the dialog tracker's top dialog is freed memory (the schematics FULL view: its screen is not one the tracker follows) the
+    // message to the menu root crashes the game, so the keys go the pad's way then. Found by the menu test suite (Y twice with the
+    // mouse's middle button there).
+    bool stale_top = false, no_top = false;
+    {
+      const uint32_t top = Ac4TopDialog(base);
+      no_top = top == 0;
+      if (top != 0) {
+        const uint32_t vt = PlausibleGuestPointer(top) ? Load32(base, top) : 0;
+        stale_top = !PlausibleGuestPointer(vt) || !PlausibleGuestPointer(Load32(base, vt + 7 * 4));
+      }
+    }
     for (uint32_t key : take) {
-      if (key == kKeyStart || !RootKey(ctx, base, key)) keep.push_back(key);
+      // (Y and X with no tracked dialog: the schematics FULL view and the like; the message to the root crashes the game there on the
+      // second press, the pad's way does not)
+      if (key == kKeyStart || stale_top || (no_top && (key == kKeyY || key == kKeyX)) || !RootKey(ctx, base, key)) keep.push_back(key);
     }
     if (!keep.empty()) {
       std::lock_guard<std::mutex> qlock(g_queue_mutex);
