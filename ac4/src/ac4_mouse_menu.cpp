@@ -212,6 +212,11 @@ bool ListOf(const uint8_t* base, uint32_t c, ListGeometry& g) {
   if (vt == kButtonVtable || vt == kPlainVtable) return false;
   const uint32_t rows = Load32(base, c + 0x38), selected = Load32(base, c + 0x34), first = Load32(base, c + 0x40);
   if (rows < 1 || rows > 12 || selected > 5000 || first > 5000) return false;
+  // The SIMULATOR's lists (data packs, opponents, maps) are columns of cells that keep no rectangle the code above could read (a cell is 226,
+  // 204 or 250 wide): their places are fixed by the screen's layout. Found by the menu test suite: hover and click did nothing there.
+  if (vt == 0x820225F8) { g = {127.0f, 195.0f, 353.0f, 110.0f, rows}; return true; }  // DATA PACK
+  if (vt == 0x82044670) { g = {118.0f, 230.0f, 322.0f, 105.0f, rows}; return true; }  // the opponents of a pack
+  if (vt == 0x820446C0) { g = {116.0f, 195.0f, 366.0f, 105.0f, rows}; return true; }  // MAP LIST
   // (row 0 of the whole list sits a row higher for every row scrolled, so the top can be far above the screen)
   for (uint32_t off : {0xE0u, 0xE8u}) {
     const float l = LoadFloat(base, c + off), t = LoadFloat(base, c + off + 4), r = LoadFloat(base, c + off + 8),
@@ -822,11 +827,23 @@ static uint32_t ImageList(const uint8_t* base, uint32_t dialog) {
 static uint32_t ImageGrid(const uint8_t* base, uint32_t dialog) {
   static uint32_t cached = 0, cached_for = 0;
   if (cached_for == dialog && cached && Load32(base, cached) == 0x82028AA0) return cached;
+  // (The grid can sit far from the dialog when the heap is busy, as in a long run of the menu suite: the search covers 4 MB each way, and a failed search
+  // is repeated at most every 300 ms.)
+  static std::chrono::steady_clock::time_point last_search{};
+  if (cached_for == dialog && !cached && std::chrono::steady_clock::now() - last_search < std::chrono::milliseconds(500)) return 0;
+  last_search = std::chrono::steady_clock::now();
   cached_for = dialog;
   cached = 0;
   if (!dialog || (Load32(base, dialog) != 0x82044628 && Load32(base, dialog) != 0x82028AF8)) return 0;
-  for (uint32_t a = (dialog > 0x40000 ? dialog - 0x40000 : dialog) & ~15u; a < dialog + 0x40000 && !cached; a += 16)
+  for (uint32_t a = (dialog > 0x400000 ? dialog - 0x400000 : dialog) & ~15u; a < dialog + 0x400000 && !cached; a += 16)
     if (Load32(base, a) == 0x82028AA0 && Load32(base, a + 0x48) == 6) cached = a;
+  // (one wider search per dialog, never repeated: the long scan starved the title screen when it ran every frame)
+  static uint32_t wide_for = 0;
+  if (!cached && wide_for != dialog) {
+    wide_for = dialog;
+    for (uint32_t a = (dialog > 0x2000000 ? dialog - 0x2000000 : dialog) & ~15u; a < dialog + 0x2000000 && !cached; a += 16)
+      if (Load32(base, a) == 0x82028AA0 && Load32(base, a + 0x48) == 6) cached = a;
+  }
   return cached;
 }
 // Is a pause menu of a mission, the craft test or a tutorial (buttons 0x2710 to 0x27FF: CONTINUE, RESTART, QUIT ...) open? Its
@@ -1210,6 +1227,23 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         last_buttons = button_list;
         last_dialog_vt = vt;
         REXLOG_INFO("[ac4] buttons: dialog_vtable={:08X}{}", vt, button_list.empty() ? " (none)" : button_list);
+        if (REXCVAR_GET(ac4_log_mouse_menu) && getenv("AC4_DUMP_CONTROLS")) {  // (diagnostic: every control of the dialog, to find a list's fields)
+          const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+          for (uint32_t i = 0; i < cnt && i < 80 && PlausibleGuestPointer(arr); ++i) {
+            const uint32_t cc = Load32(base, arr + i * 4);
+            if (!PlausibleGuestPointer(cc)) continue;
+            if ((Load32(base, cc + 4) >= 0x1770 && Load32(base, cc + 4) <= 0x1780) || (Load32(base, cc + 4) >= 0x2F00 && Load32(base, cc + 4) <= 0x2F10)) {
+              std::string words;
+              for (uint32_t w = 0x28; w < 0xC0; w += 4) words += fmt::format("{:X}:{:X} ", w, Load32(base, cc + w));
+              REXLOG_INFO("[ac4] control words {:08X}: {}", cc, words);
+            }
+            REXLOG_INFO("[ac4] control #{} {:08X} vt {:08X} id {:X} flags {:02X} +34 {} +38 {} +40 {} r54 {:.0f},{:.0f},{:.0f},{:.0f} rE0 {:.0f},{:.0f},{:.0f},{:.0f} rE8 {:.0f},{:.0f},{:.0f},{:.0f}", i, cc,
+                        Load32(base, cc), Load32(base, cc + 4), base[cc + 0x14], Load32(base, cc + 0x34), Load32(base, cc + 0x38), Load32(base, cc + 0x40),
+                        LoadFloat(base, cc + 0x54), LoadFloat(base, cc + 0x58), LoadFloat(base, cc + 0x5C), LoadFloat(base, cc + 0x60),
+                        LoadFloat(base, cc + 0xE0), LoadFloat(base, cc + 0xE4), LoadFloat(base, cc + 0xE8), LoadFloat(base, cc + 0xEC),
+                        LoadFloat(base, cc + 0xE8), LoadFloat(base, cc + 0xEC), LoadFloat(base, cc + 0xF0), LoadFloat(base, cc + 0xF4));
+          }
+        }
       }
     }
   }
@@ -1546,6 +1580,83 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (click) {
         g_left_clicks = 0;
         SendKey(ctx, base, Load32(base, ig + 0xC), kKeyConfirm);  // (A as a key to the grid's owner)
+      }
+    }
+  }
+  // The image editor's LAYERS list (dialog 82046140): a list object (vtable 82045E30, id 2EF4) that is no control of the dialog's array, found by its
+  // vtable near the dialog; +0x34 is the selected layer, +0x38 the rows shown (4), +0x3C the layers, +0x40 the first shown. The rows are a number
+  // and a tile, 82 tall every 100 from y 238, x 120 to 244. Hover selects the layer (the selection is stored, as the other lists do), a click presses it.
+  if (dialog != 0 && Load32(base, dialog) == 0x82046140) {
+    static uint32_t layers = 0, layers_for = 0;
+    static std::chrono::steady_clock::time_point layers_search{};
+    if (layers_for != dialog || (layers && Load32(base, layers) != 0x82045E30) || (!layers && std::chrono::steady_clock::now() - layers_search > std::chrono::milliseconds(300))) {
+      layers_search = std::chrono::steady_clock::now();
+      layers_for = dialog;
+      layers = 0;
+      for (uint32_t a = (dialog > 0x400000 ? dialog - 0x400000 : dialog) & ~15u; a < dialog + 0x400000 && !layers; a += 16)
+        if (Load32(base, a) == 0x82045E30 && Load32(base, a + 4) == 0x2EF4 && Load32(base, a + 0x38) == 4) layers = a;
+    }
+    if (layers) {
+      const int shown = int(Load32(base, layers + 0x38)), total = int(Load32(base, layers + 0x3C)), first = std::max(int(Load32(base, layers + 0x40)), 0);
+      const int row = int(std::floor((my - 238.0f) / 100.0f));
+      if (inside && mx >= 120.0f && mx <= 244.0f && my >= 238.0f && row >= 0 && row < shown && (my - 238.0f) - 100.0f * row <= 82.0f && first + row < total) {
+        const int index = first + row;
+        static float lyx = -1000, lyy = -1000;
+        const bool pm = std::abs(mx - lyx) > 3.0f || std::abs(my - lyy) > 3.0f;
+        const bool click = g_left_clicks.load() > 0;
+        if (pm || click) {
+          lyx = mx; lyy = my;
+          if (int(Load32(base, layers + 0x34)) != index) {
+            Store32(base, layers + 0x34, uint32_t(index));
+            MouseSelected(layers + 0x30, index, first);
+            if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: list row {} (layer {}) selected", row, index);
+          }
+        }
+        if (click) {
+          g_left_clicks = 0;
+          PushKey(kKeyConfirm);
+          if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click on layer {}", index);
+        }
+      }
+    }
+  }
+  // The SIMULATOR's ALL LINX DATA grid (dialog 820226C8, the Y view): its control (vtable 82022648, id 1773) is a grid of 4 columns whose
+  // +0x30 is the tile count, +0x34 the selected tile, +0x48 the columns and +0x6C the first visible row (4 rows show); the tiles are 204 x 78
+  // at (147, 183), 260 apart across and 85 down, in menu space. Hover selects the tile with the game's own set call, a click presses it.
+  if (dialog != 0 && Load32(base, dialog) == 0x820226C8) {
+    uint32_t grid = 0;
+    const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+    for (uint32_t i = 0; i < cnt && i < 80 && PlausibleGuestPointer(arr); ++i) {
+      const uint32_t c = Load32(base, arr + i * 4);
+      if (PlausibleGuestPointer(c) && Load32(base, c) == 0x82022648 && Load32(base, c + 0x48) == 4) grid = c;
+    }
+    int col = -1, rw = -1;
+    if (grid && inside && mx >= 147.0f && my >= 183.0f) {
+      const float fx = (mx - 147.0f) / 260.0f, fy = (my - 183.0f) / 85.0f;
+      col = int(fx);
+      rw = int(fy);
+      if (col > 3 || rw > 3 || (fx - col) > 0.78f || (fy - rw) > 0.91f) col = rw = -1;
+    }
+    static float lgx = -1000, lgy = -1000;
+    if (col >= 0 && rw >= 0) {
+      const int idx = (int(Load32(base, grid + 0x6C)) + rw) * 4 + col;
+      if (idx < int(Load32(base, grid + 0x30))) {
+        const bool click = g_left_clicks.load() > 0;
+        const bool pm = std::abs(mx - lgx) > 3.0f || std::abs(my - lgy) > 3.0f;
+        if (pm || click) {
+          lgx = mx; lgy = my;
+          if (int(Load32(base, grid + 0x34)) != idx) {
+            ctx.r3.u64 = grid;
+            ctx.r4.u64 = uint32_t(idx);
+            __imp__sub_8238A280(ctx, base);
+            if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: linx tile {} selected", idx);
+          }
+        }
+        if (click) {
+          g_left_clicks = 0;
+          SendKey(ctx, base, dialog, kKeyConfirm);
+          if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click on linx tile {}", idx);
+        }
       }
     }
   }
@@ -1967,6 +2078,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   static int steer_seen = 0, steer_wait = 0;
   static sclock::time_point steer_start{}, steer_sent{};
   static bool steer_probed = false;
+  static bool steer_bright = false;  // BRIGHTNESS: its fill is not drawn by the slider call; its value is the byte at dialog + 0x138 (0 to 100)
   const bool down = g_left_down.load();
   if (down && steering) steer_x = mx;
   for (int i = 0; i < left_clicks && over && !hit.list; ++i) {
@@ -1989,6 +2101,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       steer_seen = g_slider_updates.load();
       steer_wait = steer_seen;
       steer_probed = false;
+      steer_bright = Load32(base, dialog) == 0x82049030 && hit.id == 0x2332;
       steer_start = sclock::now();
       steer_sent = steer_start;
       if (log) REXLOG_INFO("[ac4] mouse menu: steering slider {:X} to the pointer", hit.id);
@@ -2062,9 +2175,11 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (steering) {
     const auto now = sclock::now();
     const double target = std::clamp(double(steer_x - track_l) / double(track_r - track_l), 0.0, 1.0);
-    const int updates = g_slider_updates.load();
-    const bool known = updates > steer_seen;
-    const double cur = g_slider_value.load();
+    // (BRIGHTNESS is not drawn through the slider call (its bar is set inline): its value is read from the dialog, and a changed value
+    // counts as the answer to a step. Found by the menu test suite: a click on the bar did nothing.)
+    const int updates = steer_bright ? 1000 + int(base[dialog + 0x138]) : g_slider_updates.load();
+    const bool known = steer_bright ? true : updates > steer_seen;
+    const double cur = steer_bright ? double(base[dialog + 0x138]) / 100.0 : g_slider_value.load();
     const double diff = target - cur;
     auto finish = [&](const char* why) {
       steering = false;

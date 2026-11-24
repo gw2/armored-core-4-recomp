@@ -109,7 +109,7 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'TUNE: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'page dot FINISH'; Steps = (Dot 5); State = @{ garage_page = 5 }; Buttons = @('41B', '41C') }
             @{ Name = 'FINISH: every button takes the focus on hover'; HoverAll = $true }
-            @{ Name = 'page dot BASE'; Steps = (Dot 0); State = @{ garage_page = 0 } }
+            @{ Name = 'page dot BASE'; Steps = ('hover 372,129 700; ' + (Dot 0)); State = @{ garage_page = 0 } }
             @{ Name = 'page arrow right'; Steps = 'go 295,128 1200'; State = @{ garage_page = 1 } }
             @{ Name = 'page arrow left'; Steps = 'go 122,128 1200'; State = @{ garage_page = 0 } }
             @{ Name = 'RB turns to the next page'; Steps = 'pad:e,wait:1.2'; State = @{ garage_page = 1 } }
@@ -200,16 +200,15 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'VIBRATION: a click near the right end of the bar sets it'; Steps = 'go 1030,300 900'; Changes = 'bar:700,300,1260'; Settle = 500; MinDiff = 100 }
             @{ Name = 'INPUT DEVICE: KEYBOARD wakes the MOUSE SPEED row'; Steps = 'hover 400,549 600; go 797,549 900'; Changes = 'txt:830,535,170,28'; Settle = 500 }
             @{ Name = 'MOUSE SPEED: a hover lights the row'; Steps = 'hover 400,596 700'; Log = 'focus' }
-            @{ Name = 'MOUSE SPEED: the left arrow lowers the bar'; Steps = 'go 454,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; Mark = 'c7'; Known = 'MOUSE SPEED only moves with INPUT DEVICE not CONTROLLER and Mouse Look on (KEYBOARD CONFIGURATION, CAMERA); Mouse Look is off here' }
-            @{ Name = 'MOUSE SPEED: the right arrow raises it back'; Steps = 'go 1060,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; Back = 'c7'; Known = 'MOUSE SPEED only moves with INPUT DEVICE not CONTROLLER and Mouse Look on (KEYBOARD CONFIGURATION, CAMERA); Mouse Look is off here' }
-            @{ Name = 'MOUSE SPEED: a click near the left end of the bar sets it'; Steps = 'go 500,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; MinDiff = 100; Known = 'MOUSE SPEED only moves with INPUT DEVICE not CONTROLLER and Mouse Look on (KEYBOARD CONFIGURATION, CAMERA); Mouse Look is off here' }
-            @{ Name = 'MOUSE SPEED: a click near the right end of the bar sets it'; Steps = 'go 1030,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; MinDiff = 100; Known = 'MOUSE SPEED only moves with INPUT DEVICE not CONTROLLER and Mouse Look on (KEYBOARD CONFIGURATION, CAMERA); Mouse Look is off here' }
+            @{ Name = 'MOUSE SPEED: the left arrow lowers the bar'; Steps = 'go 454,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; Mark = 'c7' }
+            @{ Name = 'MOUSE SPEED: the right arrow raises it back'; Steps = 'go 1060,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; Back = 'c7' }
+            @{ Name = 'MOUSE SPEED: a click near the left end of the bar sets it'; Steps = 'go 500,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'MOUSE SPEED: a click near the right end of the bar sets it'; Steps = 'go 1030,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; MinDiff = 100 }
             @{ Name = 'B with changes asks to disregard them'; Steps = 'pad:backspace,wait:2'; Buttons = @('1', '2'); Shot = 'ctl_ask' }
             @{ Name = 'CANCEL keeps the screen'; Steps = 'go 731,382 1800'; Buttons = @('232F', '2331') }
             @{ Name = 'DEFAULT asks to return to default settings'; Steps = 'go 375,644 1800'; Buttons = @('6', '7'); Shot = 'ctl_default' }
             @{ Name = 'NO keeps the screen'; Steps = 'go 731,382 1800'; Buttons = @('232F', '2331') }
-            @{ Name = 'DEFAULT, YES: the game puts its own rows back'; Steps = 'go 375,644 1800; go 546,382 1500'; Buttons = @('232F', '2331'); Shot = 'ctl_default_yes' }
-            @{ Name = 'DEFAULT, YES: INPUT DEVICE goes back to CONTROLLER'; Steps = 'wait 100'; Changes = 'txt:830,535,170,28'; Known = 'the game''''s DEFAULT leaves INPUT DEVICE and MOUSE SPEED (our added rows) as they were' }
+            @{ Name = 'DEFAULT, YES: INPUT DEVICE goes back to CONTROLLER'; Steps = 'go 375,644 1800; go 546,382 1500'; Buttons = @('232F', '2331'); Shot = 'ctl_default_yes'; Changes = 'txt:830,535,170,28'; Settle = 600 }
             @{ Name = 'OK returns to the SYSTEM menu'; Steps = 'go 197,644 500; waitbtn:2328,15'; Buttons = @('2328', '2400'); Shot = 'ctl_ok' }
         )
     }
@@ -241,8 +240,9 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'BRIGHTNESS: a hover lights the row'; Steps = 'hover 500,200 600'; Log = 'focus' }
             @{ Name = 'BRIGHTNESS: the left arrow lowers the bar'; Steps = 'go 420,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; Mark = 'g1' }
             @{ Name = 'BRIGHTNESS: the right arrow raises it back'; Steps = 'go 1074,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; Back = 'g1' }
-            @{ Name = 'BRIGHTNESS: a click on the bar near the left end sets it'; Steps = 'go 460,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100; Known = 'the BRIGHTNESS bar does not follow a click on it (its fill is not seen by the mouse)' }
-            @{ Name = 'BRIGHTNESS: a click at the far right of the bar sets it'; Steps = 'go 1050,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100; Known = 'the BRIGHTNESS bar does not follow a click on it (its fill is not seen by the mouse)' }
+            @{ Name = 'BRIGHTNESS: a click on the bar near the left end sets it'; Steps = 'go 460,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'BRIGHTNESS: a click at the far right of the bar sets it'; Steps = 'go 1050,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'BRIGHTNESS: a click in the middle of the bar sets it there (the other bars are measured against a normal brightness)'; Steps = 'go 755,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100 }
             @{ Name = 'MUSIC: a hover lights the row'; Steps = 'hover 500,277 600'; Log = 'focus' }
             @{ Name = 'MUSIC: the left arrow lowers the bar'; Steps = 'go 420,277 900'; Changes = 'bar:665,277,1275'; Settle = 500; Mark = 'g2' }
             @{ Name = 'MUSIC: the right arrow raises it back'; Steps = 'go 1074,277 900'; Changes = 'bar:665,277,1275'; Settle = 500; Back = 'g2' }
@@ -535,7 +535,13 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'COPY on a new image'; Steps = 'go 430,384 2000'; Shot = 'edit_copy'; Show = $true }
             @{ Name = 'DELETE on a new image'; Steps = 'go 430,454 2000'; Shot = 'edit_delete'; Show = $true }
             @{ Name = 'EDIT opens the image editor'; Steps = 'go 430,314 3500'; Shot = 'edit_editor'; Show = $true }
-            # (the editor's LAYERS list does not follow the pointer: hover and click on a layer do nothing, the wheel works; see ROADMAP)
+            @{ Name = 'editor: a hover on layer row 1 selects it'; Steps = 'hover 200,279 700'; LogRx = 'mouse menu: list row 0 \('; Shot = 'edit_l1' }
+            @{ Name = 'editor: a hover on layer row 3 selects it'; Steps = 'hover 200,479 700'; LogRx = 'mouse menu: list row 2 \('; Shot = 'edit_l3' }
+            @{ Name = 'editor: a hover on layer row 2 selects it'; Steps = 'hover 200,379 700'; LogRx = 'mouse menu: list row 1 \('; Shot = 'edit_l2' }
+            @{ Name = 'editor: a hover on layer row 4 selects it'; Steps = 'hover 200,579 700'; LogRx = 'mouse menu: list row 3 \('; Shot = 'edit_l4' }
+            @{ Name = 'editor: a click on a layer row'; Steps = 'go 200,379 2000'; LogRx = 'mouse menu: click on layer \d+'; Buttons = @('2EFE', '2F02'); Shot = 'edit_lc'; Show = $true }
+            @{ Name = 'the layer menu: every button takes the focus on hover'; HoverAll = $true }
+            @{ Name = 'B closes the layer menu'; Steps = 'pad:backspace,wait:1.5'; Changes = '660,230,200,320'; Shot = 'edit_lb' }
             @{ Name = 'editor: the wheel moves through the layers'; Steps = 'wheel 3 1000'; Shot = 'edit_lw' }
             @{ Name = 'editor: B asks or leaves'; Steps = 'pad:backspace,wait:2'; Shot = 'edit_b'; Show = $true }
         )
@@ -565,9 +571,16 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'CANCEL comes back to the ACSIS menu'; Steps = 'go 731,382 2000'; Buttons = @('FA0', 'FA6') }
             @{ Name = 'TEST, OK starts the craft test; START pauses (CONTINUE, RESTART, TARGET SETTINGS, QUIT TEST)'; Steps = 'go 181,378 2500; go 546,382 500; waitlog:picture: gameplay,40; startuntil:2774'; Shot = 'test_pause'; Buttons = @('2774', '2775', '2776', '2778') }
             @{ Name = 'pause menu: every button takes the focus on hover'; HoverAll = $true }
+            @{ Name = 'RESTART asks a question'; Steps = 'go 632,332 2000'; Log = 'click on 2775'; Shot = 'test_restart_ask'; Show = $true; TopOpen = $true }
+            @{ Name = 'the question: a hover on OK focuses it'; Steps = 'hover 513,382 800'; Log = 'focus 1 at' }
+            @{ Name = 'the question: a hover on CANCEL focuses it'; Steps = 'hover 763,382 800'; Log = 'focus 2 at' }
+            @{ Name = 'the question: the pointer going back and forth between the buttons keeps the game running'; Steps = 'hover 513,382 300; hover 763,382 300; hover 513,382 300; hover 763,382 300; hover 513,382 300; hover 763,382 300'; TopOpen = $true }
+            @{ Name = 'CANCEL closes the question and keeps the pause menu'; Steps = 'go 763,382 2000'; Log = 'click on 2'; Buttons = @('2774', '2775', '2776', '2778') }
             @{ Name = 'CONTINUE resumes'; Steps = 'go 632,248 2000'; Log = 'click on 2774'; Shot = 'test_resumed'; TopOpen = $false }
             @{ Name = 'START pauses again; TARGET SETTINGS closes the menu for the target setup'; Steps = 'startuntil:2774; go 632,416 2500'; Log = 'click on 2776'; Shot = 'test_target'; Buttons = @('271A', '271F') }
             @{ Name = 'B leaves the target settings and START brings the pause menu back'; Steps = 'pad:backspace,wait:2; startuntil:2774'; Buttons = @('2774', '2778'); TopOpen = $true }
+            @{ Name = 'RESTART, OK restarts the test'; Steps = 'go 632,332 2000; go 513,382 500; waitlog:picture: gameplay,40; wait 4000'; Shot = 'test_restarted'; Show = $true }
+            @{ Name = 'START pauses the restarted test'; Steps = 'startuntil:2774'; Buttons = @('2774', '2775', '2776', '2778'); TopOpen = $true }
             @{ Name = 'QUIT TEST asks'; Steps = 'go 632,500 2000'; Log = 'click on 2778'; Shot = 'test_quit_ask'; TopOpen = $true }
             @{ Name = 'QUIT TEST, OK leaves for the ACSIS menu'; Steps = 'go 515,382 6000'; Shot = 'test_quit'; Buttons = @('FA0', 'FA6') }
         )
@@ -578,15 +591,41 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
         LeaveTo = 'BC2'
         Cases = @(
             @{ Name = 'SIMULATOR opens the data pack list'; Steps = 'go 181,325 3000'; Shot = 'sim_open'; TopOpen = $true }
+            @{ Name = 'data packs: a hover on row 4 selects it'; Steps = 'hover 240,555 700'; LogRx = 'mouse menu: list row 3 \(' }
+            @{ Name = 'data packs: a hover on row 2 selects it'; Steps = 'hover 240,335 700'; LogRx = 'mouse menu: list row 1 \(' }
+            @{ Name = 'data packs: a hover on row 3 selects it'; Steps = 'hover 240,445 700'; LogRx = 'mouse menu: list row 2 \(' }
+            @{ Name = 'data packs: a hover on row 1 selects it'; Steps = 'hover 240,225 700'; LogRx = 'mouse menu: list row 0 \(' }
             @{ Name = 'the wheel moves the selection through the packs'; Steps = 'wheel -3 1000'; Shot = 'sim_wheel' }
             @{ Name = 'Y shows the AC list'; Steps = 'middle 640,360 1500'; Shot = 'sim_y'; Log = 'middle button -> Y' }
+            @{ Name = 'LINX list: a hover on tile 1 selects it'; Steps = 'hover 249,222 700'; LogRx = 'mouse menu: linx tile \d+ selected'; Shot = 'sim_g1' }
+            @{ Name = 'LINX list: a hover on tile 2 selects it'; Steps = 'hover 509,307 700'; LogRx = 'mouse menu: linx tile \d+ selected'; Shot = 'sim_g2' }
+            @{ Name = 'LINX list: a hover on tile 3 selects it'; Steps = 'hover 769,392 700'; LogRx = 'mouse menu: linx tile \d+ selected'; Shot = 'sim_g3' }
+            @{ Name = 'LINX list: a hover on tile 4 selects it'; Steps = 'hover 509,477 700'; LogRx = 'mouse menu: linx tile \d+ selected'; Shot = 'sim_g4' }
+            @{ Name = 'LINX list: a hover on tile 5 selects it'; Steps = 'hover 249,477 700'; LogRx = 'mouse menu: linx tile \d+ selected'; Shot = 'sim_g5' }
+            @{ Name = 'LINX list: a hover on tile 6 selects it'; Steps = 'hover 1029,222 700'; LogRx = 'mouse menu: linx tile \d+ selected'; Shot = 'sim_g6' }
+            @{ Name = 'LINX list: the gap between two tiles selects nothing'; Steps = 'hover 380,222 700'; NoLog = 'linx tile' }
+            @{ Name = 'LINX list: a click on a tile presses it'; Steps = 'go 509,307 1500'; Log = 'click on linx tile'; Shot = 'sim_gc' }
+            @{ Name = 'LINX list: B closes the detail and shows the list again'; Steps = 'pad:backspace,wait:1.5'; Shot = 'sim_gb' }
             @{ Name = 'Y goes back to the data packs'; Steps = 'middle 640,360 1500'; Shot = 'sim_y2'; Log = 'middle button -> Y' }
-            @{ Name = 'A on a pack lists its opponents'; Steps = 'pad:space,wait:2'; Shot = 'sim_pack' }
-            @{ Name = 'A on an opponent shows the map list'; Steps = 'pad:space,wait:3'; Shot = 'sim_opp' }
-            @{ Name = 'A on a map asks "Begin combat simulation?"'; Steps = 'pad:space,wait:2.5'; Shot = 'sim_map'; Buttons = @('6', '7') }
+            @{ Name = 'a click on a data pack lists its opponents'; Steps = 'go 240,445 2500'; Shot = 'sim_pack'; Log = 'click on list row 2' }
+            @{ Name = 'opponents: a hover on row 3 selects it'; Steps = 'hover 220,480 700'; LogRx = 'mouse menu: list row 2 \(' }
+            @{ Name = 'opponents: a hover on row 2 selects it'; Steps = 'hover 220,375 700'; LogRx = 'mouse menu: list row 1 \(' }
+            @{ Name = 'opponents: a hover on row 1 selects it'; Steps = 'hover 220,270 700'; LogRx = 'mouse menu: list row 0 \(' }
+            @{ Name = 'opponents: a hover on row 3 selects it'; Steps = 'hover 220,480 700'; LogRx = 'mouse menu: list row 2 \(' }
+
+            @{ Name = 'a click on an opponent shows the map list'; Steps = 'go 220,375 3000'; Shot = 'sim_opp'; Log = 'click on list row 1' }
+            @{ Name = 'maps: a hover on row 3 selects it'; Steps = 'hover 240,457 700'; LogRx = 'mouse menu: list row 2 \(' }
+            @{ Name = 'maps: a hover on row 4 selects it'; Steps = 'hover 240,562 700'; LogRx = 'mouse menu: list row 3 \(' }
+            @{ Name = 'maps: a hover on row 2 selects it'; Steps = 'hover 240,352 700'; LogRx = 'mouse menu: list row 1 \(' }
+            @{ Name = 'maps: a hover on row 1 selects it'; Steps = 'hover 240,247 700'; LogRx = 'mouse menu: list row 0 \(' }
+
+            @{ Name = 'a click on a map asks "Begin combat simulation?"'; Steps = 'go 240,352 2500'; Shot = 'sim_map'; Buttons = @('6', '7') }
             @{ Name = 'NO comes back to the map list'; Steps = 'go 731,382 2000'; Shot = 'sim_no'; TopOpen = $true }
             @{ Name = 'A on the map, YES starts the simulation'; Steps = 'pad:space,wait:2.5; go 546,382 500; waitlog:picture: gameplay,60; wait 5000'; Shot = 'sim_battle'; Show = $true }
             @{ Name = 'START asks "Terminate battle simulation?"'; Steps = 'pad:enter,wait:2.5'; Shot = 'sim_pause'; TopOpen = $true; Buttons = @('1', '2') }
+            @{ Name = 'the question: a hover on OK focuses it'; Steps = 'hover 513,409 800'; Log = 'focus 1 at' }
+            @{ Name = 'the question: a hover on CANCEL focuses it'; Steps = 'hover 763,409 800'; Log = 'focus 2 at' }
+            @{ Name = 'the question: the pointer going back and forth between the buttons keeps the game running'; Steps = 'hover 513,409 300; hover 763,409 300; hover 513,409 300; hover 763,409 300; hover 513,409 300; hover 763,409 300; hover 513,409 300'; TopOpen = $true }
             @{ Name = 'CANCEL goes on with the simulation'; Steps = 'go 763,409 2000'; Shot = 'sim_cancel'; TopOpen = $false }
             @{ Name = 'START again, OK ends the simulation'; Steps = 'pad:enter,wait:2.5; go 513,409 6000'; Shot = 'sim_end'; Show = $true }
         )

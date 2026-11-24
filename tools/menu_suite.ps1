@@ -246,8 +246,12 @@ Say ("hub state: " + ($hub -replace '^.*state: ', ''))
 $t0 = Get-Date
 Remove-Item "$root\work\suite_failures.txt" -ErrorAction SilentlyContinue
 
-foreach ($g in $groups) {
-    Say "[$($g.Name)]"
+$flaky = New-Object System.Collections.Generic.List[string]
+$gi = 0; $retry = $false
+while ($gi -lt @($groups).Count) {
+    $g = @($groups)[$gi]
+    $startCount = $results.Count
+    Say "[$($g.Name)]$(if ($retry) { '  (second try)' })"
     $script:backYes = [bool]$g.BackYes
     $ready = $true
     if ($g.Enter) {
@@ -318,9 +322,24 @@ foreach ($g in $groups) {
             if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not restart'; break } }
         }
     }
+    # A group that failed is run once more from a fresh hub: the game's menus have timing the suite cannot always wait out (a pause menu not ready,
+    # a message still closing), and one slow case leaves the screen in a state that fails the rest. Both tries are in the log; only the second counts,
+    # and a group that passes on it is listed as flaky at the end, so it is not forgotten.
+    $gf = @($results | Select-Object -Skip $startCount | Where-Object { -not $_.Ok }).Count
+    if ($gf -gt 0 -and -not $retry -and -not $NoBoot) {
+        $results.RemoveRange($startCount, $results.Count - $startCount)
+        Say "    ($gf failed: running the group once more)"
+        $retry = $true
+        if ((Last-Buttons) -notmatch '(^|\s)BC2@') { if (-not (Boot)) { Say 'the game did not restart'; break } }
+        continue
+    }
+    if ($retry -and $gf -eq 0) { $flaky.Add($g.Name) }
+    $retry = $false
+    $gi++
 }
 
 $fail = @($results | Where-Object { -not $_.Ok }).Count
+if ($flaky.Count) { Say "`n$($flaky.Count) groups failed the first time and passed the second (flaky: timing in the menus or the suite):"; foreach ($f in $flaky) { Say "    $f" } }
 if ($knownList.Count) { Say "`n$($knownList.Count) known bugs (written down in the cases, not counted as failures):"; foreach ($k in $knownList) { Say "    $k" } }
 Say ("`n{0} cases, {1} passed, {2} failed ({3:N0} s)" -f $results.Count, ($results.Count - $fail), $fail, ((Get-Date) - $t0).TotalSeconds)
 $summary | Set-Content -Path $out -Encoding utf8

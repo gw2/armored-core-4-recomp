@@ -259,6 +259,14 @@ std::chrono::steady_clock::time_point g_sub_busy_until{};
 }  // namespace
 
 bool Ac4ControlMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, uint32_t code) {
+  // B with changes asks whether to disregard them (message 0x800E, tag 3: OK is id 1, CANCEL id 2). The back command closed the screen's
+  // state before the question; CANCEL keeps the screen, so the state comes back (OK, the arrows and DEFAULT all stopped working after a
+  // CANCEL before; found by the menu test suite).
+  if (!g_open && g_dialog && control_id == 2 && (code >> 16) == 0x800E && (code & 0xFFFF) == 3 && ctx.r3.u32 == g_dialog) {
+    g_open = true;
+    REXLOG_INFO("[ac4] control options: back cancelled, the screen stays");
+    return false;
+  }
   if (!g_open) {
     return false;
   }
@@ -288,6 +296,14 @@ bool Ac4ControlMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id
     g_in_sub_screen = false;
     return false;
   }
+  // DEFAULT's question answered YES (message 0x800E, tag 7, from the prompt's YES button, id 6) for this dialog: the game puts its own rows back
+  // and the two rows added here follow. Found by the menu test suite (INPUT DEVICE and MOUSE SPEED stayed as they were).
+  if (control_id == 6 && (code >> 16) == 0x800E && (code & 0xFFFF) == 7 && r3 == g_dialog) {
+    for (int row = 0; row < kAc4ControlRowCount; ++row) g_pending[row] = Settings()[row].fallback;
+    ShowValues(ctx, base);
+    REXLOG_INFO("[ac4] control options: DEFAULT answered YES (our two rows put back)");
+    return false;
+  }
   if (control_id == kBackCommand) {
     if (g_in_sub_screen) {  // the sub-screen's back: not ours
       g_in_sub_screen = false;
@@ -308,14 +324,8 @@ bool Ac4ControlMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id
     Ac4SaveSettings(FileValues());
     g_open = false;
     REXLOG_INFO("[ac4] control options: settings kept and saved");
-  } else if (control_id == kDefaultButton) {
-    for (int row = 0; row < kAc4ControlRowCount; ++row) g_pending[row] = Settings()[row].fallback;
-    ShowValues(ctx, base);
-    // The game's own DEFAULT handler of this screen crashed the game (a write to guest 0: it walks all the rows, and the two added ones have no
-    // data of the game's kind), so it is not run: DEFAULT sets INPUT DEVICE and MOUSE SPEED back (OK keeps them). Found by the menu test suite.
-    REXLOG_INFO("[ac4] control options: DEFAULT (our two rows only)");
-    return true;
   }
+  // DEFAULT asks its question first (the game's); the YES answer is handled above.
   return false;
 }
 
@@ -364,12 +374,8 @@ REX_HOOK_RAW(sub_823B1C18) {
       static clock::time_point ignore_until{};
       if ((left || right) && clock::now() >= ignore_until) {
         ignore_until = clock::now() + std::chrono::milliseconds(250);
-        if (row == 1 && (g_pending[0] == 0 || !MouseLookOn())) {  // MOUSE SPEED: no mouse without the keyboard or Mouse Look
-          ctx.r3.u64 = g_dialog;
-          ctx.r4.u64 = message;
-          ctx.lr = lr;
-          return;
-        }
+        // (MOUSE SPEED moves whatever INPUT DEVICE and Mouse Look say: the value is only used when the mouse is. It was locked before, and the menu
+        // test suite found a bar that did not answer.)
         const Setting& s = Settings()[row];
         const int count = int(s.options.size());
         // A slider stops at its ends; a selector wraps round.

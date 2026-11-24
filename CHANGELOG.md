@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.24
+
+The three bugs that 0.5.23 had written down as Known are fixed, and the mouse reaches the lists that were still missing.
+
+- Fixed: the BRIGHTNESS bar on GAME OPTIONS follows a click (its value is read from the dialog, the bar is drawn inline); the MOUSE SPEED bar on CONTROL OPTIONS steps with the mouse whether or not Mouse Look is on; DEFAULT on CONTROL OPTIONS now shows the game's question, YES puts our two rows back (INPUT DEVICE and MOUSE SPEED) and CANCEL after B keeps the screen open.
+- New mouse input: the SIMULATOR lists (data packs, opponents, maps) select on hover and open on a click; the ALL LINX DATA grid (tiles select on hover, a click opens the detail); the layer rows of the image editor (hover selects, a click opens the layer menu). The emblem grid is found even when it sits far from its dialog in a long run (one wider search per dialog, never repeated: a search every frame starved the title screen).
+- Menu suite: 536 cases. A group that fails is run once more from a fresh hub and only the second try counts; the groups that passed the second time are listed as flaky. New cases for the SIMULATOR lists and LINX grid, the layer rows, the TEST restart question, the Terminate question.
+- Not reproduced: two crashes seen while hovering the OK button of "Terminate battle simulation?" and on RESTART in the TEST pause; stress cases are in the suite.
+- Still known: a key change waits for a real keyboard key, which the suite never presses.
+
 ## 0.5.23
 
 Every menu option now has a case that checks its result, and the bugs that turned up are fixed.
