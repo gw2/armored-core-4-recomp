@@ -102,7 +102,7 @@ function Back-To([string]$id, [int]$max = 5) {
     for ($i = 0; $i -lt $max; $i++) {
         $bl = Last-Buttons
         if ($bl -match ("(^|\s)" + $id + "@")) { return $true }
-        if ($bl -match '^dialog_vtable=82047908 6@\d+,\d+,\d+,\d+ 7@\d+,\d+,\d+,\d+$') { Run-Steps 'go 731,382 2200' }   # (a YES / NO question of two buttons: NO is the right one)
+        if ($bl -match '^dialog_vtable=82047908 6@\d+,\d+,\d+,\d+ 7@\d+,\d+,\d+,\d+$') { Run-Steps $(if ($script:backYes) { 'go 546,382 2200' } else { 'go 731,382 2200' }) }   # (a YES / NO question of two buttons: NO leaves things as they are; a group that leaves a screen with "Cancel editing?" says BackYes)
         elseif ($bl -match '(^|\s)6@\d+,\d+,\d+,\d+ 7@') { Run-Steps 'go 638,382 2200' }
         elseif ($bl -match '^dialog_vtable=82047908 1@\d+,\d+,\d+,\d+ 2@') { Nav-Keys 'wait:0.8,space,wait:1.6' | Out-Null }   # a two-button question (OK / CANCEL, YES / NO): the first button, the one the game has focused
         else { Nav-Keys 'wait:0.8,backspace,wait:1.4' | Out-Null }
@@ -248,6 +248,7 @@ Remove-Item "$root\work\suite_failures.txt" -ErrorAction SilentlyContinue
 
 foreach ($g in $groups) {
     Say "[$($g.Name)]"
+    $script:backYes = [bool]$g.BackYes
     $ready = $true
     if ($g.Enter) {
         $from = LogCount

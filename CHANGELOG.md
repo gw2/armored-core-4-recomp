@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.23
+
+Every menu option now has a case that checks its result, and the bugs that turned up are fixed.
+
+"A test for every menu option" had been read as "the screens on my list". This pass went through the game screen by screen instead, and a case now says what the option must DO (a page changes, a row takes the focus, a value or bar changes, a question appears), not only that the click found a target.
+
+- New kinds of check in tools\menu_suite.ps1: `Changes` / `Same` (a part of the picture changed / did not: a page plate, a value, a category name; `txt:` compares only the light letters, `bar:` the length of a slider's fill, `hl:` the orange highlight), `Mark` / `Back` (a value is back to how it was), `MinDiff`, `TopOpen`, `Known` (a bug that is written down: shown as KNOWN and not counted as a failure), and the steps `pad2:` (a second virtual pad), `x2` (side button 2), `waitbtn:`, `waitlog:` and `startuntil:`.
+- Covered now, with results: the mission pages (the title plate's arrows through MISSION LIST and Chapters 1 to 6, LB / RB, the mission tiles, the chapter rows, START's key guide), the SCHEMATICS list (every category, rows, Y, X, the wheel), every SYSTEM screen (CONTROL OPTIONS, CONTROLLER CONFIGURATION, KEYBOARD CONFIGURATION, GAME OPTIONS, VIDEO OPTIONS with all eleven rows, REGULATIONS, SAVE / LOAD / DELETE), the assembly screen (every row of BASE, BOOSTER and WEAPON with its picker, the page dots), PAINT COLOR (every row of ALL), SYSTEM LINK, SPLIT-SCREEN, the part window, the tuning panel, the EMBLEM and EDIT IMAGE grids, SIMULATOR, TEST, TUTORIAL and the ONLINE forms.
+- Fixed: the SCHEMATICS category arrows did nothing with the mouse; CONTROLLER CONFIGURATION and KEYBOARD CONFIGURATION could not be opened with the mouse, and their group arrows and the key rows did nothing; CONTROL OPTIONS crashed the game on OK and DEFAULT with the mouse (and the game's own DEFAULT crashed it too: it now sets our two rows back and does not run); the SELL / DISPLAY window's mouse input broke the WEAPON page once more (it is told apart by its SELL button now).
+- Known, written down in the cases: the BRIGHTNESS bar does not follow a click on it; MOUSE SPEED only moves with Mouse Look on; DEFAULT on CONTROL OPTIONS leaves INPUT DEVICE and MOUSE SPEED as they were; a key change waits for a real keyboard key, which the suite never presses.
+- Not tested by a result (3D scenes, no state to read): the AC model, the part pictures themselves, and everything inside a mission.
+
 ## 0.5.22
 
 The menu test suite covers the screens it left out (209 cases, about 30 minutes), and four mouse bugs it found are fixed.

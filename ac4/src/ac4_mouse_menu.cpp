@@ -2035,7 +2035,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       // DECAL's tile menu (SELECT / MOVE / LEVEL UP / LEVEL DOWN / REMOVE): its owner takes A as a key.
       SendKey(ctx, base, Load32(base, hit.control + 0xC), key);
       if (log) REXLOG_INFO("[ac4] mouse menu: DECAL menu {:X} via key to its owner", hit.id);
-    } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && ((hit.id >= 0x2700 && hit.id <= 0x27FF) || hit.id == 0x2337 || hit.id == 0x2432 || hit.id == 0x232F || hit.id == 0x2331 || (hit.id >= 0x2441 && hit.id <= 0x2446) || (Load32(base, dialog) == kPromptVtable && MissionPauseMenuUp(base)))) {
+    } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && ((hit.id >= 0x2700 && hit.id <= 0x27FF) || hit.id == 0x2337 || hit.id == 0x2432 || ((hit.id == 0x232F || hit.id == 0x2331) && Load32(base, dialog) == 0x82048FE8) || (hit.id >= 0x2441 && hit.id <= 0x2446) || (Load32(base, dialog) == kPromptVtable && MissionPauseMenuUp(base)))) {
       // (CONTROLLER CONFIGURATION, 0x2337, and KEYBOARD CONFIGURATION, 0x2432, of CONTROL OPTIONS opened nothing with a direct press, and its OK,
       // 0x232F, crashed the game (a write to guest 0): found by the menu test suite; the pad's A does all three. DEFAULT, 0x2331, is the pad's
       // too, so CONTROL OPTIONS' DEFAULT acts the same with the mouse as with the pad.)
