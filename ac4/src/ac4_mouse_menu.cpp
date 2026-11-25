@@ -1527,6 +1527,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   // The image list's tiles: hover selects the tile under the pointer (the game's own set-selection call), a click presses it.
   if (const uint32_t il = ImageList(base, dialog)) {
     const int32_t shown = int32_t(Load32(base, il + 0x38)), total = int32_t(Load32(base, il + 0x3C)), first = std::max(int32_t(Load32(base, il + 0x40)), 0);
+    // The arrows above and below the tiles (drawings): a click steps the selection one tile, as Up and Down do. Found by the menu test suite.
+    if (inside && g_left_clicks.load() > 0 && mx >= 176.0f && mx <= 226.0f && ((my >= 206.0f && my <= 234.0f) || (my >= 634.0f && my <= 662.0f))) {
+      g_left_clicks = 0;
+      const bool up = my < 400.0f;
+      PushKey(up ? kKeyUp : kKeyDown);
+      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: image list arrow {}", up ? "up" : "down");
+    }
     const int row = int(std::floor((my - 238.0f) / 100.0f));
     if (inside && mx >= 162.0f && mx <= 243.0f && my >= 238.0f && row >= 0 && row < shown && (my - 238.0f) - 100.0f * row <= 82.0f && first + row < total) {
       const int32_t index = first + row;
@@ -1564,6 +1571,15 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     const int first = int(Load32(base, ig + 0x6C));
     static float gx = -1000, gy = -1000;
+    // The arrows above and below the grid (drawings): a click moves the selection a row, as the wheel does. Found by the menu test suite.
+    if (inside && g_left_clicks.load() > 0 && mx >= 406.0f && mx <= 452.0f && ((my >= 138.0f && my <= 168.0f) || (my >= 614.0f && my <= 644.0f))) {
+      g_left_clicks = 0;
+      const bool up = my < 400.0f;
+      const int cur = int(Load32(base, ig + 0x34)), cnt2 = int(Load32(base, ig + 0x30));
+      const int tgt = std::clamp(cur + (up ? -6 : 6), 0, std::max(cnt2 - 1, 0));
+      if (tgt != cur) { ctx.r3.u64 = ig; ctx.r4.u64 = uint32_t(tgt); __imp__sub_8238A280(ctx, base); }
+      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: image grid arrow {} (tile {} -> {})", up ? "up" : "down", cur, tgt);
+    }
     if (col >= 0 && rw >= 0) {
       const bool click = g_left_clicks.load() > 0;
       const bool pm = std::abs(mx - gx) > 3.0f || std::abs(my - gy) > 3.0f;
@@ -1692,6 +1708,17 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
           g_left_clicks = 0;
           SendRootCommand(ctx, base, 0x834A);
         }
+      }
+      // The two small arrows above and below the grid (they are drawings) turn the page, as the wheel does. Found by the menu test suite.
+      if (inside && g_left_clicks.load() > 0 && mx >= 372.0f && mx <= 420.0f && ((my >= 454.0f && my <= 482.0f) || (my >= 634.0f && my <= 662.0f))) {
+        g_left_clicks = 0;
+        const bool up = my < 560.0f;
+        const int col = int(Load32(base, dialog + 0x2F8));
+        ctx.r3.u64 = dialog + 0x2C0;
+        ctx.r4.u64 = uint32_t(up ? col : 12 + col);
+        __imp__sub_8238A280(ctx, base);
+        CallKeyHandler(ctx, base, dialog, up ? kKeyUp : kKeyDown);
+        if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: COLOR SET page arrow {}", up ? "up" : "down");
       }
     }
   }
@@ -1979,9 +2006,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     if (selector) {
       focus(0x413, selector);
-      if (focused_id >= 0x97 && focused_id <= 0x9C) for (uint32_t k = focused_id - 0x97 + 1; k > 0; --k) PushKey(kKeyUp);
       if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER group selector left arrow -> key {:X}", kKeyLeft);
-      StabSelectorKey(ctx, base, dialog, kKeyLeft);
+      if (focused_id >= 0x97 && focused_id <= 0x9C) {
+        for (uint32_t k = focused_id - 0x97 + 1; k > 0; --k) PushKey(kKeyUp);
+        PushKey(kKeyLeft);
+      } else {
+        StabSelectorKey(ctx, base, dialog, kKeyLeft);
+      }
       --left_clicks;
     }
   }
@@ -2033,8 +2064,14 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const int vmax[2][3] = {{255, 255, 255}, {360, 100, 100}};
     auto step_to = [&](int rw, int target) {
       // The panel's own key handler moves the focused row by one per call; a burst per frame follows the pointer.
+      // (One step every 20 ms, like a held key: steps in a burst, 24 in a frame and still 3, wrote through a null pointer in the game now and then.
+      // Found by the menu test suite, a click on a bar crashed the game.)
+      static auto last_step = std::chrono::steady_clock::time_point{};
+      const auto now = std::chrono::steady_clock::now();
+      if (now - last_step < std::chrono::milliseconds(20)) return;
+      last_step = now;
       const int cur = value_of(rw);
-      for (int k = 0; k < std::min(std::abs(target - cur), 24); ++k) CallKeyHandler(ctx, base, panel, cur < target ? kKeyRight : kKeyLeft);
+      if (cur != target) CallKeyHandler(ctx, base, panel, cur < target ? kKeyRight : kKeyLeft);
     };
     if (row >= 0 && (moved || left_clicks > 0)) {
       ctx.r3.u64 = panel;
@@ -2054,10 +2091,19 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
       if (log) REXLOG_INFO("[ac4] mouse menu: PAINT slider row {} clicked at {:.0f}", row, mx);
     }
+    // (A click is over in a few frames, and a burst of steps per frame cannot be longer than three without the game's handler writing through a
+    // null pointer: found by the menu test suite, a click on the bar crashed the game. The target is kept after the button is up and the
+    // steps go on, three a frame, until the value is there.)
+    static int pend_row = -1, pend_target = 0, pend_frames = 0;
+    static uint32_t pend_dialog = 0;
     if (dragging && drag_row >= 0) {
       const float f = std::clamp((mx - 236.0f) / (595.0f - 236.0f), 0.0f, 1.0f);
       const int target = int(std::lround(f * vmax[mode][drag_row]));
+      pend_row = drag_row; pend_target = target; pend_dialog = dialog; pend_frames = 0;
       if (value_of(drag_row) != target) step_to(drag_row, target);
+    } else if (pend_row >= 0) {
+      if (pend_dialog != dialog || !PlausibleGuestPointer(panel) || value_of(pend_row) == pend_target || ++pend_frames > 2000) pend_row = -1;
+      else step_to(pend_row, pend_target);
     }
   }
   // PAINT's EDIT COLOR mode arrows (beside RGB / HSV / PALLET): Left / Right on the mode row, which a press of the right
@@ -2119,10 +2165,15 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (selector) {
         focus(0x413, selector);
         // From a row (its part window open) the pad goes Up to the selector first; the keys are queued in order.
-        if (focused_id >= 0x97 && focused_id <= 0x9C) for (uint32_t k = focused_id - 0x97 + 1; k > 0; --k) PushKey(kKeyUp);
         const uint32_t key = mx > 200.0f ? kKeyRight : kKeyLeft;
         if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER group selector arrow -> key {:X}", key);
-        StabSelectorKey(ctx, base, dialog, key);
+        if (focused_id >= 0x97 && focused_id <= 0x9C) {
+          // (From a row the Ups and the step are queued together: a direct step before the Ups have run was lost. Found by the menu test suite.)
+          for (uint32_t k = focused_id - 0x97 + 1; k > 0; --k) PushKey(kKeyUp);
+          PushKey(key);
+        } else {
+          StabSelectorKey(ctx, base, dialog, key);
+        }
         continue;
       }
     }
@@ -2139,7 +2190,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     // A control with no id of its own (the keyboard screen's group selector) steps with the shoulder buttons.
     const bool tab =hit.id == kTabId || (hit.id == 0 && hit.right - hit.left < 300.0f && hit.bottom - hit.top < 60.0f);
     // (A selector row of about 650 wide, the match RULES row, keeps its value between two arrows in the right quarter, not at its ends.)
-    const float split = (hit.right - hit.left > 600.0f && hit.right - hit.left < 700.0f) ? hit.left + 0.75f * (hit.right - hit.left) : (hit.left + hit.right) * 0.5f;
+    // (PAINT's PATTERN row, 564 wide, is the same: its left arrow is right of the middle. Found by the menu test suite: the left arrow stepped on.)
+    const float split = (hit.right - hit.left > 540.0f && hit.right - hit.left < 700.0f) ? hit.left + 0.75f * (hit.right - hit.left) : (hit.left + hit.right) * 0.5f;
     const bool right_half = mx >= split;
     const uint32_t key = tab ? (right_half ? kKeyRB : kKeyLB) : !row ? kKeyConfirm : (right_half ? kKeyRight : kKeyLeft);
     if (log) REXLOG_INFO("[ac4] mouse menu: click on {:X} -> key {:X}", hit.id, key);
@@ -2148,7 +2200,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       // DECAL's tile menu (SELECT / MOVE / LEVEL UP / LEVEL DOWN / REMOVE): its owner takes A as a key.
       SendKey(ctx, base, Load32(base, hit.control + 0xC), key);
       if (log) REXLOG_INFO("[ac4] mouse menu: DECAL menu {:X} via key to its owner", hit.id);
-    } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && ((hit.id >= 0x2700 && hit.id <= 0x27FF) || hit.id == 0x2337 || hit.id == 0x2432 || ((hit.id == 0x232F || hit.id == 0x2331) && Load32(base, dialog) == 0x82048FE8) || (hit.id >= 0x2441 && hit.id <= 0x2446) || (Load32(base, dialog) == kPromptVtable && MissionPauseMenuUp(base)))) {
+    } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && ((hit.id >= 0x2700 && hit.id <= 0x27FF) || hit.id == 0x2337 || hit.id == 0x2432 || ((hit.id == 0x9B || hit.id == 0x9C) && Load32(base, dialog) == 0x82044628) || ((hit.id == 0x232F || hit.id == 0x2331) && Load32(base, dialog) == 0x82048FE8) || (hit.id >= 0x2441 && hit.id <= 0x2446) || (Load32(base, dialog) == kPromptVtable && MissionPauseMenuUp(base)))) {
       // (CONTROLLER CONFIGURATION, 0x2337, and KEYBOARD CONFIGURATION, 0x2432, of CONTROL OPTIONS opened nothing with a direct press, and its OK,
       // 0x232F, crashed the game (a write to guest 0): found by the menu test suite; the pad's A does all three. DEFAULT, 0x2331, is the pad's
       // too, so CONTROL OPTIONS' DEFAULT acts the same with the mouse as with the pad.)

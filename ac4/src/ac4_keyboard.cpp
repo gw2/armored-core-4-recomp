@@ -780,7 +780,11 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         if (ImGui::IsMouseClicked(0)) {
           ses.row = r;
           const int f = field_of_row(r);
-          const float mid = (row_rect(r).first.x + row_rect(r).second.x) * 0.5f + 100.0f * sc;
+          // (The value is drawn right-aligned between its two arrows: the left half of the value is the left arrow. The click was matched to the
+          // middle of the row, so the drawn left arrow stepped the wrong way. Found by the menu test suite.)
+          const std::string mv = std::string("<  ") + kModeNames[ses.conn.mode] + "  >";
+          const float vw = font.CalcTextSizeA(26.0f * sc, 1e9f, 0.0f, mv.c_str()).x;
+          const float mid = row_rect(r).second.x - 24.0f * sc - vw * 0.5f;
           if (f == 0) form_move(io.MousePos.x < mid ? -1 : 1, 0);
           else activate(r, 0);
         }

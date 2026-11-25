@@ -102,8 +102,8 @@ function Back-To([string]$id, [int]$max = 5) {
     for ($i = 0; $i -lt $max; $i++) {
         $bl = Last-Buttons
         if ($bl -match ("(^|\s)" + $id + "@")) { return $true }
-        if ($bl -match '^dialog_vtable=82047908 6@\d+,\d+,\d+,\d+ 7@\d+,\d+,\d+,\d+$') { Run-Steps $(if ($script:backYes) { 'go 546,382 2200' } else { 'go 731,382 2200' }) }   # (a YES / NO question of two buttons: NO leaves things as they are; a group that leaves a screen with "Cancel editing?" says BackYes)
-        elseif ($bl -match '(^|\s)6@\d+,\d+,\d+,\d+ 7@') { Run-Steps 'go 638,382 2200' }
+        if ($bl -match '^dialog_vtable=82047908 6@\d+,\d+,\d+,\d+ 7@\d+,\d+,\d+,\d+$') { Run-Steps $(if ($script:backYes) { 'wait 700; hover 546,382 700; go 546,382 2200' } else { 'wait 700; hover 731,382 700; go 731,382 2200' }) }   # (a YES / NO question of two buttons: NO leaves things as they are; a group that leaves a screen with "Cancel editing?" says BackYes)
+        elseif ($bl -match '(^|\s)6@\d+,\d+,\d+,\d+ 7@') { Run-Steps 'wait 700; hover 638,382 700; go 638,382 2200' }
         elseif ($bl -match '^dialog_vtable=82047908 1@\d+,\d+,\d+,\d+ 2@') { Nav-Keys 'wait:0.8,space,wait:1.6' | Out-Null }   # a two-button question (OK / CANCEL, YES / NO): the first button, the one the game has focused
         else { Nav-Keys 'wait:0.8,backspace,wait:1.4' | Out-Null }
     }
@@ -299,6 +299,7 @@ while ($gi -lt @($groups).Count) {
                 if ($c.Changes -and $diff -lt $(if ($c.MinDiff) { [int]$c.MinDiff } else { 6 })) { $problems += "the picture part $regionSpec did not change ($diff points differ)" }
                 if ($c.Same -and $diff -ge 6) { $problems += "the picture part $regionSpec changed ($diff points differ)" }
                 if ($c.Back) { $d2 = Region-Diff $script:marks[$c.Back] $regAfter; if ($d2 -ge 6) { $problems += "the picture part $regionSpec is not back to how it was ($d2 points differ)" } }
+                if ($c.NotBack) { $d3 = Region-Diff $script:marks[$c.NotBack] $regAfter; if ($d3 -lt 6) { $problems += "the picture part $regionSpec is still how it was ($d3 points differ)" } }
             }
             if ($c.Shot) { Nav-Shot "suite_$($c.Shot)" | Out-Null }
             if ($c.BackTo) { if (-not (Back-To $c.BackTo)) { $problems += "B did not get back to button $($c.BackTo): $(Last-Buttons)" } }

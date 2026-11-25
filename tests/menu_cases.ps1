@@ -46,7 +46,7 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'MISSION LIST: a click on a tile asks "Accept this mission?"'; Steps = 'go 539,290 2500'; Shot = 'ml_click'; Buttons = @('1', '2') }
             @{ Name = 'CANCEL comes back to the list'; Steps = 'go 731,382 2000'; TopOpen = $false; Shot = 'ml_cancel' }
             @{ Name = 'a click on the first tile asks too'; Steps = 'go 249,193 2500'; Buttons = @('1', '2') }
-            @{ Name = 'B closes the question'; Steps = 'pad:backspace,wait:2'; TopOpen = $false }
+            @{ Name = 'B closes the question'; Steps = 'wait 800; pad:backspace,wait:2'; TopOpen = $false }
             @{ Name = 'title arrow right: MISSION LIST -> Chapter 1'; Steps = 'go 519,74 1500'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg0'; Log = 'mission title arrow next' }
             @{ Name = 'title arrow right on Chapter 1: no further page'; Steps = 'go 640,74 1500'; Same = '220,45,670,60'; Settle = 900; Shot = 'mpg1'; Log = 'mission title arrow next' }
             @{ Name = 'title arrow left: Chapter 1 -> MISSION LIST'; Steps = 'go 102,74 1500'; Changes = '220,45,670,60'; Settle = 900; Shot = 'mpg2'; Log = 'mission title arrow previous' }
@@ -491,6 +491,99 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
         )
     }
     @{
+        Name = 'PAINT COLOR: COLOR SET grid, asserted'
+        BackYes = $true
+        Enter = 'go 1119,424 3500; go 181,272 3500; go 200,166 2500; go 200,210 2500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'COLOR SET opens its grid'; Steps = 'go 200,235 2500'; ButtonsNot = @('1FB8'); Shot = 'cs_open' }
+            @{ Name = 'hover tile 2 (row 1, column 2) selects it and shows its colors'; Steps = 'hover 325,498 1500'; LogRx = 'colour set tile 1 selected'; Changes = '655,175,125,28'; Shot = 'cs_h2' }
+            @{ Name = 'hover tile 7 (row 2, column 3)'; Steps = 'hover 465,538 1500'; LogRx = 'colour set tile 6 selected'; Changes = '655,175,125,28'; Shot = 'cs_h7' }
+            @{ Name = 'hover tile 12 (row 3, column 4)'; Steps = 'hover 605,578 1500'; LogRx = 'colour set tile 11 selected'; Changes = '655,175,125,28'; Shot = 'cs_h12' }
+            @{ Name = 'hover tile 13 (row 4, column 1)'; Steps = 'hover 185,618 1500'; LogRx = 'colour set tile 12 selected'; Changes = '655,175,125,28'; Shot = 'cs_h13' }
+            @{ Name = 'hover tile 1 (row 1, column 1)'; Steps = 'hover 185,498 1500'; LogRx = 'colour set tile 0 selected'; Changes = '655,175,125,28'; Shot = 'cs_h1' }
+            @{ Name = 'hover the gap between two tiles changes nothing'; Steps = 'hover 255,498 800'; NoLog = 'colour set tile' }
+            @{ Name = 'the wheel turns the page on (1 / 4 to 2 / 4)'; Steps = 'wheel -3 1500'; Log = 'wheel turns the COLOR SET page on'; Changes = '830,632,80,25'; Shot = 'cs_p2' }
+            @{ Name = 'the wheel turns the page back'; Steps = 'wheel 3 1500'; Log = 'wheel turns the COLOR SET page back'; Changes = '830,632,80,25'; Shot = 'cs_p1' }
+            @{ Name = 'the down arrow turns the page on'; Steps = 'go 395,648 1500'; Log = 'COLOR SET page arrow down'; Changes = '830,632,80,25'; AllowMiss = $true; Shot = 'cs_ad' }
+            @{ Name = 'the up arrow turns the page back'; Steps = 'go 395,468 1500'; Log = 'COLOR SET page arrow up'; Changes = '830,632,80,25'; AllowMiss = $true; Shot = 'cs_au' }
+            @{ Name = 'a click on tile 2 applies its colors to the AC'; Steps = 'go 325,498 2000'; Log = 'colour set tile 1 clicked'; Changes = '1000,140,420,540'; Shot = 'cs_click' }
+            @{ Name = 'B returns to the ALL list'; Steps = 'wait 100'; BackTo = '1FB8' }
+        )
+    }
+    @{
+        Name = 'PAINT COLOR: PATTERN, asserted'
+        BackYes = $true
+        Enter = 'go 1119,424 3500; go 181,272 3500; go 200,166 2500; go 200,210 2500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'PATTERN opens its row'; Steps = 'go 200,289 2500'; ButtonsNot = @('1FB9'); Shot = 'pt_open' }
+            @{ Name = 'the right arrow changes the pattern'; Steps = 'go 658,540 1500'; Changes = 'txt:710,525,110,30'; Settle = 500; Mark = 'pt0'; AllowMiss = $true; Shot = 'pt_r' }
+            @{ Name = 'the right arrow again'; Steps = 'go 658,540 1500'; Changes = 'txt:710,525,110,30'; Settle = 500; Mark = 'pt1'; AllowMiss = $true; Shot = 'pt_r2' }
+            @{ Name = 'the left arrow steps back to the first pattern'; Steps = 'go 417,540 1500'; Changes = 'txt:710,525,110,30'; Settle = 500; Back = 'pt1'; AllowMiss = $true; Shot = 'pt_l1' }
+            @{ Name = 'the left arrow again brings back NORMAL'; Steps = 'go 417,540 1500'; Changes = 'txt:710,525,110,30'; Settle = 500; Back = 'pt0'; AllowMiss = $true; Shot = 'pt_l' }
+            @{ Name = 'B returns to the ALL list'; Steps = 'wait 100'; BackTo = '1FB9' }
+        )
+    }
+    @{
+        Name = 'PAINT COLOR: EDIT COLOR (MAIN to DEVICE), asserted'
+        BackYes = $true
+        Enter = 'go 1119,424 3500; go 181,272 3500; go 200,166 2500; go 200,210 2500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'MAIN opens EDIT COLOR with RGB, HSV and PALLET'; Steps = 'go 200,343 2500'; ButtonsNot = @('1FBA'); Shot = 'ec_open' }
+            @{ Name = 'a click in the middle of the Red bar sets it'; Steps = 'go 415,528 1500'; Changes = '845,515,60,28'; Settle = 500; Shot = 'ec_red'; AllowMiss = $true }
+            @{ Name = 'a click on the left end of the Green bar sets it'; Steps = 'go 250,580 1500'; Changes = '845,567,60,28'; Settle = 500; Shot = 'ec_green'; AllowMiss = $true }
+            @{ Name = 'a click near the right end of the Blue bar sets it'; Steps = 'go 580,631 1500'; Changes = '845,618,60,28'; Settle = 500; Shot = 'ec_blue'; AllowMiss = $true }
+            @{ Name = 'the Red right arrow steps the value'; Steps = 'go 612,528 1200'; Changes = '845,515,60,28'; Settle = 500; Shot = 'ec_rr'; AllowMiss = $true }
+            @{ Name = 'the Red left arrow steps it back'; Steps = 'go 218,528 1200'; Changes = '845,515,60,28'; Settle = 500; Shot = 'ec_rl'; AllowMiss = $true }
+            @{ Name = 'HSV changes the rows to hue, saturation and value'; Steps = 'go 394,476 1500'; Changes = '330,515,100,28'; Settle = 500; Mark = 'ecm'; Shot = 'ec_hsv' }
+            @{ Name = 'a click on the first HSV bar sets it'; Steps = 'go 415,528 1500'; Changes = '845,515,60,28'; Settle = 500; Shot = 'ec_hsv_bar'; AllowMiss = $true }
+            @{ Name = 'PALLET shows the grid of color tiles'; Steps = 'go 493,476 2000'; Changes = '330,500,600,160'; Shot = 'ec_pallet' }
+            @{ Name = 'RGB brings the three rows back'; Steps = 'go 296,476 1800'; Changes = '330,500,600,160'; Shot = 'ec_rgb' }
+            @{ Name = 'the mode right arrow goes to HSV'; Steps = 'go 561,476 1500'; Changes = '330,515,100,28'; Settle = 500; AllowMiss = $true; Shot = 'ec_mr' }
+            @{ Name = 'the mode left arrow goes back to RGB'; Steps = 'go 229,476 1500'; Changes = '330,515,100,28'; Settle = 500; Back = 'ecm'; AllowMiss = $true; Shot = 'ec_ml' }
+            @{ Name = 'B returns to the ALL list'; Steps = 'wait 100'; BackTo = '1FBA' }
+            @{ Name = 'SUB opens EDIT COLOR'; Steps = 'go 200,397 2500'; ButtonsNot = @('1FBB'); Shot = 'ec_SUB' }
+            @{ Name = 'SUB: a click on the Red bar sets it'; Steps = 'go 415,528 1500'; Changes = '845,515,60,28'; Settle = 500; AllowMiss = $true }
+            @{ Name = 'SUB: B returns to the ALL list'; Steps = 'wait 100'; BackTo = '1FBB' }
+            @{ Name = 'SUPPORT opens EDIT COLOR'; Steps = 'go 200,451 2500'; ButtonsNot = @('1FBC'); Shot = 'ec_SUPPORT' }
+            @{ Name = 'SUPPORT: a click on the Red bar sets it'; Steps = 'go 415,528 1500'; Changes = '845,515,60,28'; Settle = 500; AllowMiss = $true }
+            @{ Name = 'SUPPORT: B returns to the ALL list'; Steps = 'wait 100'; BackTo = '1FBC' }
+            @{ Name = 'OPTIONAL opens EDIT COLOR'; Steps = 'go 200,505 2500'; ButtonsNot = @('1FBD'); Shot = 'ec_OPTIONAL' }
+            @{ Name = 'OPTIONAL: a click on the Red bar sets it'; Steps = 'go 415,528 1500'; Changes = '845,515,60,28'; Settle = 500; AllowMiss = $true }
+            @{ Name = 'OPTIONAL: B returns to the ALL list'; Steps = 'wait 100'; BackTo = '1FBD' }
+            @{ Name = 'JOINT opens EDIT COLOR'; Steps = 'go 200,559 2500'; ButtonsNot = @('1FBE'); Shot = 'ec_JOINT' }
+            @{ Name = 'JOINT: a click on the Red bar sets it'; Steps = 'go 415,528 1500'; Changes = '845,515,60,28'; Settle = 500; AllowMiss = $true }
+            @{ Name = 'JOINT: B returns to the ALL list'; Steps = 'wait 100'; BackTo = '1FBE' }
+            @{ Name = 'DEVICE opens EDIT COLOR'; Steps = 'go 200,613 2500'; ButtonsNot = @('1FBF'); Shot = 'ec_DEVICE' }
+            @{ Name = 'DEVICE: a click on the Red bar sets it'; Steps = 'go 415,528 1500'; Changes = '845,515,60,28'; Settle = 500; AllowMiss = $true }
+            @{ Name = 'DEVICE: B returns to the ALL list'; Steps = 'wait 100'; BackTo = '1FBF' }
+        )
+    }
+    @{
+        Name = 'PAINT: DECAL, asserted'
+        BackYes = $true
+        Enter = 'go 1119,424 3500; go 181,272 3500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'DECAL lists the parts and REMOVE ALL'; Steps = 'go 200,240 2500'; ButtonsNot = @('1F40'); Shot = 'dc_open' }
+            @{ Name = 'hover CORE focuses it'; Steps = 'hover 200,288 1000'; LogRx = 'mouse menu: focus'; Shot = 'dc_h2' }
+            @{ Name = 'hover LEGS focuses it'; Steps = 'hover 200,522 1000'; LogRx = 'mouse menu: focus'; Shot = 'dc_h5' }
+            @{ Name = 'a click on HEAD opens the image list'; Steps = 'go 200,210 2500'; Changes = '370,175,110,28'; Shot = 'dc_head' }
+            @{ Name = 'hover the second tile selects it'; Steps = 'hover 200,300 600; hover 200,380 1000'; LogRx = 'mouse menu: image tile \d+ selected'; Shot = 'dc_t2' }
+            @{ Name = 'the down arrow steps the selection'; Steps = 'hover 200,646 600; go 200,646 1500'; Log = 'image list arrow down'; AllowMiss = $true; Shot = 'dc_ad' }
+            @{ Name = 'the up arrow steps it back'; Steps = 'hover 200,218 600; go 200,218 1500'; Log = 'image list arrow up'; AllowMiss = $true; Shot = 'dc_au' }
+            @{ Name = 'a click on a tile opens SELECT / MOVE / LEVEL UP / LEVEL DOWN / REMOVE'; Steps = 'go 200,380 2500'; Buttons = @('2B0C', '2B0D', '2B0E', '2B0F', '2B10'); Shot = 'dc_menu' }
+            @{ Name = 'the tile menu: every button takes the focus on hover'; HoverAll = $true }
+            @{ Name = 'B closes the tile menu'; Steps = 'pad:backspace,wait:2'; Changes = '630,225,215,330'; Shot = 'dc_menu_b' }
+            @{ Name = 'B leaves the image list for the parts'; Steps = 'pad:backspace,wait:2'; Changes = '370,175,110,28'; Shot = 'dc_parts' }
+            @{ Name = 'REMOVE ALL asks to remove every decal'; Steps = 'go 200,600 2500'; Buttons = @('6', '7'); Shot = 'dc_ra' }
+            @{ Name = 'NO keeps them'; Steps = 'wait 600; hover 731,382 700; go 731,382 1800'; ButtonsNot = @('6'); Shot = 'dc_ra_no' }
+            @{ Name = 'B returns to the PAINT menu'; Steps = 'wait 100'; BackTo = '1F40' }
+        )
+    }
+    @{
         Name = 'ACSIS PAINT'
         Enter = 'go 1119,424 3500; go 181,272 3500'
         LeaveTo = 'BC2'
@@ -514,6 +607,7 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
         Cases = @(
             @{ Name = 'EMBLEM lists SELECT and REMOVE'; Steps = 'go 200,314 2500'; Show = $true; Shot = 'emb_open' }
             @{ Name = 'EMBLEM: every button takes the focus on hover'; HoverAll = $true }
+            @{ Name = 'EMBLEM shows its current emblem'; Steps = 'wait 100'; Same = '650,478,170,165'; Mark = 'em0' }
             @{ Name = 'SELECT opens the emblem grid'; Steps = 'go 198,210 2500'; Show = $true; Shot = 'emb_select' }
             @{ Name = 'the grid: hover the left half of tile 2 selects tile 2'; Steps = 'hover 285,208 700'; Log = 'image grid tile 1 selected'; Shot = 'emb_h2' }
             @{ Name = 'the grid: hover the middle of tile 9 (row 2, column 3) selects it'; Steps = 'hover 387,281 700'; Log = 'image grid tile 8 selected'; Shot = 'emb_h9' }
@@ -521,10 +615,12 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'the grid: hover the top edge of tile 13 selects it'; Steps = 'hover 230,324 700'; Log = 'image grid tile 12 selected'; Shot = 'emb_h13' }
             @{ Name = 'the grid: hover the gap between two tiles changes nothing'; Steps = 'hover 267,208 700'; NoLog = 'image grid tile' }
             @{ Name = 'the grid: a wheel step scrolls a row'; Steps = 'wheel -3 800'; Shot = 'emb_wheel' }
-            @{ Name = 'the grid: a click on a tile picks it and closes the grid'; Steps = 'hover 467,208 600; go 467,208 2500'; Buttons = @('32C8', '32C9'); Shot = 'emb_picked' }
+            @{ Name = 'the grid: the down arrow moves the selection a row'; Steps = 'go 428,628 1200'; Log = 'image grid arrow down'; AllowMiss = $true; Shot = 'emb_ad' }
+            @{ Name = 'the grid: the up arrow moves it back'; Steps = 'go 428,153 1200'; Log = 'image grid arrow up'; AllowMiss = $true; Shot = 'emb_au' }
+            @{ Name = 'the grid: a click on a tile picks it and closes the grid'; Steps = 'hover 467,208 600; go 467,208 2500'; Buttons = @('32C8', '32C9'); Changes = '650,478,170,165'; NotBack = 'em0'; Settle = 600; Shot = 'emb_picked' }
             @{ Name = 'REMOVE asks to remove the emblem'; Steps = 'go 198,288 2000'; Shot = 'emb_remove'; Buttons = @('6', '7') }
             @{ Name = 'NO keeps it'; Steps = 'go 731,382 1800'; Buttons = @('32C8', '32C9') }
-            @{ Name = 'REMOVE, then YES removes it'; Steps = 'go 198,288 2000; go 546,382 2000'; Shot = 'emb_removed'; Buttons = @('32C8', '32C9') }
+            @{ Name = 'REMOVE, then YES removes it'; Steps = 'go 198,288 2000; go 546,382 2000'; Changes = '650,478,170,165'; Settle = 600; Shot = 'emb_removed'; Buttons = @('32C8', '32C9') }
             @{ Name = 'SELECT, then B leaves the grid'; Steps = 'go 198,210 2500; pad:backspace,wait:1.5'; Buttons = @('32C8', '32C9') }
             @{ Name = 'B leaves EMBLEM for the PAINT menu (a "Cancel editing?" is answered YES)'; Steps = 'wait 100'; BackTo = '1F40' }
             @{ Name = 'EDIT IMAGE opens the image grid'; Steps = 'go 200,388 2500'; Shot = 'edit_open'; Show = $true }
@@ -709,15 +805,36 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'AUTO asks "Perform auto-tuning?"'; Steps = 'go 392,357 1800'; Shot = 'tune_auto_ask'; Show = $true }
             @{ Name = 'CANCEL goes back to AUTO / MANUAL'; Steps = 'go 730,382 1500'; Buttons = @('438', '439') }
             @{ Name = 'MANUAL opens the tuning rows'; Steps = 'go 392,420 2000'; Shot = 'tune_manual'; Show = $true }
-            @{ Name = 'MANUAL: hovering each row lights it'; Steps = 'hover 178,245 500; hover 178,307 500; hover 178,367 500; hover 178,427 500; hover 178,487 500; hover 178,546 500; hover 178,606 500; hover 178,183 500'; Shot = 'tune_rows'; LogRx = 'mouse menu: focus' ; Show = $true }
+            @{ Name = 'MANUAL: hover ATTACK focuses it'; Steps = 'hover 178,245 1800'; LogRx = 'mouse menu: focus 42F at'; Changes = '306,230,188,30'; Shot = 'tune_h_ATTACK' }
+            @{ Name = 'MANUAL: hover ACQUISITION focuses it'; Steps = 'hover 178,307 1800'; LogRx = 'mouse menu: focus 430 at'; Changes = '306,292,188,30'; Shot = 'tune_h_ACQUISITION' }
+            @{ Name = 'MANUAL: hover PRIMAL ARMOR focuses it'; Steps = 'hover 178,367 1800'; LogRx = 'mouse menu: focus 431 at'; Changes = '306,352,188,30'; Shot = 'tune_h_PRIMAL_ARMOR' }
+            @{ Name = 'MANUAL: hover BOOST focuses it'; Steps = 'hover 178,427 1800'; LogRx = 'mouse menu: focus 432 at'; Changes = '306,412,188,30'; Shot = 'tune_h_BOOST' }
+            @{ Name = 'MANUAL: hover SPECIAL BOOST focuses it'; Steps = 'hover 178,487 1800'; LogRx = 'mouse menu: focus 433 at'; Changes = '306,472,188,30'; Shot = 'tune_h_SPECIAL_BOOST' }
+            @{ Name = 'MANUAL: hover MOBILITY focuses it'; Steps = 'hover 178,546 1800'; LogRx = 'mouse menu: focus 434 at'; Changes = '306,531,188,30'; Shot = 'tune_h_MOBILITY' }
+            @{ Name = 'MANUAL: hover STEADINESS focuses it'; Steps = 'hover 178,606 1800'; LogRx = 'mouse menu: focus 435 at'; Changes = '306,591,188,30'; Shot = 'tune_h_STEADINESS' }
+            @{ Name = 'MANUAL: hover CAPACITY focuses it'; Steps = 'hover 178,183 1800'; LogRx = 'mouse menu: focus 42E at'; Changes = '306,168,188,30'; Shot = 'tune_h_CAPACITY' }
+            @{ Name = 'MANUAL: ATTACK opens its tuning panel'; Steps = 'go 178,245 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_ATTACK' }
+            @{ Name = 'ATTACK panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_ATTACK' }
+            @{ Name = 'MANUAL: ACQUISITION opens its tuning panel'; Steps = 'go 178,307 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_ACQUISITION' }
+            @{ Name = 'ACQUISITION panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_ACQUISITION' }
+            @{ Name = 'MANUAL: PRIMAL ARMOR opens its tuning panel'; Steps = 'go 178,367 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_PRIMAL_ARMOR' }
+            @{ Name = 'PRIMAL ARMOR panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_PRIMAL_ARMOR' }
+            @{ Name = 'MANUAL: BOOST opens its tuning panel'; Steps = 'go 178,427 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_BOOST' }
+            @{ Name = 'BOOST panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_BOOST' }
+            @{ Name = 'MANUAL: SPECIAL BOOST opens its tuning panel'; Steps = 'go 178,487 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_SPECIAL_BOOST' }
+            @{ Name = 'SPECIAL BOOST panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_SPECIAL_BOOST' }
+            @{ Name = 'MANUAL: MOBILITY opens its tuning panel'; Steps = 'go 178,546 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_MOBILITY' }
+            @{ Name = 'MOBILITY panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_MOBILITY' }
+            @{ Name = 'MANUAL: STEADINESS opens its tuning panel'; Steps = 'go 178,606 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_STEADINESS' }
+            @{ Name = 'STEADINESS panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_STEADINESS' }
             @{ Name = 'MANUAL: CAPACITY opens the tuning panel'; Steps = 'go 178,183 2000'; Shot = 'tune_panel2'; Show = $true }
-            @{ Name = 'tuning panel: a click on a bar sets it'; Steps = 'go 300,298 1200'; Shot = 'tune_bar'; LogRx = 'tuning bar 0 \d+ -> \d+' }
-            @{ Name = 'tuning panel: a click on the same bar further right'; Steps = 'go 560,298 1200'; LogRx = 'tuning bar 0 \d+ -> \d+' }
-            @{ Name = 'tuning panel: the right arrow steps the bar by one'; Steps = 'go 664,298 1200'; LogRx = 'tuning bar 0 \d+ -> \d+ \(\+1\)' }
-            @{ Name = 'tuning panel: the left arrow steps it back'; Steps = 'go 120,298 1200'; LogRx = 'tuning bar 0 \d+ -> \d+ \(-1\)' }
-            @{ Name = 'tuning panel: a click on the second bar'; Steps = 'go 400,392 1200'; LogRx = 'tuning bar 1 \d+ -> \d+' }
-            @{ Name = 'tuning panel: a click on the third bar'; Steps = 'go 400,486 1200'; LogRx = 'tuning bar 2 \d+ -> \d+' }
-            @{ Name = 'tuning panel: a click on the fourth bar'; Steps = 'go 400,580 1200'; LogRx = 'tuning bar 3 \d+ -> \d+' }
+            @{ Name = 'tuning panel: a click on a bar sets it'; Steps = 'go 300,298 1200'; Shot = 'tune_bar'; LogRx = 'tuning bar 0 \d+ -> \d+'; Changes = '770,255,125,30'; Settle = 500 }
+            @{ Name = 'tuning panel: a click on the same bar further right'; Steps = 'go 560,298 1200'; LogRx = 'tuning bar 0 \d+ -> \d+'; Changes = '770,255,125,30'; Settle = 500 }
+            @{ Name = 'tuning panel: the right arrow steps the bar by one'; Steps = 'go 664,298 1200'; LogRx = 'tuning bar 0 \d+ -> \d+ \(\+1\)'; Changes = '770,255,125,30'; Settle = 500 }
+            @{ Name = 'tuning panel: the left arrow steps it back'; Steps = 'go 120,298 1200'; LogRx = 'tuning bar 0 \d+ -> \d+ \(-1\)'; Changes = '770,255,125,30'; Settle = 500 }
+            @{ Name = 'tuning panel: a click on the second bar'; Steps = 'go 400,392 1200'; LogRx = 'tuning bar 1 \d+ -> \d+'; Changes = '770,351,125,30'; Settle = 500 }
+            @{ Name = 'tuning panel: a click on the third bar'; Steps = 'go 400,486 1200'; LogRx = 'tuning bar 2 \d+ -> \d+'; Changes = '770,444,125,30'; Settle = 500 }
+            @{ Name = 'tuning panel: a click on the fourth bar'; Steps = 'go 400,580 1200'; LogRx = 'tuning bar 3 \d+ -> \d+'; Changes = '770,537,125,30'; Settle = 500 }
             @{ Name = 'tuning panel: B asks "Discard tuning adjustments?"'; Steps = 'pad:backspace,wait:1.5'; Shot = 'tune_discard'; Buttons = @('1', '2') }
             @{ Name = 'CANCEL keeps the panel'; Steps = 'go 731,382 1500'; Buttons = @('43B', '43E') }
             @{ Name = 'B and OK discard the changes and go back to the rows'; Steps = 'pad:backspace,wait:1.5; go 546,382 2000'; Buttons = @('42E', '435') }
@@ -730,6 +847,39 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
         Cases = @(
             @{ Name = 'pad Y (FULL)'; Steps = 'wait 1500; pad:k,wait:2'; Shot = 'pad_sch_y1' }
             @{ Name = 'pad Y again (LIST)'; Steps = 'pad:k,wait:2'; Shot = 'pad_sch_y2' }
+        )
+    }
+    @{
+        Name = 'ACSIS assembly: STABILIZER manual rows, asserted'
+        # (This group is the last before the title group: AUTO and REMOVE ALL change the AC's stabilizers, which the groups after it would see.)
+        Enter = 'go 1119,424 3500; go 180,234 3500; ' + (Dot 3)
+        EnterState = @{ garage_page = 3 }
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'MANUAL lists the slot selector, the four rows, REMOVE ALL and >>TUNE'; Steps = 'go 392,420 2000'; Buttons = @('413', '97', '98', '99', '9A', '9B', '9C'); Shot = 'stm_open' }
+            @{ Name = 'hover row 1 (97) focuses it'; Steps = 'hover 190,216 800'; LogRx = 'mouse menu: focus 97 at'; Shot = 'stm_h1' }
+            @{ Name = 'hover row 2 (98) focuses it and shows its part'; Steps = 'hover 190,268 1200'; LogRx = 'mouse menu: focus 98 at'; Changes = 'txt:950,540,470,135'; Shot = 'stm_h2' }
+            @{ Name = 'hover row 3 (99) focuses it'; Steps = 'hover 190,318 1200'; LogRx = 'mouse menu: focus 99 at'; Shot = 'stm_h3' }
+            @{ Name = 'hover row 4 (9A) focuses it and shows its part'; Steps = 'hover 190,369 1200'; LogRx = 'mouse menu: focus 9A at'; Changes = 'txt:950,540,470,135'; Shot = 'stm_h4' }
+            @{ Name = 'hover REMOVE ALL (9B) focuses it'; Steps = 'hover 200,416 800'; LogRx = 'mouse menu: focus 9B at'; Shot = 'stm_h5' }
+            @{ Name = 'hover >>TUNE (9C) focuses it'; Steps = 'hover 200,465 800'; LogRx = 'mouse menu: focus 9C at'; Shot = 'stm_h6' }
+            @{ Name = 'the slot selector: the right arrow (from a row) shows the next group'; Steps = 'go 289,177 1800'; Changes = '355,165,140,25'; Settle = 600; Shot = 'stm_g1' }
+            @{ Name = 'the slot selector: the right arrow again renames the rows'; Steps = 'go 289,177 1800'; Changes = '325,205,190,180'; Settle = 600; Shot = 'stm_g2' }
+            @{ Name = 'the slot selector: the left arrow steps back'; Steps = 'go 110,177 1800'; Changes = '325,205,190,180'; Settle = 600; AllowMiss = $true; Shot = 'stm_g3' }
+            @{ Name = 'the slot selector: the left arrow comes back to the first group'; Steps = 'go 110,177 1800'; Changes = '355,165,140,25'; Settle = 600; AllowMiss = $true; Shot = 'stm_g0' }
+            @{ Name = 'hover row 2 opens the part window'; Steps = 'hover 190,268 1500'; Changes = '620,480,300,200'; Shot = 'stm_pw' }
+            @{ Name = 'the part window: the right arrow shows the next option'; Steps = 'go 693,578 1500'; LogRx = 'STABILIZER part window arrow right'; Changes = 'txt:950,540,470,135'; Settle = 500; Mark = 'pw1'; AllowMiss = $true; Shot = 'stm_pwr' }
+            @{ Name = 'the part window: the left arrow shows the equipped one again'; Steps = 'go 412,578 1500'; LogRx = 'STABILIZER part window arrow left'; Changes = 'txt:950,540,470,135'; Settle = 500; Back = 'pw1'; AllowMiss = $true; Shot = 'stm_pwl' }
+            @{ Name = 'a click on the equipped part says it is equipped'; Steps = 'go 560,578 1500'; LogRx = 'STABILIZER part window picture'; Buttons = @('1'); AllowMiss = $true; Shot = 'stm_eq' }
+            @{ Name = 'its OK closes the message'; Steps = 'go 638,382 1500'; ButtonsNot = @('1'); Buttons = @('413', '97', '9B'); Shot = 'stm_eq_ok' }
+            @{ Name = 'REMOVE ALL asks "Unequip all stabilizers?"'; Steps = 'hover 200,416 800; go 200,416 2000'; Buttons = @('1', '2'); Shot = 'stm_ra' }
+            @{ Name = 'CANCEL keeps them'; Steps = 'wait 600; hover 731,382 700; go 731,382 1800'; Buttons = @('413', '97', '9B'); Shot = 'stm_ra_no' }
+            @{ Name = 'REMOVE ALL, then OK takes every stabilizer off (the total weight drops)'; Steps = 'hover 200,416 800; go 200,416 2000; wait 600; hover 546,382 700; go 546,382 2500'; Changes = '1160,410,260,40'; Buttons = @('413', '97', '9B'); Shot = 'stm_ra_yes' }
+            @{ Name = '>>TUNE goes to the TUNE page'; Steps = 'hover 200,465 800; go 200,465 2500'; State = @{ garage_page = 4 }; Shot = 'stm_tune' }
+            @{ Name = 'the STABILIZER page again offers AUTO and MANUAL'; Steps = (Dot 3); State = @{ garage_page = 3 }; Buttons = @('410', '411'); Shot = 'stm_back' }
+            @{ Name = 'AUTO asks "Auto-equip stabilizers?"'; Steps = 'hover 392,357 800; go 392,357 1800'; Buttons = @('1', '2'); Shot = 'stm_auto' }
+            @{ Name = 'CANCEL closes the question'; Steps = 'wait 600; hover 731,382 700; go 731,382 1800'; ButtonsNot = @('1', '2') }
+            @{ Name = 'AUTO, then OK equips stabilizers again (the total weight rises)'; Steps = 'hover 392,357 800; go 392,357 1800; wait 600; hover 546,382 700; go 546,382 3000'; Changes = '1160,410,260,40'; AllowMiss = $true; Shot = 'stm_auto_ok' }
         )
     }
     @{
@@ -776,15 +926,24 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'ONLINE again, PLAYER MATCH brings up the connect form'; Steps = 'go 210,163 3000; go 210,222 3500'; Shot = 'on_player' }
             @{ Name = 'PLAYER MATCH lists QUICK / CUSTOM / CREATE MATCH'; Steps = 'wait 100'; Show = $true }
             @{ Name = 'PLAYER MATCH: every button takes the focus on hover'; HoverAll = $true }
-            @{ Name = 'CREATE MATCH brings up the host form'; Steps = 'go 210,336 3500'; Shot = 'on_create' }
-            @{ Name = 'host form: the LIST ON SERVER arrow flips it'; Steps = 'go 1005,305 1200'; Shot = 'on_create_yes' }
-            @{ Name = 'host form: a click on PORT opens the numpad'; Steps = 'go 640,241 1800'; Shot = 'on_numpad' }
-            @{ Name = 'numpad: B closes it'; Steps = 'pad:backspace,wait:1.5'; Shot = 'on_numpad_b' }
-            @{ Name = 'host form: CANCEL closes it'; Steps = 'go 563,398 1800'; Shot = 'on_create_cancel' }
-            @{ Name = 'CUSTOM MATCH brings up the connect form'; Steps = 'go 210,259 3500'; Shot = 'on_custom' }
-            @{ Name = 'connect form: a click on ADDRESS opens the keyboard'; Steps = 'go 640,305 1800'; Shot = 'on_keyboard' }
-            @{ Name = 'keyboard: B closes it'; Steps = 'pad:backspace,wait:1.5'; Shot = 'on_keyboard_b' }
-            @{ Name = 'connect form: CANCEL closes it'; Steps = 'go 563,462 1800'; Shot = 'on_custom_cancel' }
+            @{ Name = 'CREATE MATCH brings up the host form'; Steps = 'go 210,336 3500'; Shot = 'on_create'; Changes = '440,140,840,400'; AllowMiss = $true }
+            @{ Name = 'host form: the LIST ON SERVER right arrow flips the value'; Steps = 'go 1005,305 1500'; Changes = 'txt:1150,293,90,26'; Settle = 500; Mark = 'hs0'; Shot = 'on_create_yes' }
+            @{ Name = 'host form: the left arrow flips it back'; Steps = 'go 930,305 1500'; Changes = 'txt:1150,293,90,26'; Settle = 500; Back = 'hs0'; Shot = 'on_create_no' }
+            @{ Name = 'host form: a click on PORT opens the numpad'; Steps = 'go 640,241 2000'; Changes = '460,155,300,36'; Shot = 'on_numpad' }
+            @{ Name = 'numpad: DELETE four times empties the port'; Steps = 'go 770,492 500; go 770,492 500; go 770,492 500; go 770,492 800'; Changes = '470,222,500,40'; Settle = 400; Shot = 'on_numpad_del' }
+            @{ Name = 'numpad: the keys 5, 0, 0, 3 type the port back'; Steps = 'go 640,376 500; go 640,492 500; go 640,492 500; go 770,318 800'; Changes = '470,222,500,40'; Settle = 400; Shot = 'on_numpad_5003' }
+            @{ Name = 'numpad: OK keeps the port and shows it on the form'; Steps = 'go 770,554 2000'; Changes = '460,155,300,36'; Settle = 500; Shot = 'on_port_5003' }
+            @{ Name = 'host form: PORT, DELETE and CANCEL leave the port as it was'; Steps = 'go 640,241 2000; go 770,492 800; go 640,554 2000'; Same = '1150,230,90,26'; Settle = 500; Shot = 'on_numpad_cancel' }
+            @{ Name = 'host form: CANCEL closes it'; Steps = 'go 563,398 1800'; Shot = 'on_create_cancel'; Buttons = @('1B76', '1B77', '1B7A') }
+            @{ Name = 'CUSTOM MATCH brings up the connect form'; Steps = 'go 210,259 3500'; Shot = 'on_custom'; AllowMiss = $true }
+            @{ Name = 'connect form: the CONNECT BY right arrow changes the mode'; Steps = 'go 1004,241 1500'; Changes = 'txt:1000,230,240,25'; Settle = 500; Mark = 'cm0'; Shot = 'on_mode_r' }
+            @{ Name = 'connect form: the left arrow changes it back'; Steps = 'go 858,241 1500'; Changes = 'txt:1000,230,240,25'; Settle = 500; Shot = 'on_mode_l' }
+            @{ Name = 'connect form: a click on the second row opens the keyboard'; Steps = 'go 640,305 2000'; Changes = '460,155,300,36'; Shot = 'on_keyboard' }
+            @{ Name = 'keyboard: a key types into the entry'; Steps = 'go 510,318 1000'; Changes = '470,222,500,40'; Settle = 400; Shot = 'on_kb_typed' }
+            @{ Name = 'keyboard: DELETE removes it again'; Steps = 'go 770,492 1000'; Changes = '470,222,500,40'; Settle = 400; Shot = 'on_kb_del' }
+            @{ Name = 'keyboard: B closes it and leaves the form as it was'; Steps = 'pad:backspace,wait:1.8'; Changes = '460,155,300,36'; Shot = 'on_keyboard_b' }
+            @{ Name = 'connect form: CONNECT with no address does not leave the form'; Steps = 'go 344,462 2500'; Shot = 'on_connect'; Show = $true }
+            @{ Name = 'connect form: CANCEL closes it'; Steps = 'go 563,462 1800'; Shot = 'on_custom_cancel'; Buttons = @('1B76', '1B77', '1B7A') }
             @{ Name = 'the PLAYER MATCH menu answers the mouse again'; Steps = 'hover 210,182 600; hover 210,259 600'; LogRx = 'mouse menu: focus 1B' }
         )
     }

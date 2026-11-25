@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.25
+
+The gaps that 0.5.24 listed as not covered now have cases that check their results, and the bugs they turned up are fixed.
+
+- Covered now, with results: the STABILIZER MANUAL page (the slot selector's arrows, every row's focus and part window, the part window's arrows, the equipped-part message, REMOVE ALL and AUTO with their questions and the weight that changes, >>TUNE), the TUNE rows (every row's focus and its tuning panel, B back) and the tuning bars (each click, drag and arrow must change the bar's value), PAINT COLOR SET (every tile, the gap, the wheel, the page arrows, a click that recolors the AC), PATTERN (both arrows through the patterns), EDIT COLOR for MAIN, SUB, SUPPORT, OPTIONAL, JOINT and DEVICE (the bars, the arrows, RGB / HSV / PALLET and the mode arrows), DECAL (the parts, the image list and its arrows, the tile menu, REMOVE ALL), the EMBLEM picked tile (the emblem picture must change and REMOVE must change it again) and the ONLINE host and connect forms (the arrows, the numpad and the keyboard keys, DELETE, ABC, OK, CANCEL, B).
+- Fixed: a click on a PAINT EDIT COLOR bar crashed the game (steps in a burst wrote through a null pointer in the game now and then; it is one step every 20 ms now, like a held key, and the click's target is kept until the value gets there); the arrows above and below PAINT's COLOR SET grid, the DECAL image list and the emblem grid did nothing; the PATTERN row's left arrow stepped the wrong way; the STABILIZER slot selector's arrows did not step from a row (the keys are queued together with the Ups now); the STABILIZER REMOVE ALL and >>TUNE buttons did nothing with the mouse; the ONLINE form's left arrow stepped the wrong way (it was matched to the middle of the row, not to the drawn arrow).
+- Menu suite: `NotBack` (a part of the picture must be different from a marked one); the STABILIZER group runs last before the title group, because AUTO and REMOVE ALL change the AC's stabilizers for the groups after it.
+- Not tested by a result: the DECAL placement (move / level) on the AC and the emblem editor's canvas, which are 3D scenes with no state to read.
+
 ## 0.5.24
 
 The three bugs that 0.5.23 had written down as Known are fixed, and the mouse reaches the lists that were still missing.
