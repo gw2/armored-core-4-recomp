@@ -497,14 +497,14 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
         LeaveTo = 'BC2'
         Cases = @(
             @{ Name = 'COLOR SET opens its grid'; Steps = 'go 200,235 2500'; ButtonsNot = @('1FB8'); Shot = 'cs_open' }
-            @{ Name = 'hover tile 2 (row 1, column 2) selects it and shows its colors'; Steps = 'hover 325,498 1500'; LogRx = 'colour set tile 1 selected'; Changes = '655,175,125,28'; Shot = 'cs_h2' }
+            @{ Name = 'hover tile 2 (row 1, column 2) selects it and shows its colors'; Steps = 'hover 330,560 500; hover 325,498 1500'; LogRx = 'colour set tile 1 selected'; Changes = '655,175,125,28'; Shot = 'cs_h2' }
             @{ Name = 'hover tile 7 (row 2, column 3)'; Steps = 'hover 465,538 1500'; LogRx = 'colour set tile 6 selected'; Changes = '655,175,125,28'; Shot = 'cs_h7' }
             @{ Name = 'hover tile 12 (row 3, column 4)'; Steps = 'hover 605,578 1500'; LogRx = 'colour set tile 11 selected'; Changes = '655,175,125,28'; Shot = 'cs_h12' }
             @{ Name = 'hover tile 13 (row 4, column 1)'; Steps = 'hover 185,618 1500'; LogRx = 'colour set tile 12 selected'; Changes = '655,175,125,28'; Shot = 'cs_h13' }
             @{ Name = 'hover tile 1 (row 1, column 1)'; Steps = 'hover 185,498 1500'; LogRx = 'colour set tile 0 selected'; Changes = '655,175,125,28'; Shot = 'cs_h1' }
             @{ Name = 'hover the gap between two tiles changes nothing'; Steps = 'hover 255,498 800'; NoLog = 'colour set tile' }
-            @{ Name = 'the wheel turns the page on (1 / 4 to 2 / 4)'; Steps = 'wheel -3 1500'; Log = 'wheel turns the COLOR SET page on'; Changes = '830,632,80,25'; Shot = 'cs_p2' }
-            @{ Name = 'the wheel turns the page back'; Steps = 'wheel 3 1500'; Log = 'wheel turns the COLOR SET page back'; Changes = '830,632,80,25'; Shot = 'cs_p1' }
+            @{ Name = 'the wheel turns the page on (1 / 4 to 2 / 4)'; Steps = 'hover 255,498 600; wheel -3 1500'; Log = 'wheel turns the COLOR SET page on'; Changes = '830,632,80,25'; Shot = 'cs_p2' }
+            @{ Name = 'the wheel turns the page back'; Steps = 'hover 255,498 600; wheel 3 1500'; Log = 'wheel turns the COLOR SET page back'; Changes = '830,632,80,25'; Shot = 'cs_p1' }
             @{ Name = 'the down arrow turns the page on'; Steps = 'go 395,648 1500'; Log = 'COLOR SET page arrow down'; Changes = '830,632,80,25'; AllowMiss = $true; Shot = 'cs_ad' }
             @{ Name = 'the up arrow turns the page back'; Steps = 'go 395,468 1500'; Log = 'COLOR SET page arrow up'; Changes = '830,632,80,25'; AllowMiss = $true; Shot = 'cs_au' }
             @{ Name = 'a click on tile 2 applies its colors to the AC'; Steps = 'go 325,498 2000'; Log = 'colour set tile 1 clicked'; Changes = '1000,140,420,540'; Shot = 'cs_click' }

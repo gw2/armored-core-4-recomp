@@ -149,6 +149,7 @@ class Listener final : public rex::ui::WindowInputListener {
       e.set_handled(true);
   }
   void OnMouseWheel(rex::ui::MouseEvent& e) override {
+    if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse wheel event {} (menu open {}, imgui wants {})", e.scroll_y(), bool(g_menu_open), ImGuiWantsMouse());
     if (!g_menu_open) return;
     if (ImGuiWantsMouse()) return;  // (the match list / leaderboard screen scrolls with it)
     g_wheel += e.scroll_y();
