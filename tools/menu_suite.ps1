@@ -331,7 +331,7 @@ while ($gi -lt @($groups).Count) {
         $results.RemoveRange($startCount, $results.Count - $startCount)
         Say "    ($gf failed: running the group once more)"
         $retry = $true
-        if ((Last-Buttons) -notmatch '(^|\s)BC2@') { if (-not (Boot)) { Say 'the game did not restart'; break } }
+        if (-not (Boot)) { Say 'the game did not restart'; break }   # (a fresh game for the second try: what the first one left in the AC or the menus cannot fail it)
         continue
     }
     if ($retry -and $gf -eq 0) { $flaky.Add($g.Name) }
