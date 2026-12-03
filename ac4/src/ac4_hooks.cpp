@@ -23,6 +23,7 @@
 #include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/ppc.h>
+#include "ac4_keep_registers.h"
 
 #include "ac4_hooks.h"
 #include "ac4_keyboard.h"
@@ -434,21 +435,29 @@ REX_HOOK_RAW(sub_824DBE60) {
     ctx.r3.u64 = 1;
     return;
   }
-  if (!Ac4KeyboardActive()) Ac4MouseMenuTick(ctx, base);
-  // The KEYBOARD CONFIGURATION screen: applies a captured key, opens, and handles
-  // OK, DEFAULT and back.
-  Ac4KeysMenuTick(ctx, base);
-  if (Ac4KeysMenuOnCommand(ctx, base, ctx.r4.u32, ctx.r5.u32)) {
-    ctx.r3.u64 = 1;
-    return;
+  bool consumed = false;
+  {
+    const Ac4KeepRegisters keep(ctx);
+    const uint32_t id = ctx.r4.u32, code = ctx.r5.u32;
+    if (!Ac4KeyboardActive()) Ac4MouseMenuTick(ctx, base);
+    ctx = keep.saved;
+    // The KEYBOARD CONFIGURATION screen: applies a captured key, opens, and handles
+    // OK, DEFAULT and back.
+    Ac4KeysMenuTick(ctx, base);
+    ctx = keep.saved;
+    consumed = Ac4KeysMenuOnCommand(ctx, base, id, code);
+    // OK, DEFAULT and back on CONTROL OPTIONS (never consumed).
+    if (!consumed) {
+      ctx = keep.saved;
+      consumed = Ac4ControlMenuOnCommand(ctx, base, id, code);
+    }
+    // The VIDEO OPTIONS button and the buttons of the screen it opens.
+    if (!consumed) {
+      ctx = keep.saved;
+      consumed = Ac4VideoMenuOnCommand(ctx, base, id, code);
+    }
   }
-  // OK, DEFAULT and back on CONTROL OPTIONS (never consumed).
-  if (Ac4ControlMenuOnCommand(ctx, base, ctx.r4.u32, ctx.r5.u32)) {
-    ctx.r3.u64 = 1;
-    return;
-  }
-  // The VIDEO OPTIONS button and the buttons of the screen it opens.
-  if (Ac4VideoMenuOnCommand(ctx, base, ctx.r4.u32, ctx.r5.u32)) {
+  if (consumed) {
     ctx.r3.u64 = 1;
     return;
   }
@@ -622,6 +631,7 @@ REX_HOOK_RAW(sub_823800E0) {
     if (IsSaveLoadDialog(base, ctx.r4.u32)) g_save_load_open.fetch_add(1);
   }
   __imp__sub_823800E0(ctx, base);
+  const Ac4KeepRegisters keep(ctx);  // (the original's result)
   Ac4ControlMenuOnDialogOpen(ctx, base, opened);
 }
 
@@ -641,16 +651,23 @@ REX_HOOK_RAW(sub_82380180) {
 // at offset 4 of the state; X is 0x4000.
 void Ac4LogUser(const char* call, uint32_t user, uint64_t result);
 void Ac4SplitProgress(PPCContext& ctx, uint8_t* base);
+void Ac4CrashLogInstall();
 
 REX_HOOK_RAW(sub_8258A5F8) {
+  Ac4CrashLogInstall();
   const uint32_t state = ctx.r4.u32;
   const uint32_t user = ctx.r3.u32;
   __imp__sub_8258A5F8(ctx, base);
   Ac4LogUser("InputGetState", user, ctx.r3.u64);
-  if (user == 0) Ac4SplitProgress(ctx, base);
-  Ac4KeyboardFilterPad(base, user, state);  // while the on-screen keyboard is up, the pad is its own
-  if (user == 0) Ac4OnlineTick(ctx, base);
-  if (user == 0 && !Ac4KeyboardActive()) Ac4MouseMenuTick(ctx, base);  // also from here: the router is not called while a prompt is up
+  {
+    const Ac4KeepRegisters keep(ctx);  // (the read's result is in r3)
+    if (user == 0) Ac4SplitProgress(ctx, base);
+    ctx = keep.saved;
+    Ac4KeyboardFilterPad(base, user, state);  // while the on-screen keyboard is up, the pad is its own
+    if (user == 0) Ac4OnlineTick(ctx, base);
+    ctx = keep.saved;
+    if (user == 0 && !Ac4KeyboardActive()) Ac4MouseMenuTick(ctx, base);  // also from here: the router is not called while a prompt is up
+  }
   if (state && user == 0 && !Ac4KeyboardActive()) {
     if (const uint16_t extra = Ac4MouseMenuButtons()) {
       base[state + 4] |= uint8_t(extra >> 8);

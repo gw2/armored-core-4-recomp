@@ -12,7 +12,7 @@
 # Results go to work\menu_suite.txt, screenshots of failures to work\suite_<case>.png. The exit code is the number of failures.
 # The game's own FPS and animation make pixel checks fragile, so the suite reads the game's state and log, not the picture; a case
 # may take a screenshot ("Shot") for a person to look at afterwards.
-param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning)
+param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry)
 
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\nav.ps1"
@@ -327,7 +327,7 @@ while ($gi -lt @($groups).Count) {
     # a message still closing), and one slow case leaves the screen in a state that fails the rest. Both tries are in the log; only the second counts,
     # and a group that passes on it is listed as flaky at the end, so it is not forgotten.
     $gf = @($results | Select-Object -Skip $startCount | Where-Object { -not $_.Ok }).Count
-    if ($gf -gt 0 -and -not $retry -and -not $NoBoot) {
+    if ($gf -gt 0 -and -not $retry -and -not $NoBoot -and -not $NoRetry) {
         $results.RemoveRange($startCount, $results.Count - $startCount)
         Say "    ($gf failed: running the group once more)"
         $retry = $true

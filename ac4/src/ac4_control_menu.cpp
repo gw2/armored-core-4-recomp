@@ -33,6 +33,7 @@
 #include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/ppc.h>
+#include "ac4_keep_registers.h"
 
 #include "ac4_controllers.h"
 #include "ac4_video_menu.h"
@@ -336,6 +337,7 @@ REX_HOOK_RAW(sub_823B1C18) {
     return;
   }
   if (g_open && ctx.r3.u32 == g_dialog) {
+    const PPCContext entry = ctx;  // (all of it goes back before the original runs: ac4_keep_registers.h)
     const uint64_t lr = ctx.lr;
     constexpr uint32_t kKeyMessage = 0x180;
     constexpr uint32_t kKeyLeft = 0x5812, kKeyRight = 0x5813, kStickRight = 0x5822, kStickLeft = 0x5823;
@@ -383,9 +385,7 @@ REX_HOOK_RAW(sub_823B1C18) {
         g_pending[row] = row == 1 ? std::clamp(next, 0, count - 1) : (next % count + count) % count;
         Call(sub_82384198, ctx, base, 5);
         ShowValues(ctx, base);
-        ctx.r3.u64 = g_dialog;
-        ctx.r4.u64 = message;
-        ctx.lr = lr;
+        ctx = entry;
       }
     }
   }

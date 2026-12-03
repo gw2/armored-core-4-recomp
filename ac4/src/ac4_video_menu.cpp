@@ -47,6 +47,7 @@
 #include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/ui/window.h>
+#include "ac4_keep_registers.h"
 
 #include "ac4_hooks.h"
 #include "ac4_keys_menu.h"
@@ -712,8 +713,12 @@ REX_HOOK_RAW(sub_82348940) {
 // is the game's code; for our dialog, left / right change the focused row's
 // value and everything else goes to the base handler.
 REX_HOOK_RAW(sub_82349A58) {
-  if (Ac4KeysMenuHandleMessage(ctx, base)) {
-    return;
+  {
+    const PPCContext entry = ctx;
+    if (Ac4KeysMenuHandleMessage(ctx, base)) {
+      return;
+    }
+    ctx = entry;  // (not taken: the original must see its own arguments, ac4_keep_registers.h)
   }
   if (!g_dialog || ctx.r3.u32 != g_dialog) {
     __imp__sub_82349A58(ctx, base);

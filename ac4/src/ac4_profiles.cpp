@@ -22,6 +22,7 @@
 #include <rex/ppc.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xam/user_profile.h>
+#include "ac4_keep_registers.h"
 
 REXCVAR_DEFINE_BOOL(ac4_log_users, false, "AC4",
                     "Log which player numbers the game asks the sign-in, save-data and input calls about (testing)");
@@ -322,7 +323,10 @@ REX_HOOK_RAW(sub_82318238) {
   if (now - last > std::chrono::seconds(10)) {
     last = now;
     if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: asking for player 2's storage device");
-    RequestStorageDevice(ctx, base, 1);
+    {
+      const Ac4KeepRegisters keep(ctx);  // (the question's own arguments, for the call below)
+      RequestStorageDevice(ctx, base, 1);
+    }
     if (REXCVAR_GET(ac4_split_force_p2)) g_p2_wait.store(1);
   }
   if (REXCVAR_GET(ac4_split_force_p2)) return;

@@ -31,6 +31,7 @@
 #include <rex/ppc.h>
 #include <rex/ppc/func.h>
 #include <rex/ui/window_listener.h>
+#include "ac4_keep_registers.h"
 
 #include "ac4_hooks.h"
 
@@ -344,7 +345,7 @@ REX_HOOK_RAW(sub_8234A4E0) {
       (scene != last_scene || std::chrono::steady_clock::now() - last_skip > std::chrono::milliseconds(1200))) {
     last_scene = scene;
     last_skip = std::chrono::steady_clock::now();
-    const uint64_t r3 = ctx.r3.u64, r4 = ctx.r4.u64, r5 = ctx.r5.u64, lr = ctx.lr;
+    const Ac4KeepRegisters keep(ctx);
     if (!g_logo_message) {
       ctx.r3.u64 = 0x40;
       ctx.r4.u64 = 0x82030BF0;
@@ -361,10 +362,6 @@ REX_HOOK_RAW(sub_8234A4E0) {
       sub_8234A558(ctx, base);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click skipped the logo scene {:08X}", scene);
     }
-    ctx.r3.u64 = r3;
-    ctx.r4.u64 = r4;
-    ctx.r5.u64 = r5;
-    ctx.lr = lr;
   }
 }
 
@@ -2128,7 +2125,6 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     if (dragging && drag_row >= 0) {
       const float f = std::clamp((mx - 236.0f) / (595.0f - 236.0f), 0.0f, 1.0f);
-      set_value(drag_row, int(std::lround(f * vmax[mode][drag_row])));
     }
   }
   // The pointer back on the mode tabs or their arrows lights them again (B's step with the pad).
