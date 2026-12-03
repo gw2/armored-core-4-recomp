@@ -303,6 +303,11 @@ REX_EXTERN(__imp__sub_82386000);  // menu root (vtable 82041E68): receive a comm
 REX_EXTERN(__imp__sub_824A4D68);  // dialog: press the control with this id(dialog, id): what A does on a button
 REX_EXTERN(__imp__sub_8238A280);
 REX_EXTERN(__imp__sub_82386490);  // menu root: receive a message(root, msg, 0, 0x10, 0x20): what the pad's keys arrive as
+REX_EXTERN(__imp__sub_82396A78);  // PAINT RGB panel: redraw its numbers and bars from its colour (panel)
+REX_EXTERN(__imp__sub_82395E58);  // PAINT RGB panel: tell the edit dialog the colour changed (panel)
+REX_EXTERN(__imp__sub_82396F08);  // colour from hue, saturation, value (out, f1, f2, f3)
+REX_EXTERN(__imp__sub_823977E0);  // PAINT HSV panel: redraw (panel)
+REX_EXTERN(__imp__sub_82395EF0);  // PAINT HSV panel: tell the edit dialog the colour changed (panel)
 REX_EXTERN(__imp__sub_82398258);  // PAINT edit colour: set the level (dialog, 0 the mode tabs / 1 the rows or palette; dialog + 0x14C), which lights one and dims the other
 REX_EXTERN(__imp__sub_823961C8);  // PAINT edit colour: set the mode (dialog, 0 RGB / 1 HSV / 2 PALLET), which switches the panel
 REX_EXTERN(__imp__sub_824A7CC0);  // control: tell its owner a notification(control, code)
@@ -2035,8 +2040,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   // PAINT's EDIT COLOR sliders (RGB and HSV modes). The three rows are buttons (ids 0x1FE0 to 0x1FE2 for RGB, 0x1FE3 to 0x1FE5 for HSV) of
   // a panel dialog the edit-colour dialog keeps at +0x138 (RGB) and +0x13C (HSV). Left / Right on the focused row change its value by one;
   // the values are in the panel: RGB as bytes of the word at +0x138 (red first), HSV as three floats from +0x138. The row's bar is
-  // 236 to 595 wide with an arrow at each end. The pointer takes the focus of the row it is over; a click or drag on the bar steps the
-  // value to the pointer (one handler call per unit), a click on an arrow steps once.
+  // 236 to 595 wide with an arrow at each end. The pointer takes the focus of the row it is over; a click or drag on the bar sets the
+  // value to the pointer's place, a click on an arrow steps once.
   if (Load32(base, dialog) == 0x82023FD0 && Load32(base, dialog + 0x148) <= 1) {
     const uint32_t mode = Load32(base, dialog + 0x148);
     const uint32_t panel = Load32(base, dialog + (mode == 0 ? 0x138 : 0x13C));
@@ -2064,16 +2069,36 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       return int(std::lround(f));
     };
     const int vmax[2][3] = {{255, 255, 255}, {360, 100, 100}};
-    auto step_to = [&](int rw, int target) {
-      // The panel's own key handler moves the focused row by one per call; a burst per frame follows the pointer.
-      // (One step every 20 ms, like a held key: steps in a burst, 24 in a frame and still 3, wrote through a null pointer in the game now and then.
-      // Found by the menu test suite, a click on a bar crashed the game.)
-      static auto last_step = std::chrono::steady_clock::time_point{};
-      const auto now = std::chrono::steady_clock::now();
-      if (now - last_step < std::chrono::milliseconds(20)) return;
-      last_step = now;
-      const int cur = value_of(rw);
-      if (cur != target) CallKeyHandler(ctx, base, panel, cur < target ? kKeyRight : kKeyLeft);
+    // The value is written as the panel's own Left / Right handler writes it (RGB: sub_82397670, HSV: sub_82397FF8), followed by the same redraw
+    // and "changed" calls, so the bar is at the pointer at once. (Stepping there one key at a time took seconds, and in a burst crashed the game.)
+    auto set_value = [&](int rw, int target) {
+      if (value_of(rw) == target) return;
+      if (mode == 0) {
+        base[panel + 0x138 + rw] = uint8_t(target);
+        ctx.r3.u64 = panel;
+        __imp__sub_82396A78(ctx, base);
+        ctx.r3.u64 = panel;
+        __imp__sub_82395E58(ctx, base);
+      } else {
+        const float f = float(target);
+        uint32_t bits;
+        std::memcpy(&bits, &f, 4);
+        Store32(base, panel + 0x138 + 4 * rw, bits);
+        float v[3];
+        for (int k = 0; k < 3; ++k) {
+          const uint32_t b = Load32(base, panel + 0x138 + 4 * k);
+          std::memcpy(&v[k], &b, 4);
+        }
+        ctx.r3.u64 = panel + 0x144;  // (the colour made from the three, kept beside them)
+        ctx.f1.f64 = v[0];
+        ctx.f2.f64 = v[1];
+        ctx.f3.f64 = v[2];
+        __imp__sub_82396F08(ctx, base);
+        ctx.r3.u64 = panel;
+        __imp__sub_823977E0(ctx, base);
+        ctx.r3.u64 = panel;
+        __imp__sub_82395EF0(ctx, base);
+      }
     };
     // The pointer on a row goes into the rows, as A on the mode tab does with the pad: without it the rows stayed greyed out and unmarked while
     // the mouse changed their values.
@@ -2101,19 +2126,9 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
       if (log) REXLOG_INFO("[ac4] mouse menu: PAINT slider row {} clicked at {:.0f}", row, mx);
     }
-    // (A click is over in a few frames, and a burst of steps per frame cannot be longer than three without the game's handler writing through a
-    // null pointer: found by the menu test suite, a click on the bar crashed the game. The target is kept after the button is up and the
-    // steps go on, three a frame, until the value is there.)
-    static int pend_row = -1, pend_target = 0, pend_frames = 0;
-    static uint32_t pend_dialog = 0;
     if (dragging && drag_row >= 0) {
       const float f = std::clamp((mx - 236.0f) / (595.0f - 236.0f), 0.0f, 1.0f);
-      const int target = int(std::lround(f * vmax[mode][drag_row]));
-      pend_row = drag_row; pend_target = target; pend_dialog = dialog; pend_frames = 0;
-      if (value_of(drag_row) != target) step_to(drag_row, target);
-    } else if (pend_row >= 0) {
-      if (pend_dialog != dialog || !PlausibleGuestPointer(panel) || value_of(pend_row) == pend_target || ++pend_frames > 2000) pend_row = -1;
-      else step_to(pend_row, pend_target);
+      set_value(drag_row, int(std::lround(f * vmax[mode][drag_row])));
     }
   }
   // The pointer back on the mode tabs or their arrows lights them again (B's step with the pad).

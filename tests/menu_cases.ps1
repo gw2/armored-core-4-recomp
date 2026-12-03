@@ -536,6 +536,8 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'hover Green moves the mark'; Steps = 'hover 415,580 1800'; Changes = '325,554,584,50'; Shot = 'ec_h_green' }
             @{ Name = 'hover Blue moves the mark'; Steps = 'hover 415,631 1800'; Changes = '325,605,584,50'; Shot = 'ec_h_blue' }
             @{ Name = 'hover the HSV tab lights the tabs again'; Steps = 'hover 394,476 1800'; Log = 'PAINT colour mode tabs entered'; Changes = '325,503,584,150'; Shot = 'ec_h_tabs' }
+            @{ Name = 'a far click lands at once (the right end of Red)'; Steps = 'hover 415,528 800; go 590,528 250'; Changes = '845,515,60,28'; AllowMiss = $true; Shot = 'ec_instant' }
+            @{ Name = 'and the value does not go on moving afterwards'; Steps = 'wait 3000'; Same = '845,515,60,28' }
             @{ Name = 'a click in the middle of the Red bar sets it'; Steps = 'go 415,528 1500'; Changes = '845,515,60,28'; Settle = 500; Shot = 'ec_red'; AllowMiss = $true }
             @{ Name = 'a click on the left end of the Green bar sets it'; Steps = 'go 250,580 1500'; Changes = '845,567,60,28'; Settle = 500; Shot = 'ec_green'; AllowMiss = $true }
             @{ Name = 'a click near the right end of the Blue bar sets it'; Steps = 'go 580,631 1500'; Changes = '845,618,60,28'; Settle = 500; Shot = 'ec_blue'; AllowMiss = $true }

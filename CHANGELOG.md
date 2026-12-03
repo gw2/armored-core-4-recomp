@@ -3,6 +3,7 @@
 ## 0.5.26
 
 - Fixed: on PAINT's EDIT COLOR the rows (RGB, HSV) stayed greyed out and unmarked while the mouse changed their values. The pointer on a row now goes into the rows with the game's own call (sub_82398258), as A on the mode tab does with the pad, and the pointer back on the mode tabs or their arrows lights the tabs again.
+- Fixed: a click or drag on an EDIT COLOR bar sets the value at once. It walked there one step every 20 ms (0.5.25's crash fix); the value is now written as the panel's own Left / Right handler writes it, followed by the game's redraw and "colour changed" calls (RGB and HSV).
 - Menu suite: cases that check the hovered row is lit and marked, and that the tabs light again.
 
 ## 0.5.25
