@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.27
+
+- Fixed: the crashes the menu suite hit ("write of guest 00000000", in the game's allocator). Our mouse code runs inside the game's command handler and calls game functions with its registers, which were not put back. The handler's fifth argument (r7) is an address it writes a record to when not zero: a leftover value was written through, over a free block of the sound heap, and the next allocation or free crashed. Reproduced with the 0.5.24 bar-click code and gone with the registers saved and restored, that code unchanged. The same flaw is closed in the pad read, split-screen question, dialog-open and key-message hooks.
+- A crash through a null guest pointer now writes its call chain to the log. Menu suite: `-NoRetry` shows every failure on its first try.
+- Full suite without retries: no crash in 660 cases. Other first-try failures remain (see ROADMAP).
+
 ## 0.5.26
 
 - Fixed: on PAINT's EDIT COLOR the rows (RGB, HSV) stayed greyed out and unmarked while the mouse changed their values. The pointer on a row now goes into the rows with the game's own call (sub_82398258), as A on the mode tab does with the pad, and the pointer back on the mode tabs or their arrows lights the tabs again.

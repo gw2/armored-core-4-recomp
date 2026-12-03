@@ -354,3 +354,4 @@ The path from X to the selector, for anyone who wants to hook it later:
 
 - [ ] 0.5.24: a crash when the pointer hovers the OK of "Terminate battle simulation?" and one on RESTART in the TEST pause menu were seen once and not reproduced (stress cases are in the suite); the pause-menu cases are timing-sensitive (the suite reruns a failed group once)
 - [ ] 0.5.25 menu suite gaps: the DECAL placement (MOVE, LEVEL UP / DOWN) and the emblem editor's canvas have no state to read; the keyboard overlay's letter keys are only typed once
+- [ ] 0.5.27 suite failures that are not crashes (full run without retries): mission question not closed by pad B, COLOR SET and DECAL hovers not selecting, emblem editor layer rows, TUTORIAL pause CONTINUE, part window SELL question, assembly BOOSTER OVER picker arrows, TEST question focus, STABILIZER AUTO weight

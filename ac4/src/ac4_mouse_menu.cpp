@@ -2125,6 +2125,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     if (dragging && drag_row >= 0) {
       const float f = std::clamp((mx - 236.0f) / (595.0f - 236.0f), 0.0f, 1.0f);
+      set_value(drag_row, int(std::lround(f * vmax[mode][drag_row])));
     }
   }
   // The pointer back on the mode tabs or their arrows lights them again (B's step with the pad).
