@@ -303,6 +303,7 @@ REX_EXTERN(__imp__sub_82386000);  // menu root (vtable 82041E68): receive a comm
 REX_EXTERN(__imp__sub_824A4D68);  // dialog: press the control with this id(dialog, id): what A does on a button
 REX_EXTERN(__imp__sub_8238A280);
 REX_EXTERN(__imp__sub_82386490);  // menu root: receive a message(root, msg, 0, 0x10, 0x20): what the pad's keys arrive as
+REX_EXTERN(__imp__sub_82398258);  // PAINT edit colour: set the level (dialog, 0 the mode tabs / 1 the rows or palette; dialog + 0x14C), which lights one and dims the other
 REX_EXTERN(__imp__sub_823961C8);  // PAINT edit colour: set the mode (dialog, 0 RGB / 1 HSV / 2 PALLET), which switches the panel
 REX_EXTERN(__imp__sub_824A7CC0);  // control: tell its owner a notification(control, code)
 REX_EXTERN(__imp__sub_824A7D10);  // control: pass a message on to its owner's handler(control, message)  // list: set the selected index(list, index)
@@ -2074,6 +2075,14 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       const int cur = value_of(rw);
       if (cur != target) CallKeyHandler(ctx, base, panel, cur < target ? kKeyRight : kKeyLeft);
     };
+    // The pointer on a row goes into the rows, as A on the mode tab does with the pad: without it the rows stayed greyed out and unmarked while
+    // the mouse changed their values.
+    if (row >= 0 && (moved || left_clicks > 0) && Load32(base, dialog + 0x14C) == 0) {
+      ctx.r3.u64 = dialog;
+      ctx.r4.u64 = 1;
+      __imp__sub_82398258(ctx, base);
+      if (log) REXLOG_INFO("[ac4] mouse menu: PAINT colour rows entered");
+    }
     if (row >= 0 && (moved || left_clicks > 0)) {
       ctx.r3.u64 = panel;
       ctx.r4.u64 = row_ctl;
@@ -2106,6 +2115,14 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (pend_dialog != dialog || !PlausibleGuestPointer(panel) || value_of(pend_row) == pend_target || ++pend_frames > 2000) pend_row = -1;
       else step_to(pend_row, pend_target);
     }
+  }
+  // The pointer back on the mode tabs or their arrows lights them again (B's step with the pad).
+  if (inside && dialog != 0 && Load32(base, dialog) == 0x82023FD0 && Load32(base, dialog + 0x14C) == 1 && (moved || left_clicks > 0) &&
+      my >= 462.0f && my <= 491.0f && mx >= 218.0f && mx <= 574.0f) {
+    ctx.r3.u64 = dialog;
+    ctx.r4.u64 = 0;
+    __imp__sub_82398258(ctx, base);
+    if (log) REXLOG_INFO("[ac4] mouse menu: PAINT colour mode tabs entered");
   }
   // PAINT's EDIT COLOR mode arrows (beside RGB / HSV / PALLET): Left / Right on the mode row, which a press of the right
   // trigger takes the focus to when it is somewhere else.

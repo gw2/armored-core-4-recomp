@@ -532,6 +532,10 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
         LeaveTo = 'BC2'
         Cases = @(
             @{ Name = 'MAIN opens EDIT COLOR with RGB, HSV and PALLET'; Steps = 'go 200,343 2500'; ButtonsNot = @('1FBA'); Shot = 'ec_open' }
+            @{ Name = 'hover Red enters the rows and marks it'; Steps = 'hover 415,528 1800'; Log = 'PAINT colour rows entered'; Changes = '325,503,584,50'; MinDiff = 40; Shot = 'ec_h_red' }
+            @{ Name = 'hover Green moves the mark'; Steps = 'hover 415,580 1800'; Changes = '325,554,584,50'; Shot = 'ec_h_green' }
+            @{ Name = 'hover Blue moves the mark'; Steps = 'hover 415,631 1800'; Changes = '325,605,584,50'; Shot = 'ec_h_blue' }
+            @{ Name = 'hover the HSV tab lights the tabs again'; Steps = 'hover 394,476 1800'; Log = 'PAINT colour mode tabs entered'; Changes = '325,503,584,150'; Shot = 'ec_h_tabs' }
             @{ Name = 'a click in the middle of the Red bar sets it'; Steps = 'go 415,528 1500'; Changes = '845,515,60,28'; Settle = 500; Shot = 'ec_red'; AllowMiss = $true }
             @{ Name = 'a click on the left end of the Green bar sets it'; Steps = 'go 250,580 1500'; Changes = '845,567,60,28'; Settle = 500; Shot = 'ec_green'; AllowMiss = $true }
             @{ Name = 'a click near the right end of the Blue bar sets it'; Steps = 'go 580,631 1500'; Changes = '845,618,60,28'; Settle = 500; Shot = 'ec_blue'; AllowMiss = $true }
@@ -541,8 +545,8 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'a click on the first HSV bar sets it'; Steps = 'go 415,528 1500'; Changes = '845,515,60,28'; Settle = 500; Shot = 'ec_hsv_bar'; AllowMiss = $true }
             @{ Name = 'PALLET shows the grid of color tiles'; Steps = 'go 493,476 2000'; Changes = '330,500,600,160'; Shot = 'ec_pallet' }
             @{ Name = 'RGB brings the three rows back'; Steps = 'go 296,476 1800'; Changes = '330,500,600,160'; Shot = 'ec_rgb' }
-            @{ Name = 'the mode right arrow goes to HSV'; Steps = 'go 561,476 1500'; Changes = '330,515,100,28'; Settle = 500; AllowMiss = $true; Shot = 'ec_mr' }
-            @{ Name = 'the mode left arrow goes back to RGB'; Steps = 'go 229,476 1500'; Changes = '330,515,100,28'; Settle = 500; Back = 'ecm'; AllowMiss = $true; Shot = 'ec_ml' }
+            @{ Name = 'the mode right arrow goes to HSV'; Steps = 'go 561,476 1500'; Changes = '330,515,100,28'; Settle = 500; Mark = 'ecm2'; AllowMiss = $true; Shot = 'ec_mr' }
+            @{ Name = 'the mode left arrow goes back to RGB'; Steps = 'go 229,476 1500'; Changes = '330,515,100,28'; Settle = 500; Back = 'ecm2'; AllowMiss = $true; Shot = 'ec_ml' }
             @{ Name = 'B returns to the ALL list'; Steps = 'wait 100'; BackTo = '1FBA' }
             @{ Name = 'SUB opens EDIT COLOR'; Steps = 'go 200,397 2500'; ButtonsNot = @('1FBB'); Shot = 'ec_SUB' }
             @{ Name = 'SUB: a click on the Red bar sets it'; Steps = 'go 415,528 1500'; Changes = '845,515,60,28'; Settle = 500; AllowMiss = $true }
