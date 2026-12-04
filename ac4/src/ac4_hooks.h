@@ -27,6 +27,9 @@ void Ac4AskRestart(PPCContext& ctx, uint8_t* base);
 
 // The dialog on top of the dialog list the menus last changed, or 0 if none is open.
 uint32_t Ac4TopDialog(const uint8_t* base);
+// Whether the dialog has been closed and not opened again.
+bool Ac4DialogClosed(uint32_t dialog);
+void Ac4DialogInUse(uint32_t dialog);  // takes the closed mark off
 // Raises the yes/no prompt asking whether to leave VIDEO OPTIONS and abandon
 // the changes made on it. Answering yes calls Ac4VideoMenuLeaveConfirmed.
 void Ac4AskAbandonChanges(PPCContext& ctx, uint8_t* base);

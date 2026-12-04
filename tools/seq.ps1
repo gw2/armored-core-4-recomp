@@ -23,7 +23,9 @@ Trace "seq start: $Steps"
 Add-Type -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, int d, UIntPtr e);
-'@ -Name Ms -Namespace NMs -ErrorAction SilentlyContinue
+[DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+'@ -Name Ms -Namespace NMs -ReferencedAssemblies System.Drawing -ErrorAction SilentlyContinue
 Add-Type -AssemblyName System.Windows.Forms
 $root = Split-Path $PSScriptRoot -Parent
 $log = if ($env:NAV_LOG) { $env:NAV_LOG } else { "$root\ac4\run.log" }   # NAV_PID / NAV_LOG / NAV_NOLAUNCH: drive a copy that is already running
@@ -69,6 +71,11 @@ function MoveTo([double]$x, [double]$y) {
     $p = Pt $x $y
     for ($i = 1; $i -le 3; $i++) { [NMs.Ms]::SetCursorPos($p[0] - 8 + 3 * $i, $p[1] - 8 + 3 * $i) | Out-Null; Start-Sleep -Milliseconds 15 }
     [NMs.Ms]::SetCursorPos($p[0], $p[1]) | Out-Null
+    # (diagnostic: where the pointer really is and whose window is under it)
+    Start-Sleep -Milliseconds 15
+    $at = [Windows.Forms.Cursor]::Position
+    $under = [uint32]0; [void][NMs.Ms]::GetWindowThreadProcessId([NMs.Ms]::WindowFromPoint($at), [ref]$under)
+    Trace ("moved to menu $x,$y = screen $($p[0]),$($p[1]); pointer $($at.X),$($at.Y); window under it: " + (Get-Process -Id $under -ErrorAction SilentlyContinue).ProcessName)
 }
 $pressPat = 'mouse menu: (pressed|click on|right click|list row|colour set|mission tile|key |page arrow|part |PAINT mode|click at)'
 # A click is only ever sent while the pointer is inside the game window: anywhere else (another screen, the taskbar, a corner of

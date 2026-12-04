@@ -129,9 +129,14 @@ function Region-Hash([string]$region) {
         $x0, $y, $x1 = $region.Substring(4) -split ',' | ForEach-Object { [int]$_ }
         $bmp = New-Object Drawing.Bitmap (($x1 - $x0) * 2), 3
         $g = [Drawing.Graphics]::FromImage($bmp)
-        $g.CopyFromScreen($r.L + 2 * $x0, $r.T + 2 * $y, 0, 0, $bmp.Size)
-        $len = 0
-        for ($xx = 0; $xx -lt $bmp.Width; $xx++) { $px = $bmp.GetPixel($xx, 1); if (($px.R + $px.G + $px.B) / 3 -gt 70) { $len = $xx + 1 } elseif ($xx -gt 12) { break } }   # (the fill runs on from the left end; the track's frame at the far end is not it)
+        $len = [int]::MaxValue
+        foreach ($sample in 1..5) {   # (the focused row's highlight pulses, and at its brightest the empty end of the track counts as fill: the shortest of a few looks)
+            $g.CopyFromScreen($r.L + 2 * $x0, $r.T + 2 * $y, 0, 0, $bmp.Size)
+            $n = 0
+            for ($xx = 0; $xx -lt $bmp.Width; $xx++) { $px = $bmp.GetPixel($xx, 1); if (($px.R + $px.G + $px.B) / 3 -gt 70) { $n = $xx + 1 } elseif ($xx -gt 12) { break } }   # (the fill runs on from the left end; the track's frame at the far end is not it)
+            $len = [math]::Min($len, $n)
+            Start-Sleep -Milliseconds 130
+        }
         $g.Dispose(); $bmp.Dispose()
         return "L=$len"
     }
@@ -167,6 +172,12 @@ function Last-State { $s = State-Lines; if ($s.Count) { return $s[-1] } else { r
 # put out of the way first (a corner of the game's own screen; other screens are never used).
 Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);' -Name SuiteMs -Namespace NSuite -ErrorAction SilentlyContinue
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);' -Name SuiteFg -Namespace NSuite -ErrorAction SilentlyContinue
+function Where-Now {
+    $procId = 0; [void][NSuite.SuiteFg]::GetWindowThreadProcessId([NSuite.SuiteFg]::GetForegroundWindow(), [ref]$procId)
+    $at = [Windows.Forms.Cursor]::Position
+    return "$(Get-Date -Format 'HH:mm:ss.fff') pointer $($at.X),$($at.Y); front window: $((Get-Process -Id $procId -ErrorAction SilentlyContinue).ProcessName)"
+}
 function Park-Pointer {
     # (never on another screen: the person may be working there) the left edge of the main screen, which is the game's own
     # window and outside the 16:9 menu area
@@ -188,7 +199,8 @@ function Boot {
         if (-not (Nav-Game)) { continue }
         $end = (Get-Date).AddSeconds(25)
         while ((Get-Date) -lt $end -and (Last-Buttons) -notmatch '(^|\s)BC2@') { Start-Sleep -Milliseconds 500 }
-        if ((Last-Buttons) -match '(^|\s)BC2@') { Start-Sleep -Seconds 5; [NSuite.SuiteMs]::SetCursorPos($saved.X, $saved.Y) | Out-Null; return $true }   # (the mission menu takes no input for a few seconds after it appears)
+        # (this script's pad is plugged in now, not at its first press: the game takes a moment to notice a new pad, and that press was lost)
+        if ((Last-Buttons) -match '(^|\s)BC2@') { Nav-PadConnect; Start-Sleep -Seconds 5; [NSuite.SuiteMs]::SetCursorPos($saved.X, $saved.Y) | Out-Null; return $true }   # (the mission menu takes no input for a few seconds after it appears)
         Say "    (the boot did not reach the mission menu: $(Last-Buttons); trying again)"
     }
     return $false
@@ -234,6 +246,7 @@ function Check-Case($c, [int]$from, [string]$stateBefore) {
 }
 
 $script:marks = @{}
+$savedLogs = @{}
 $knownList = New-Object System.Collections.Generic.List[string]
 $results = New-Object System.Collections.Generic.List[object]
 $summary = New-Object System.Collections.Generic.List[string]
@@ -306,7 +319,10 @@ while ($gi -lt @($groups).Count) {
             $ok = $problems.Count -eq 0
             $known = $false
             if (-not $ok -and $c.Known) { $known = $true; $knownList.Add("$($g.Name) / $($c.Name): $($c.Known)") }   # (a bug that is written down: shown, not counted as a failure)
-            if (-not $ok -and -not $known) { $lines = @(ReadLog); $win = $lines[([math]::Max(0, $from - 6))..($lines.Count - 1)]; Add-Content -Path "$root\work\suite_failures.txt" -Value (@("=== $($g.Name) / $($c.Name)  (window starts at line $from of $($lines.Count))") + ($win | ForEach-Object { ($_ -replace '^\[(\d+-\d+-\d+) ([^\]]*)\] \[\w+\] \[\w+\] \[t\d+\] ', '$2 ').TrimEnd() } | Where-Object { $_ })) -Encoding utf8; Nav-Shot ("suite_" + ($g.Name + '_' + $c.Name -replace '\W', '_')) | Out-Null }
+            if (-not $ok -and -not $known) { $lines = @(ReadLog); $win = $lines[([math]::Max(0, $from - 6))..($lines.Count - 1)]; Add-Content -Path "$root\work\suite_failures.txt" -Value (@("=== $($g.Name) / $($c.Name)  (window starts at line $from of $($lines.Count))", (Where-Now), ($problems -join "; ")) + ($win | ForEach-Object { ($_ -replace '^\[(\d+-\d+-\d+) ([^\]]*)\] \[\w+\] \[\w+\] \[t\d+\] ', '$2 ').TrimEnd() } | Where-Object { $_ })) -Encoding utf8; Nav-Shot ("suite_" + ($g.Name + '_' + $c.Name -replace '\W', '_')) | Out-Null
+                # (the whole game log at a group's first failure: the cause is often well before the case, and the next boot deletes it)
+                $keep = "$root\work\fail_$($g.Name -replace '\W', '_').log"
+                if (-not $savedLogs[$keep]) { $savedLogs[$keep] = $true; Copy-Item $log $keep -Force -ErrorAction SilentlyContinue } }
             Say ("    {0}  {1}{4}{3}{2}" -f $(if ($ok) { 'ok  ' } elseif ($known) { 'KNOWN' } else { 'FAIL' }), $c.Name, $(if ($ok) { '' } else { "`n          " + ($problems -join "`n          ") }), $(if ($late -gt 1.5) { ('   (the game took {0:N1} s to answer)' -f $late) } else { '' }), $diffNote)
             if ($c.Show) { Say ("          buttons: " + (Last-Buttons)) }
             $results.Add([pscustomobject]@{ G = $g.Name; C = $c.Name; Ok = ($ok -or $known) })

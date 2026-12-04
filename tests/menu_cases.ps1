@@ -674,7 +674,7 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'TEST, OK starts the craft test; START pauses (CONTINUE, RESTART, TARGET SETTINGS, QUIT TEST)'; Steps = 'go 181,378 2500; go 546,382 500; waitlog:picture: gameplay,40; startuntil:2774'; Shot = 'test_pause'; Buttons = @('2774', '2775', '2776', '2778') }
             @{ Name = 'pause menu: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'RESTART asks a question'; Steps = 'go 632,332 2000'; Log = 'click on 2775'; Shot = 'test_restart_ask'; Show = $true; TopOpen = $true }
-            @{ Name = 'the question: a hover on OK focuses it'; Steps = 'hover 513,382 800'; Log = 'focus 1 at' }
+            @{ Name = 'the question: a hover on OK focuses it'; Steps = 'hover 763,382 600; hover 513,382 800'; Log = 'focus 1 at' }
             @{ Name = 'the question: a hover on CANCEL focuses it'; Steps = 'hover 763,382 800'; Log = 'focus 2 at' }
             @{ Name = 'the question: the pointer going back and forth between the buttons keeps the game running'; Steps = 'hover 513,382 300; hover 763,382 300; hover 513,382 300; hover 763,382 300; hover 513,382 300; hover 763,382 300'; TopOpen = $true }
             @{ Name = 'CANCEL closes the question and keeps the pause menu'; Steps = 'go 763,382 2000'; Log = 'click on 2'; Buttons = @('2774', '2775', '2776', '2778') }
@@ -725,7 +725,7 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'NO comes back to the map list'; Steps = 'go 731,382 2000'; Shot = 'sim_no'; TopOpen = $true }
             @{ Name = 'A on the map, YES starts the simulation'; Steps = 'pad:space,wait:2.5; go 546,382 500; waitlog:picture: gameplay,60; wait 5000'; Shot = 'sim_battle'; Show = $true }
             @{ Name = 'START asks "Terminate battle simulation?"'; Steps = 'pad:enter,wait:2.5'; Shot = 'sim_pause'; TopOpen = $true; Buttons = @('1', '2') }
-            @{ Name = 'the question: a hover on OK focuses it'; Steps = 'hover 513,409 800'; Log = 'focus 1 at' }
+            @{ Name = 'the question: a hover on OK focuses it'; Steps = 'hover 763,409 600; hover 513,409 800'; Log = 'focus 1 at' }
             @{ Name = 'the question: a hover on CANCEL focuses it'; Steps = 'hover 763,409 800'; Log = 'focus 2 at' }
             @{ Name = 'the question: the pointer going back and forth between the buttons keeps the game running'; Steps = 'hover 513,409 300; hover 763,409 300; hover 513,409 300; hover 763,409 300; hover 513,409 300; hover 763,409 300; hover 513,409 300'; TopOpen = $true }
             @{ Name = 'CANCEL goes on with the simulation'; Steps = 'go 763,409 2000'; Shot = 'sim_cancel'; TopOpen = $false }

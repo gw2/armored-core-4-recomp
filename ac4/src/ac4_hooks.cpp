@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <map>
+#include <set>
 #include <mutex>
 #include <set>
 #include <thread>
@@ -580,6 +581,7 @@ constexpr uint32_t kSaveLoadDialogVtable = 0x82041F10;
 std::mutex g_dialog_mutex;
 std::map<uint32_t, std::vector<uint32_t>> g_dialog_stacks;  // list -> open dialogs, top last
 std::atomic<int> g_save_load_open{0};                        // SaveLoad dialogs in those stacks
+std::set<uint32_t> g_closed_dialogs;                         // closed and not opened again since
 
 uint32_t GuestWord(const uint8_t* base, uint32_t addr) {
   return uint32_t(base[addr] << 24) | uint32_t(base[addr + 1] << 16) | uint32_t(base[addr + 2] << 8) |
@@ -607,6 +609,16 @@ uint32_t Ac4TopDialog(const uint8_t* base) {
   return 0;
 }
 
+bool Ac4DialogClosed(uint32_t dialog) {
+  std::lock_guard<std::mutex> lock(g_dialog_mutex);
+  return g_closed_dialogs.count(dialog) != 0;
+}
+
+void Ac4DialogInUse(uint32_t dialog) {
+  std::lock_guard<std::mutex> lock(g_dialog_mutex);
+  g_closed_dialogs.erase(dialog);
+}
+
 std::vector<std::pair<uint32_t, uint32_t>> Ac4AllDialogs() {
   std::lock_guard<std::mutex> lock(g_dialog_mutex);
   std::vector<std::pair<uint32_t, uint32_t>> all;
@@ -618,6 +630,7 @@ std::vector<std::pair<uint32_t, uint32_t>> Ac4AllDialogs() {
 void Ac4ResetDialogTracking() {
   std::lock_guard<std::mutex> lock(g_dialog_mutex);
   g_dialog_stacks.clear();
+  g_closed_dialogs.clear();
   g_save_load_open.store(0);
   Ac4ControlMenuReset();
 }
@@ -627,6 +640,7 @@ REX_HOOK_RAW(sub_823800E0) {
   {
     std::lock_guard<std::mutex> lock(g_dialog_mutex);
     g_dialog_stacks[ctx.r3.u32].push_back(ctx.r4.u32);
+    g_closed_dialogs.erase(ctx.r4.u32);
     g_last_list = ctx.r3.u32;
     if (IsSaveLoadDialog(base, ctx.r4.u32)) g_save_load_open.fetch_add(1);
   }
@@ -636,15 +650,22 @@ REX_HOOK_RAW(sub_823800E0) {
 }
 
 REX_HOOK_RAW(sub_82380180) {
+  uint32_t closed = 0;
   {
     std::lock_guard<std::mutex> lock(g_dialog_mutex);
     auto it = g_dialog_stacks.find(ctx.r3.u32);
     if (it != g_dialog_stacks.end() && !it->second.empty()) {
       if (IsSaveLoadDialog(base, it->second.back()) && g_save_load_open.load() > 0) g_save_load_open.fetch_sub(1);
+      closed = it->second.back();
       it->second.pop_back();
     }
   }
   __imp__sub_82380180(ctx, base);
+  // (marked after the game's close, so that focus calls made while it closes do not take the mark off again)
+  if (closed != 0) {
+    std::lock_guard<std::mutex> lock(g_dialog_mutex);
+    g_closed_dialogs.insert(closed);
+  }
 }
 
 // sub_8258A5F8(user, state): XamInputGetState. wButtons is a big-endian word
@@ -659,6 +680,12 @@ REX_HOOK_RAW(sub_8258A5F8) {
   const uint32_t user = ctx.r3.u32;
   __imp__sub_8258A5F8(ctx, base);
   Ac4LogUser("InputGetState", user, ctx.r3.u64);
+  // (diagnostic: did the game get player 2's buttons? Split-screen's SYSTEM page has not always closed on their B)
+  if (user == 1 && state && ctx.r3.u32 == 0) {
+    static std::atomic<uint16_t> last_two{0};
+    const uint16_t buttons = uint16_t(base[state + 4] << 8 | base[state + 5]);
+    if (last_two.exchange(buttons) != buttons) REXLOG_INFO("[ac4] pad 2 buttons {:04X}", buttons);
+  }
   {
     const Ac4KeepRegisters keep(ctx);  // (the read's result is in r3)
     if (user == 0) Ac4SplitProgress(ctx, base);

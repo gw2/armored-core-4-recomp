@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.28
+
+- Fixed: after YES on "Cancel editing?" in PAINT's EDIT COLOR the mouse could stay on the closed color rows, so the list under it ignored the mouse.
+- Fixed: PAINT's COLOR SET grid only answered the mouse when its list happened to sit right after the window in memory; the DECAL image list was sometimes not found; the first HSV row of EDIT COLOR could not be clicked.
+- Fixed: the mouse could be taken for the hidden tutorial list, and a click made in the same moment as a pointer move could be lost. A closed dialog is no longer chosen because it still looks focused.
+- Menu suite: more diagnostics in the failure files; the whole game log is kept at a group's first failure.
+- Full suite without retries: 635 of 660, no crash. The 25 failures are the two open items in ROADMAP.
+
 ## 0.5.27
 
 - Fixed: the crashes the menu suite hit ("write of guest 00000000", in the game's allocator). Our mouse code runs inside the game's command handler and calls game functions with its registers, which were not put back. The handler's fifth argument (r7) is an address it writes a record to when not zero: a leftover value was written through, over a free block of the sound heap, and the next allocation or free crashed. Reproduced with the 0.5.24 bar-click code and gone with the registers saved and restored, that code unchanged. The same flaw is closed in the pad read, split-screen question, dialog-open and key-message hooks.

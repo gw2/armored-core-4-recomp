@@ -21,6 +21,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
@@ -107,6 +108,15 @@ class Listener final : public rex::ui::WindowInputListener {
     g_x = e.x();
     g_y = e.y();
     g_moved = true;
+    // (diagnostic: whether the window gets the pointer's moves at all; at most four lines a second)
+    if (REXCVAR_GET(ac4_log_mouse_menu)) {
+      static std::chrono::steady_clock::time_point said{};
+      const auto now = std::chrono::steady_clock::now();
+      if (now - said >= std::chrono::milliseconds(250)) {
+        said = now;
+        REXLOG_INFO("[ac4] mouse menu: window move {},{}", e.x(), e.y());
+      }
+    }
   }
   void OnMouseDown(rex::ui::MouseEvent& e) override {
     // A click (any button) skips a full-screen movie or a logo, and presses START on the PRESS START screen. Until the title
@@ -268,6 +278,8 @@ bool HitTestPrompt(const uint8_t* base, uint32_t dialog, float x, float y, Hit& 
 std::mutex g_focus_mutex;
 uint32_t g_focus_dialogs[4] = {0, 0, 0, 0};  // the last few, newest first
 void NoteFocusDialog(uint32_t d) {
+  // A focus call means the dialog is in use: a new screen often gets the memory of one just closed (PAINT was left with no dialog at all).
+  Ac4DialogInUse(d);
   std::lock_guard<std::mutex> lock(g_focus_mutex);
   if (g_focus_dialogs[0] != d) {
     int at = 3;
@@ -729,14 +741,21 @@ void SendKey(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
 REX_EXTERN(__imp__sub_822FC338);
 static void TurnGaragePage(PPCContext& ctx, uint8_t* base, uint32_t gd, int step, int absolute = -1) {
   static uint32_t scene = 0, scene_for = 0;
-  if (scene_for != gd) {
+  if (scene_for != gd || !scene || Load32(base, scene + 0xA74) != gd) {
     scene_for = gd;
     scene = 0;
     for (uint32_t a = 0x83000000 + 0xA74; a < 0x88000000 && !scene; a += 4)
       if (Load32(base, a) == gd && !(a >= gd && a < gd + 0x4000)) { const uint32_t o = a - 0xA74, vt = Load32(base, o); if (vt >= 0x82000000 && vt < 0x82800000) scene = o; }
   }
-  if (!scene) return;
+  if (!scene) {
+    if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: page turn: no scene holds dialog {:08X}", gd);
+    return;
+  }
   const int cur = int(Load32(base, scene + 5172)), next = absolute >= 0 ? absolute : cur + step;
+  // (diagnostic: page turns have been seen doing nothing)
+  if (REXCVAR_GET(ac4_log_mouse_menu))
+    REXLOG_INFO("[ac4] mouse menu: page turn {} -> {}: scene {:08X} (vtable {:08X}) dialog {:08X} garage scene {:08X}", cur, next, scene,
+                Load32(base, scene), gd, g_garage_scene.load());
   if (cur < 0 || cur > 5 || next < 0 || next > 5) return;
   ctx.r3.u64 = scene;
   ctx.r4.u64 = uint32_t(next);
@@ -815,7 +834,22 @@ static void PalettePage(PPCContext& ctx, uint8_t* base, uint32_t dialog, bool up
 // PAINT's DECAL and EMBLEM image lists (IMAGES, with a scroll bar and arrows) are a list object (vtable 82028108, id 0x2B02) near the
 // page dialog: +0x30 is the scroll state (+4 selected, +8 rows shown, +0xC rows in all, +0x10 first row), the tiles are 100 apart from
 // y 238 and 81 wide from x 162 (menu space). Found by its vtable near the dialog, and remembered while it stays valid.
+// The image screen's scene and list, as the game last made them (sub_8230F5B0 makes the list's dialog, kept at scene + 32, the list
+// at that dialog + 0x138). The list can be anywhere in the heap, so a search near the page dialog does not always find it.
+static std::atomic<uint32_t> g_image_scene{0}, g_image_list{0};
+REX_EXTERN(__imp__sub_8230F5B0);
+REX_HOOK_RAW(sub_8230F5B0) {
+  const uint32_t scene = ctx.r3.u32;
+  __imp__sub_8230F5B0(ctx, base);
+  const uint32_t holder = scene ? Load32(base, scene + 32) : 0;
+  g_image_scene = scene;
+  g_image_list = holder ? Load32(base, holder + 0x138) : 0;
+}
 static uint32_t ImageList(const uint8_t* base, uint32_t dialog) {
+  const uint32_t made = g_image_list.load();
+  if (made && dialog && Load32(base, dialog) == 0x82044628 && Load32(base, made) == 0x82028108 && Load32(base, made + 4) == 0x2B02 &&
+      Load32(base, made + 0x38) > 0 && Load32(base, made + 0x38) < 32)
+    return made;
   static uint32_t cached = 0, cached_for = 0;
   if (cached && Load32(base, cached) == 0x82028108 && Load32(base, cached + 4) == 0x2B02 && cached_for == dialog) return cached;
   cached = 0;
@@ -825,6 +859,13 @@ static uint32_t ImageList(const uint8_t* base, uint32_t dialog) {
   for (uint32_t a = lo & ~15u; a < hi && !cached; a += 16)
     if (Load32(base, a) == 0x82028108 && Load32(base, a + 4) == 0x2B02 && Load32(base, a + 0x38) > 0 && Load32(base, a + 0x38) < 32) cached = a;
   return cached;
+}
+// PAINT's COLOR SET list (16 tiles, 4 columns), or 0 where the dialog is not that page.
+static uint32_t ColorSetList(const uint8_t* base, uint32_t dialog) {
+  if (!dialog || Load32(base, dialog) != 0x82023F40) return 0;
+  const uint32_t list = Load32(base, dialog + 0x138);
+  if (!PlausibleGuestPointer(list) || Load32(base, list + 0x48) != 4 || Load32(base, list + 0x30) != 0x10) return 0;
+  return list;
 }
 // The SELECT IMAGE popup (EMBLEM / EDIT IMAGE): a grid object (vtable 82028AA0) of 6 columns whose +0x34 is the selected tile, +0x38 /
 // +0x3C its column / row and +0x6C the first visible row (6 rows show). Found near the dialog by its vtable.
@@ -937,6 +978,15 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
            count > 0 && count <= 400;
   };
   if (!live(dialog)) dialog = 0;
+  auto in_game_stack = [&](uint32_t d) {  // (entries from list + 4, their count at list + 0x84)
+    for (auto [list, other] : Ac4AllDialogs()) {
+      if (other != d || !PlausibleGuestPointer(list)) continue;
+      const uint32_t n = Load32(base, list + 0x84);
+      for (uint32_t i = 0; i < n && i < 32; ++i)
+        if (Load32(base, list + 4 + i * 4) == d) return true;
+    }
+    return false;
+  };
   // The tracker misses some dialogs closing (the tuning panel's): one only counts while it is still in the game's own stack
   // of open dialogs for its list (entries from list + 4, their count at list + 0x84).
   if (dialog) {
@@ -982,9 +1032,37 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       std::lock_guard<std::mutex> lock(g_focus_mutex);
       std::memcpy(recent, g_focus_dialogs, sizeof(recent));
     }
+    // Some dialogs are only a part of another one and are never opened or closed themselves, so they still look focused after the
+    // screen is gone: EDIT COLOR's rows (82044FD0) belong to EDIT COLOR (82023FD0), the tutorial list (button 271B) to the pause menu
+    // (button 2713). One only counts while its screen is in the game's stack.
+    auto holds_button = [&](uint32_t d, uint32_t id) {
+      const uint32_t array = Load32(base, d + 0x18), count = Load32(base, d + 0x1C);
+      for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t c = Load32(base, array + i * 4);
+        if (PlausibleGuestPointer(c) && Load32(base, c) == kButtonVtable && Load32(base, c + 4) == id) return true;
+      }
+      return false;
+    };
+    auto screen_up = [&](auto&& is_screen) {
+      for (auto [list, d] : Ac4AllDialogs())
+        if (live(d) && is_screen(d) && in_game_stack(d)) return true;
+      return false;
+    };
+    bool rows_left_over = false;
     for (uint32_t d : recent) {
       if (!live(d) || Load32(base, d) == kPromptVtable) continue;  // a prompt is always in the list while it is up
-      if (d == g_dismissed_popup) continue;  // a popup that has been answered (AUTO / MANUAL) still looks focused
+      // (the rows have a panel per mode: RGB 82044F88, HSV 82044FD0; their buttons are 1FE0 to 1FE5)
+      if ((Load32(base, d) == 0x82044F88 || Load32(base, d) == 0x82044FD0 || holds_button(d, 0x1FE0) || holds_button(d, 0x1FE3)) &&
+          Load32(base, d) != 0x82023FD0 && !screen_up([&](uint32_t s) { return Load32(base, s) == 0x82023FD0; })) {
+        rows_left_over = true;
+        continue;
+      }
+      if (holds_button(d, 0x271B) && !in_game_stack(d) && !screen_up([&](uint32_t s) { return holds_button(s, 0x2713); })) continue;
+      // A popup that has been answered (AUTO / MANUAL) still looks focused. One the game still has in its stack of open dialogs is not
+      // answered: after CANCEL on "Auto-equip stabilizers?" it is the screen again, and it was skipped (AUTO did nothing with the mouse).
+      if (d == g_dismissed_popup && !in_game_stack(d)) continue;
+      // A closed dialog still looks focused too: after YES on "Cancel editing?" the mouse stayed on the EDIT COLOR screen that had just closed.
+      if (Ac4DialogClosed(d)) continue;
       // The schematics row menu (82045718, five buttons) is a popup that the tracker sees when it opens; once it is closed it still looks
       // focused, and in the schematics FULL view (no tracked dialog) it was taken for the screen: the hover then focused its hidden
       // buttons and the next Y crashed the game. Found by the menu test suite.
@@ -997,6 +1075,14 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (holds_focus) {
         dialog = d;
         break;
+      }
+    }
+    // After EDIT COLOR is left, the list under it may no longer be in the focus history: it is the top of its own stack.
+    if (!dialog && rows_left_over) {
+      for (auto [list, d] : Ac4AllDialogs()) {
+        if (!PlausibleGuestPointer(list) || !live(d) || Load32(base, d) != 0x82023E20) continue;
+        const uint32_t n = Load32(base, list + 0x84);
+        if (n > 0 && n <= 32 && Load32(base, list + 4 + (n - 1) * 4) == d) dialog = d;
       }
     }
   }
@@ -1028,6 +1114,32 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (found) dialog = found;
   }
   if (dialog != 0 && Load32(base, dialog) == 0x82044628) g_last_stab_page = dialog;
+  if (REXCVAR_GET(ac4_log_mouse_menu)) {  // (diagnostic: which dialog the pointer is matched against)
+    static uint32_t last_used = 1;
+    if (last_used != dialog) {
+      last_used = dialog;
+      REXLOG_INFO("[ac4] mouse menu: working on {:08X} vtable {:08X}", dialog, dialog ? Load32(base, dialog) : 0);
+    }
+  }
+  // (diagnostic: the tutorial's pause menu sometimes still looks focused after CONTINUE; its words, to find what says it is hidden)
+  if (REXCVAR_GET(ac4_log_mouse_menu) && dialog != 0 && live(dialog) && Load32(base, dialog) == 0x82044628 &&
+      Load32(base, dialog + 0x1C) <= 40) {
+    bool pause = false;
+    const uint32_t array = Load32(base, dialog + 0x18), count = Load32(base, dialog + 0x1C);
+    for (uint32_t i = 0; i < count && !pause; ++i) {
+      const uint32_t c = Load32(base, array + i * 4);
+      pause = PlausibleGuestPointer(c) && Load32(base, c) == kButtonVtable && Load32(base, c + 4) == 0x2713;
+    }
+    if (pause) {
+      std::string words = in_game_stack(dialog) ? "in stack:" : "not in a stack:";
+      for (uint32_t at = 0; at < 0xA0; at += 4) words += fmt::format(" {:08X}", Load32(base, dialog + at));
+      static std::string last_words;
+      if (words != last_words) {
+        last_words = words;
+        REXLOG_INFO("[ac4] mouse menu: pause menu {:08X} {}", dialog, words);
+      }
+    }
+  }
   const bool open = dialog != 0 && PlausibleGuestPointer(Load32(base, dialog));
   if (open != g_menu_open.load()) {
     g_menu_open = open;
@@ -1086,6 +1198,17 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
 
   const auto [w, h] = g_window_size();
   if (w == 0 || h == 0) return;
+  // The pointer's clicks and movement are taken once, before its position is read, and every check below works from that: one
+  // that arrived part way through the checks was missed by the screen's own handlers and then swallowed as a click on nothing (or a
+  // hover at the old place). What is not used by the time the function returns early is put back for the next pass.
+  struct PointerInput {
+    int clicks = g_left_clicks.exchange(0);
+    bool moved = g_moved.exchange(false);
+    ~PointerInput() {
+      if (clicks) g_left_clicks += clicks;
+      if (moved) g_moved = true;
+    }
+  } input;
   const float scale = std::min(float(w) / kMenuWidth, float(h) / kMenuHeight);
   const float ox = (float(w) - kMenuWidth * scale) * 0.5f, oy = (float(h) - kMenuHeight * scale) * 0.5f;
   const float mx = (float(g_x.load()) - ox) / scale, my = (float(g_y.load()) - oy) / scale;
@@ -1254,24 +1377,24 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   // The part window on X has its own arrows (beside the part's picture) that flip to the category's previous / next part.
   // (Not the tuning panel, which is a window with buttons too: its second bar sits in that place.)
   // (Nor a prompt over the garage, like "Discard tuning adjustments?": its OK button sits in that zone.)
-  if (window_with_buttons && Load32(base, dialog) != 0x82023270 && Load32(base, dialog) != kPromptVtable && inside && g_left_clicks.load() > 0 && my >= 362.0f && my <= 412.0f) {
+  if (window_with_buttons && Load32(base, dialog) != 0x82023270 && Load32(base, dialog) != kPromptVtable && inside && input.clicks > 0 && my >= 362.0f && my <= 412.0f) {
     const bool on_left = mx >= 226.0f && mx <= 266.0f, on_right = mx >= 510.0f && mx <= 550.0f;
     if (on_left || on_right) {
-      g_left_clicks = 0;
+      input.clicks = 0;
       KeyOrPad(ctx, base, dialog, on_right ? kKeyRight : kKeyLeft);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part window arrow {}", on_right ? "right" : "left");
     }
   }
   if (gd != 0 && !window_with_buttons && inside && my >= 505.0f && my <= 570.0f) {
     const bool on_left = mx >= 393.0f && mx <= 440.0f, on_right = mx >= 670.0f && mx <= 717.0f;
-    if ((on_left || on_right) && g_left_clicks.load() > 0) {
-      g_left_clicks = 0;
+    if ((on_left || on_right) && input.clicks > 0) {
+      input.clicks = 0;
       if (!RootKey(ctx, base, on_right ? kKeyRight : kKeyLeft)) PushKey(on_right ? kKeyRight : kKeyLeft);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part picker arrow {}", on_right ? "right" : "left");
     }
   }
   // A click on the part picker's picture equips the part shown (A on the pad), on the BASE, BOOSTER and WEAPON pages (the slot's row does the same).
-  if (gd != 0 && !window_with_buttons && inside && g_left_clicks.load() > 0 && mx >= 445.0f && mx <= 665.0f && my >= 412.0f && my <= 662.0f) {
+  if (gd != 0 && !window_with_buttons && inside && input.clicks > 0 && mx >= 445.0f && mx <= 665.0f && my >= 412.0f && my <= 662.0f) {
     const uint32_t scene_obj = g_garage_scene.load();
     if (PlausibleGuestPointer(scene_obj) && Load32(base, scene_obj) == 0x820234A0 && Load32(base, scene_obj + 0xAA0) <= 2) {
       // What A does here: the page's focused slot button is pressed through its owner (the same call as a click on the row;
@@ -1280,7 +1403,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       const uint32_t page_dialog = PlausibleGuestPointer(page) ? Load32(base, page + 4) : 0;
       const uint32_t fc = PlausibleGuestPointer(page_dialog) ? Load32(base, page_dialog + 0x68) : 0;
       if (PlausibleGuestPointer(fc) && Load32(base, fc) == kButtonVtable && PlausibleGuestPointer(Load32(base, fc + 0xC))) {
-        g_left_clicks = 0;
+        input.clicks = 0;
         ctx.r3.u64 = Load32(base, fc + 0xC);
         ctx.r4.u64 = Load32(base, fc + 4);
         __imp__sub_824A4D68(ctx, base);
@@ -1294,20 +1417,20 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   // The assembly screen has six pages (BASE, BOOSTER, WEAPON, STABILIZER, TUNE, FINISH; LB and RB turn them).
   if (gd != 0 && inside) {
     // The arrows beside the page's name turn the page, as LB and RB do.
-    if (my >= 108.0f && my <= 148.0f && g_left_clicks.load() > 0) {
+    if (my >= 108.0f && my <= 148.0f && input.clicks > 0) {
       const bool left_arrow = mx >= 100.0f && mx <= 145.0f, right_arrow = mx >= 272.0f && mx <= 318.0f;
       if (left_arrow || right_arrow) {
-        g_left_clicks = 0;
+        input.clicks = 0;
         TurnGaragePage(ctx, base, gd, right_arrow ? 1 : -1);
         if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: page arrow {}", right_arrow ? "right" : "left");
       }
     }
     // The six dots after the name go to their page (the buttons 0x424 to 0x429 are drawn there, but the screen's dialog is not the
     // one the mouse works on, so the click is taken here).
-    if (my >= 116.0f && my <= 142.0f && mx >= 356.0f && g_left_clicks.load() > 0) {
+    if (my >= 116.0f && my <= 142.0f && mx >= 356.0f && input.clicks > 0) {
       const int dot = int((mx - 356.0f) / 63.0f);
       if (dot >= 0 && dot <= 5 && std::abs(mx - (371.5f + 63.0f * dot)) <= 16.0f) {
-        g_left_clicks = 0;
+        input.clicks = 0;
         TurnGaragePage(ctx, base, gd, 0, dot);
         if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: page dot {}", dot);
       }
@@ -1324,8 +1447,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         title_visible = (base[c + 0x14] & 0x40) != 0;
       }
     }
-    if (has_title && !title_visible && g_left_clicks.load() > 0) {
-      g_left_clicks = 0;
+    if (has_title && !title_visible && input.clicks > 0) {
+      input.clicks = 0;
       PushKey(kKeyStart);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click on the title screen -> START");
     }
@@ -1376,10 +1499,10 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   };
   // The title plate's arrows (MISSION LIST and the chapter pages) are what LB and RB do: the game's key map turns those into the
   // commands 0x81B3 (previous) and 0x81B4 (next) for the object at 87C93C10 (vtable 82036638), which they are sent to here.
-  if (scene && inside && g_left_clicks.load() > 0 && my >= 55.0f && my <= 95.0f) {
+  if (scene && inside && input.clicks > 0 && my >= 55.0f && my <= 95.0f) {
     const bool prev = mx >= 70.0f && mx <= 135.0f, next = (mx >= 495.0f && mx <= 560.0f) || (mx >= 600.0f && mx <= 675.0f);
     if ((prev || next) && Load32(base, 0x87C93C10) == 0x82036638) {
-      g_left_clicks = 0;
+      input.clicks = 0;
       set_pane(0);
       ctx.r3.u64 = 0x87C93C10;
       ctx.r4.u64 = prev ? 0x81B3 : 0x81B4;
@@ -1400,20 +1523,20 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       group_selector_screen = PlausibleGuestPointer(c) && Load32(base, c) == kButtonVtable && Load32(base, c + 4) == 0x2441;
     }
   }
-  if (group_selector_screen && inside && g_left_clicks.load() > 0 && mx >= 277.0f && mx <= 487.0f && my >= 161.0f && my <= 195.0f) {
-    g_left_clicks = 0;
+  if (group_selector_screen && inside && input.clicks > 0 && mx >= 277.0f && mx <= 487.0f && my >= 161.0f && my <= 195.0f) {
+    input.clicks = 0;
     const bool next = mx >= 382.0f;
     PushKey(next ? kKeyRB : kKeyLB);
     if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: controller configuration category {}", next ? "next" : "previous");
   }
   static bool pending_hover = false;
-  if (g_moved.load()) pending_hover = true;
+  if (input.moved) pending_hover = true;
   if (const uint32_t cl = ChapterList(base, scene)) {
     const int32_t shown = int32_t(Load32(base, cl + 0x38)), total = int32_t(Load32(base, cl + 0x3C)), first = std::max(int32_t(Load32(base, cl + 0x40)), 0);
     const int row = int(std::floor((my - 189.0f) / 110.0f));
     if (inside && mx >= 703.0f && mx <= 993.0f && my >= 189.0f && row >= 0 && row < shown && first + row < total) {
       const int32_t index = first + row;
-      const bool click = g_left_clicks.load() > 0;
+      const bool click = input.clicks > 0;
       if (click || pending_hover) {
         pending_hover = false;
         set_pane(0);
@@ -1427,7 +1550,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         }
       }
       if (click) {
-        g_left_clicks = 0;
+        input.clicks = 0;
         ClearPendingKeys();
         SendRootCommand(ctx, base, 0x81B1);
         if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: chapter list row {} clicked", index);
@@ -1462,7 +1585,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
           handled_wheel = wheel_at;
           pointer_moved = true;
         }
-        const bool clicking = g_left_clicks.load() > 0;
+        const bool clicking = input.clicks > 0;
         if (valid && (pointer_moved || clicking)) {
           last_mx = mx;
           last_my = my;
@@ -1478,7 +1601,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
           }
           if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission tile {} {}", idx, clicking ? "clicked" : "selected");
         }
-        if (clicking) g_left_clicks = 0;
+        if (clicking) input.clicks = 0;
       }
     }
   }
@@ -1495,13 +1618,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         col = int(fx); row_hit = int(fy);
         if (col > 11 || row_hit > 2 || (fx - col) > 0.66f || (fy - row_hit) > 0.8f) col = row_hit = -1;
       }
-      if (inside && g_left_clicks.load() > 0 && mx >= 380.0f && mx <= 410.0f && ((my >= 514.0f && my <= 530.0f) || (my >= 641.0f && my <= 657.0f))) {
-        g_left_clicks = 0;
+      if (inside && input.clicks > 0 && mx >= 380.0f && mx <= 410.0f && ((my >= 514.0f && my <= 530.0f) || (my >= 641.0f && my <= 657.0f))) {
+        input.clicks = 0;
         PalettePage(ctx, base, dialog, my < 580.0f);
       }
       if (col >= 0 && row_hit >= 0) {
         static float last_px = -1000, last_py = -1000;
-        const bool clicking = g_left_clicks.load() > 0;
+        const bool clicking = input.clicks > 0;
         const bool pm = std::abs(mx - last_px) > 3.0f || std::abs(my - last_py) > 3.0f;
         const int idx = 12 * row_hit + col;
         if (pm || clicking) {
@@ -1521,7 +1644,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
           if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: palette tile {} {}", idx, clicking ? "clicked" : "selected");
         }
         if (clicking) {
-          g_left_clicks = 0;
+          input.clicks = 0;
           SendRootCommand(ctx, base, 0x8357);  // what A on a palette tile sends: the colour is taken
 
         }
@@ -1532,8 +1655,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (const uint32_t il = ImageList(base, dialog)) {
     const int32_t shown = int32_t(Load32(base, il + 0x38)), total = int32_t(Load32(base, il + 0x3C)), first = std::max(int32_t(Load32(base, il + 0x40)), 0);
     // The arrows above and below the tiles (drawings): a click steps the selection one tile, as Up and Down do. Found by the menu test suite.
-    if (inside && g_left_clicks.load() > 0 && mx >= 176.0f && mx <= 226.0f && ((my >= 206.0f && my <= 234.0f) || (my >= 634.0f && my <= 662.0f))) {
-      g_left_clicks = 0;
+    if (inside && input.clicks > 0 && mx >= 176.0f && mx <= 226.0f && ((my >= 206.0f && my <= 234.0f) || (my >= 634.0f && my <= 662.0f))) {
+      input.clicks = 0;
       const bool up = my < 400.0f;
       PushKey(up ? kKeyUp : kKeyDown);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: image list arrow {}", up ? "up" : "down");
@@ -1543,7 +1666,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       const int32_t index = first + row;
       static float lx = -1000, ly = -1000;
       const bool pm = std::abs(mx - lx) > 3.0f || std::abs(my - ly) > 3.0f;
-      const bool click = g_left_clicks.load() > 0;
+      const bool click = input.clicks > 0;
       if (pm || click) {
         lx = mx; ly = my;
         if (int32_t(Load32(base, il + 0x34)) != index) {
@@ -1553,9 +1676,10 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         }
       }
       if (click) {
-        g_left_clicks = 0;
+        input.clicks = 0;
         {
-          uint32_t sc = 0;
+          uint32_t sc = g_image_scene.load();
+          if (sc && Load32(base, sc) != 0x82028090u) sc = 0;
           for (uint32_t a2 = (il > 0x40000 ? il - 0x40000 : il) & ~15u; a2 < il + 0x40000 && !sc; a2 += 16) if (Load32(base, a2) == 0x82028090u) sc = a2;
           if (sc) Store32(base, sc + 0x30, 1);  // the scene's "open the tile menu" request, which its update takes (what A sets)
           else PushKey(kKeyConfirm);
@@ -1576,8 +1700,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const int first = int(Load32(base, ig + 0x6C));
     static float gx = -1000, gy = -1000;
     // The arrows above and below the grid (drawings): a click moves the selection a row, as the wheel does. Found by the menu test suite.
-    if (inside && g_left_clicks.load() > 0 && mx >= 406.0f && mx <= 452.0f && ((my >= 138.0f && my <= 168.0f) || (my >= 614.0f && my <= 644.0f))) {
-      g_left_clicks = 0;
+    if (inside && input.clicks > 0 && mx >= 406.0f && mx <= 452.0f && ((my >= 138.0f && my <= 168.0f) || (my >= 614.0f && my <= 644.0f))) {
+      input.clicks = 0;
       const bool up = my < 400.0f;
       const int cur = int(Load32(base, ig + 0x34)), cnt2 = int(Load32(base, ig + 0x30));
       const int tgt = std::clamp(cur + (up ? -6 : 6), 0, std::max(cnt2 - 1, 0));
@@ -1585,7 +1709,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: image grid arrow {} (tile {} -> {})", up ? "up" : "down", cur, tgt);
     }
     if (col >= 0 && rw >= 0) {
-      const bool click = g_left_clicks.load() > 0;
+      const bool click = input.clicks > 0;
       const bool pm = std::abs(mx - gx) > 3.0f || std::abs(my - gy) > 3.0f;
       const int idx = (first + rw) * 6 + col;
       if (pm || click) {
@@ -1598,7 +1722,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         }
       }
       if (click) {
-        g_left_clicks = 0;
+        input.clicks = 0;
         SendKey(ctx, base, Load32(base, ig + 0xC), kKeyConfirm);  // (A as a key to the grid's owner)
       }
     }
@@ -1623,7 +1747,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         const int index = first + row;
         static float lyx = -1000, lyy = -1000;
         const bool pm = std::abs(mx - lyx) > 3.0f || std::abs(my - lyy) > 3.0f;
-        const bool click = g_left_clicks.load() > 0;
+        const bool click = input.clicks > 0;
         if (pm || click) {
           lyx = mx; lyy = my;
           if (int(Load32(base, layers + 0x34)) != index) {
@@ -1633,7 +1757,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
           }
         }
         if (click) {
-          g_left_clicks = 0;
+          input.clicks = 0;
           PushKey(kKeyConfirm);
           if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click on layer {}", index);
         }
@@ -1661,7 +1785,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (col >= 0 && rw >= 0) {
       const int idx = (int(Load32(base, grid + 0x6C)) + rw) * 4 + col;
       if (idx < int(Load32(base, grid + 0x30))) {
-        const bool click = g_left_clicks.load() > 0;
+        const bool click = input.clicks > 0;
         const bool pm = std::abs(mx - lgx) > 3.0f || std::abs(my - lgy) > 3.0f;
         if (pm || click) {
           lgx = mx; lgy = my;
@@ -1673,7 +1797,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
           }
         }
         if (click) {
-          g_left_clicks = 0;
+          input.clicks = 0;
           SendKey(ctx, base, dialog, kKeyConfirm);
           if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click on linx tile {}", idx);
         }
@@ -1681,11 +1805,12 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
   }
   // PAINT's SELECT COLOR SET page (dialog 82023F40): a grid of colour-set tiles (four to a row, four rows) that are no controls. The
-  // dialog holds a list object at +0x2C0 like the mission list's (count +0x30, selected index +0x34 = 4 * row + column,
+  // dialog (0x2A8 bytes) keeps a pointer at +0x138 to a list object like the mission list's (count +0x30, selected index +0x34 = 4 * row + column,
   // column +0x38, row +0x3C, columns +0x48), and the game's sub_8238A280(list, index) sets it. The pointer is matched to a tile by
   // place; a click presses the page's A (see the press below).
   {
-    const bool grid = dialog != 0 && Load32(base, dialog) == 0x82023F40 && Load32(base, dialog + 0x308) == 4 && Load32(base, dialog + 0x2F0) == 0x10;
+    const uint32_t set_list = ColorSetList(base, dialog);
+    const bool grid = set_list != 0;
     if (grid) {
       int col = -1, row_hit = -1;
       if (inside && mx >= 126.0f && mx <= 664.0f && my >= 484.0f && my <= 634.0f) {
@@ -1696,29 +1821,29 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (col >= 0 && row_hit >= 0) {
         static float last_mx = -1000, last_my = -1000;
         const bool pointer_moved = std::abs(mx - last_mx) > 3.0f || std::abs(my - last_my) > 3.0f;
-        const bool clicking = g_left_clicks.load() > 0;
+        const bool clicking = input.clicks > 0;
         const int idx = 4 * row_hit + col;
         if (pointer_moved || clicking) {
           last_mx = mx;
           last_my = my;
-          if (int(Load32(base, dialog + 0x2F4)) != idx) {
-            ctx.r3.u64 = dialog + 0x2C0;
+          if (int(Load32(base, set_list + 0x34)) != idx) {
+            ctx.r3.u64 = set_list;
             ctx.r4.u64 = uint32_t(idx);
             __imp__sub_8238A280(ctx, base);
           }
           if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: colour set tile {} {}", idx, clicking ? "clicked" : "selected");
         }
         if (clicking) {
-          g_left_clicks = 0;
+          input.clicks = 0;
           SendRootCommand(ctx, base, 0x834A);
         }
       }
       // The two small arrows above and below the grid (they are drawings) turn the page, as the wheel does. Found by the menu test suite.
-      if (inside && g_left_clicks.load() > 0 && mx >= 372.0f && mx <= 420.0f && ((my >= 454.0f && my <= 482.0f) || (my >= 634.0f && my <= 662.0f))) {
-        g_left_clicks = 0;
+      if (inside && input.clicks > 0 && mx >= 372.0f && mx <= 420.0f && ((my >= 454.0f && my <= 482.0f) || (my >= 634.0f && my <= 662.0f))) {
+        input.clicks = 0;
         const bool up = my < 560.0f;
-        const int col = int(Load32(base, dialog + 0x2F8));
-        ctx.r3.u64 = dialog + 0x2C0;
+        const int col = int(Load32(base, set_list + 0x38));
+        ctx.r3.u64 = set_list;
         ctx.r4.u64 = uint32_t(up ? col : 12 + col);
         __imp__sub_8238A280(ctx, base);
         CallKeyHandler(ctx, base, dialog, up ? kKeyUp : kKeyDown);
@@ -1751,11 +1876,11 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
     }
   }
-  const bool moved = g_moved.exchange(false);
+  const bool moved = std::exchange(input.moved, false);
   const uint32_t focused_control = Load32(base, dialog + 0x68);
   const uint32_t focused_id = PlausibleGuestPointer(focused_control) ? Load32(base, focused_control + 4) : 0xFFFFFFFFu;
 
-  int left_clicks = g_left_clicks.exchange(0);
+  int left_clicks = std::exchange(input.clicks, 0);
   const int right_clicks = g_right_clicks.exchange(0);
   const int wheel = g_wheel.exchange(0);
   const bool log = REXCVAR_GET(ac4_log_mouse_menu);
@@ -2057,6 +2182,42 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         float l, t, r, b;
         if (ControlRect(base, c, l, t, r, b) && mx >= l && mx <= r && my >= t && my <= b) { row = int(id - id0); row_ctl = c; }
       }
+      // A row's button sometimes has no rectangle (seen for HSV's first row): its place follows from another row's, 52 apart.
+      if (row < 0) {
+        uint32_t ctl[3] = {};
+        int known = -1;
+        float kl = 0, kt = 0, kr = 0, kb = 0;
+        for (uint32_t i = 0; i < cnt && i < 80 && PlausibleGuestPointer(arr); ++i) {
+          const uint32_t c = Load32(base, arr + i * 4);
+          if (!PlausibleGuestPointer(c) || Load32(base, c) != kButtonVtable) continue;
+          const uint32_t id = Load32(base, c + 4), id0 = mode == 0 ? 0x1FE0u : 0x1FE3u;
+          if (id < id0 || id > id0 + 2) continue;
+          ctl[id - id0] = c;
+          float l, t, r, b;
+          if (known < 0 && ControlRect(base, c, l, t, r, b) && r > l + 100) { known = int(id - id0); kl = l; kt = t; kr = r; kb = b; }
+        }
+        for (int j = 0; known >= 0 && j < 3; ++j) {
+          float l, t, r, b;
+          const float off = 52.0f * float(j - known);
+          if (ctl[j] && !(ControlRect(base, ctl[j], l, t, r, b) && r > l + 100) && mx >= kl && mx <= kr && my >= kt + off && my <= kb + off) {
+            row = j;
+            row_ctl = ctl[j];
+          }
+        }
+      }
+    }
+    // (diagnostic: the pointer is where the rows are drawn, but no row's button was found under it)
+    if (log && row < 0 && (moved || left_clicks > 0) && inside && mx >= 200.0f && mx <= 630.0f && my >= 503.0f && my <= 655.0f) {
+      REXLOG_INFO("[ac4] mouse menu: PAINT no row at ({:.0f},{:.0f}): dialog {:08X} mode {} panel {:08X} controls {}", mx, my, dialog, mode, panel,
+                  PlausibleGuestPointer(panel) ? Load32(base, panel + 0x1C) : 0);
+      const uint32_t arr = PlausibleGuestPointer(panel) ? Load32(base, panel + 0x18) : 0, cnt = arr ? Load32(base, panel + 0x1C) : 0;
+      for (uint32_t i = 0; i < cnt && i < 80 && PlausibleGuestPointer(arr); ++i) {
+        const uint32_t c = Load32(base, arr + i * 4);
+        if (!PlausibleGuestPointer(c) || Load32(base, c) != kButtonVtable) continue;
+        float l = 0, t = 0, r = 0, b = 0;
+        const bool ok = ControlRect(base, c, l, t, r, b);
+        REXLOG_INFO("[ac4]   row button {:08X} id {:X} rect {} ({:.0f},{:.0f},{:.0f},{:.0f})", c, Load32(base, c + 4), ok, l, t, r, b);
+      }
     }
     auto value_of = [&](int rw) -> int {
       if (mode == 0) return int((Load32(base, panel + 0x138) >> (24 - 8 * rw)) & 0xFF);
@@ -2112,7 +2273,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     if (left_clicks > 0 && row >= 0) {
       left_clicks = 0;
-      g_left_clicks = 0;
+      input.clicks = 0;
       if (mx >= 236.0f && mx <= 595.0f) {
         dragging = true;
         drag_row = row;
@@ -2391,7 +2552,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         last_pflip = std::chrono::steady_clock::now();
         PalettePage(ctx, base, dialog, wheel > 0);
       }
-    } else if (dialog != 0 && Load32(base, dialog) == 0x82023F40 && Load32(base, dialog + 0x308) == 4) {
+    } else if (const uint32_t set_list = ColorSetList(base, dialog)) {
       // PAINT's COLOR SET grid is paged (1 / 4): the wheel turns the page and leaves the pointer's choice alone. The game turns
       // the page when the selection goes past the last (or first) row, so the selection is put on that edge row (the game's
       // own set-selection call) and the step is made: the new page opens with its first (or last) row selected.
@@ -2399,8 +2560,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (std::chrono::steady_clock::now() - last_flip > std::chrono::milliseconds(250)) {
         last_flip = std::chrono::steady_clock::now();
         const bool up = wheel > 0;
-        const int col = int(Load32(base, dialog + 0x2F8));
-        ctx.r3.u64 = dialog + 0x2C0;
+        const int col = int(Load32(base, set_list + 0x38));
+        ctx.r3.u64 = set_list;
         ctx.r4.u64 = uint32_t(up ? col : 12 + col);
         __imp__sub_8238A280(ctx, base);
         CallKeyHandler(ctx, base, dialog, up ? kKeyUp : kKeyDown);
