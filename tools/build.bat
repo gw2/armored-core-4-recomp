@@ -1,7 +1,19 @@
 @echo off
-set PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%
-call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul
-set PATH=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\Llvm\x64\bin;%PATH%
-cd /d "C:\Users\GW2\Downloads\X360 decomp\ac4"
-cmake --build out\build\win-amd64-relwithdebinfo > build.log 2>&1
+rem Usage: tools\build.bat [release]   (default: the RelWithDebInfo build)
+rem Needs Visual Studio 2022 (C++ workload, Clang compiler and LLVM tools) and ReXGlue SDK 0.10.1 in sdk\, or set REXSDK.
+setlocal
+set "ROOT=%~dp0.."
+set "PRESET=win-amd64-relwithdebinfo"
+set "LOG=build.log"
+if /i "%~1"=="release" set "PRESET=win-amd64-release"
+if /i "%~1"=="release" set "LOG=build_release.log"
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if not exist "%VSWHERE%" echo Visual Studio 2022 was not found. & exit /b 1
+for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -property installationPath`) do set "VS=%%i"
+if not defined VS echo Visual Studio 2022 was not found. & exit /b 1
+set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
+call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
+set "PATH=%VS%\VC\Tools\Llvm\x64\bin;%PATH%"
+cd /d "%ROOT%\ac4" || exit /b 1
+cmake --build out\build\%PRESET% > %LOG% 2>&1
 exit /b %ERRORLEVEL%

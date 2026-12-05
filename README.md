@@ -7,6 +7,8 @@ made by statically recompiling the game's PowerPC code to C++ with the
 This repository holds only the project's own files. It contains no game code
 or assets: you need your own copy of the game disc to build and run it.
 
+How to play (controls, online, your files): [PLAYING.md](PLAYING.md).
+
 Current version: see [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md).
 Plans, version numbering and progress: [ROADMAP.md](ROADMAP.md).
 
@@ -38,7 +40,8 @@ components, Python 3, and ReXGlue SDK v0.10.1 unpacked to
    `sdk/rexglue-0.10.1/win-amd64/bin/rexglue.exe codegen ac4/ac4_manifest.toml`
    (run from inside `ac4/`)
 3. Configure and build: `tools/configure.bat`, then `tools/build.bat`.
-   Both contain absolute paths for this machine; adjust them if the folder moves.
+   Add `release` to both for the Release build. Visual Studio is found
+   automatically; set `REXSDK` if the SDK is somewhere else.
 4. Copy `ac4/ac4.example.toml` to `%USERPROFILE%\Saved Games\Armored Core 4\ac4.toml`
    and run `run_ac4.bat`.
 
@@ -74,7 +77,8 @@ F10 quit · F11 fullscreen · F4 settings · F3 debug overlay · `` ` `` log con
 
 ## Known gaps
 
-- Online play does not work (Xbox Live services are gone).
+- Online play (ONLINE, by address or matchmaking server) has only been tested
+  between two copies on one PC.
 - Not tested: missions past the first, briefing and chapter videos, videos
   shown inside a menu window, whether a selected regulation persists across
   restarts.
