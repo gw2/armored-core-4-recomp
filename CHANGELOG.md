@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.29
+
+- Fixed: the bars of CONTROL OPTIONS (VIBRATION, MOUSE SPEED) and GAME OPTIONS (BRIGHTNESS, MUSIC, SOUND EFFECTS, VOICE) crept to a click with repeated Left / Right presses, and MOUSE SPEED could stop short. A click or drag now sets the step nearest the pointer at once.
+- Fixed: the mouse could stay on the tutorial's hidden pause menu after CONTINUE; the DECAL image list was rejected when the image dialog took the address of the page before it.
+- Menu suite: the bar cases check the step reached; player 2 waits for a screen to load before pressing B; an object left on top during play no longer counts as an open menu.
+- Last full run (before the bar change and the two suite fixes): 634 of 660. After them the option, tutorial and title groups passed; no full run yet.
+
 ## 0.5.28
 
 - Fixed: after YES on "Cancel editing?" in PAINT's EDIT COLOR the mouse could stay on the closed color rows, so the list under it ignored the mouse.

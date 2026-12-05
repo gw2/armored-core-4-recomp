@@ -246,6 +246,18 @@ void Ac4ControlMenuOnDialogOpen(PPCContext& ctx, uint8_t* base, uint32_t dialog)
   ctx.r3.u64 = result;
 }
 
+// A click or drag on the MOUSE SPEED bar: the step nearest to the pointer (t: 0 at the bar's left end, 1 at its right).
+void Ac4ControlMenuSetSpeed(PPCContext& ctx, uint8_t* base, uint32_t dialog, double t) {
+  if (!g_open || dialog != g_dialog || g_pending.size() < 2) return;
+  const int last = int(Settings()[1].options.size()) - 1;
+  const int step = std::clamp(int(std::lround(t * last)), 0, last);
+  if (step == g_pending[1]) return;
+  g_pending[1] = step;
+  Call(sub_82384198, ctx, base, 5);
+  ShowValues(ctx, base);
+  REXLOG_INFO("[ac4] control options: MOUSE SPEED bar set to step {} of {}", step, last);
+}
+
 void Ac4ControlMenuReset() {
   g_open = false;
   g_dialog = 0;

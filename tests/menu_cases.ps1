@@ -196,14 +196,16 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'VIBRATION: a hover lights the row'; Steps = 'hover 400,300 700'; Log = 'focus' }
             @{ Name = 'VIBRATION: the left arrow lowers the bar'; Steps = 'go 454,300 900'; Changes = 'bar:700,300,1260'; Settle = 500; Mark = 'c6' }
             @{ Name = 'VIBRATION: the right arrow raises it back'; Steps = 'go 1060,300 900'; Changes = 'bar:700,300,1260'; Settle = 500; Back = 'c6' }
-            @{ Name = 'VIBRATION: a click near the left end of the bar sets it'; Steps = 'go 500,300 900'; Changes = 'bar:700,300,1260'; Settle = 500; MinDiff = 100 }
-            @{ Name = 'VIBRATION: a click near the right end of the bar sets it'; Steps = 'go 1030,300 900'; Changes = 'bar:700,300,1260'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'VIBRATION: a click near the left end of the bar sets it'; Steps = 'go 500,300 900'; Changes = 'bar:700,300,1260'; Settle = 500; MinDiff = 100; LogRx = 'VIBRATION bar set to [4-6]' }
+            @{ Name = 'VIBRATION: a click near the right end of the bar sets it'; Steps = 'go 1030,300 900'; Changes = 'bar:700,300,1260'; Settle = 500; MinDiff = 100; LogRx = 'VIBRATION bar set to 9[7-9]' }
+            @{ Name = 'VIBRATION: a click in the middle goes to the nearest step'; Steps = 'go 756,300 900'; Changes = 'bar:700,300,1260'; Settle = 500; MinDiff = 100; LogRx = 'VIBRATION bar set to (49|50|51)' }
             @{ Name = 'INPUT DEVICE: KEYBOARD wakes the MOUSE SPEED row'; Steps = 'hover 400,549 600; go 797,549 900'; Changes = 'txt:830,535,170,28'; Settle = 500 }
             @{ Name = 'MOUSE SPEED: a hover lights the row'; Steps = 'hover 400,596 700'; Log = 'focus' }
             @{ Name = 'MOUSE SPEED: the left arrow lowers the bar'; Steps = 'go 454,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; Mark = 'c7' }
             @{ Name = 'MOUSE SPEED: the right arrow raises it back'; Steps = 'go 1060,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; Back = 'c7' }
-            @{ Name = 'MOUSE SPEED: a click near the left end of the bar sets it'; Steps = 'go 500,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; MinDiff = 100 }
-            @{ Name = 'MOUSE SPEED: a click near the right end of the bar sets it'; Steps = 'go 1030,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'MOUSE SPEED: a click near the left end of the bar sets it'; Steps = 'go 500,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; MinDiff = 100; LogRx = 'MOUSE SPEED bar set to step 1 ' }
+            @{ Name = 'MOUSE SPEED: a click near the right end of the bar sets it'; Steps = 'go 1030,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; MinDiff = 100; LogRx = 'MOUSE SPEED bar set to step 11 ' }
+            @{ Name = 'MOUSE SPEED: a click in the middle goes to the nearest step'; Steps = 'go 740,596 900'; Changes = 'bar:700,596,1260'; Settle = 500; MinDiff = 100; LogRx = 'MOUSE SPEED bar set to step 5 ' }
             @{ Name = 'B with changes asks to disregard them'; Steps = 'pad:backspace,wait:2'; Buttons = @('1', '2'); Shot = 'ctl_ask' }
             @{ Name = 'CANCEL keeps the screen'; Steps = 'go 731,382 1800'; Buttons = @('232F', '2331') }
             @{ Name = 'DEFAULT asks to return to default settings'; Steps = 'go 375,644 1800'; Buttons = @('6', '7'); Shot = 'ctl_default' }
@@ -240,24 +242,24 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'BRIGHTNESS: a hover lights the row'; Steps = 'hover 500,200 600'; Log = 'focus' }
             @{ Name = 'BRIGHTNESS: the left arrow lowers the bar'; Steps = 'go 420,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; Mark = 'g1' }
             @{ Name = 'BRIGHTNESS: the right arrow raises it back'; Steps = 'go 1074,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; Back = 'g1' }
-            @{ Name = 'BRIGHTNESS: a click on the bar near the left end sets it'; Steps = 'go 460,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100 }
-            @{ Name = 'BRIGHTNESS: a click at the far right of the bar sets it'; Steps = 'go 1050,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100 }
-            @{ Name = 'BRIGHTNESS: a click in the middle of the bar sets it there (the other bars are measured against a normal brightness)'; Steps = 'go 755,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'BRIGHTNESS: a click on the bar near the left end sets it'; Steps = 'go 460,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100; LogRx = 'BRIGHTNESS bar set to [2-4]' }
+            @{ Name = 'BRIGHTNESS: a click at the far right of the bar sets it'; Steps = 'go 1050,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100; LogRx = 'BRIGHTNESS bar set to (99|100)' }
+            @{ Name = 'BRIGHTNESS: a click in the middle of the bar sets it there (the other bars are measured against a normal brightness)'; Steps = 'go 755,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; MinDiff = 100; LogRx = 'BRIGHTNESS bar set to 5[0-3]' }
             @{ Name = 'MUSIC: a hover lights the row'; Steps = 'hover 500,277 600'; Log = 'focus' }
             @{ Name = 'MUSIC: the left arrow lowers the bar'; Steps = 'go 420,277 900'; Changes = 'bar:665,277,1275'; Settle = 500; Mark = 'g2' }
             @{ Name = 'MUSIC: the right arrow raises it back'; Steps = 'go 1074,277 900'; Changes = 'bar:665,277,1275'; Settle = 500; Back = 'g2' }
-            @{ Name = 'MUSIC: a click on the bar near the left end sets it'; Steps = 'go 460,277 900'; Changes = 'bar:665,277,1275'; Settle = 500; MinDiff = 100 }
-            @{ Name = 'MUSIC: a click at the far right of the bar sets it'; Steps = 'go 1050,277 900'; Changes = 'bar:665,277,1275'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'MUSIC: a click on the bar near the left end sets it'; Steps = 'go 460,277 900'; Changes = 'bar:665,277,1275'; Settle = 500; MinDiff = 100; LogRx = 'MUSIC bar set to [2-4]' }
+            @{ Name = 'MUSIC: a click at the far right of the bar sets it'; Steps = 'go 1050,277 900'; Changes = 'bar:665,277,1275'; Settle = 500; MinDiff = 100; LogRx = 'MUSIC bar set to (79|80)' }
             @{ Name = 'SOUND EFFECTS: a hover lights the row'; Steps = 'hover 500,333 600'; Log = 'focus' }
             @{ Name = 'SOUND EFFECTS: the left arrow lowers the bar'; Steps = 'go 420,333 900'; Changes = 'bar:665,333,1275'; Settle = 500; Mark = 'g3' }
             @{ Name = 'SOUND EFFECTS: the right arrow raises it back'; Steps = 'go 1074,333 900'; Changes = 'bar:665,333,1275'; Settle = 500; Back = 'g3' }
-            @{ Name = 'SOUND EFFECTS: a click on the bar near the left end sets it'; Steps = 'go 460,333 900'; Changes = 'bar:665,333,1275'; Settle = 500; MinDiff = 100 }
-            @{ Name = 'SOUND EFFECTS: a click at the far right of the bar sets it'; Steps = 'go 1050,333 900'; Changes = 'bar:665,333,1275'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'SOUND EFFECTS: a click on the bar near the left end sets it'; Steps = 'go 460,333 900'; Changes = 'bar:665,333,1275'; Settle = 500; MinDiff = 100; LogRx = 'SOUND EFFECTS bar set to [2-4]' }
+            @{ Name = 'SOUND EFFECTS: a click at the far right of the bar sets it'; Steps = 'go 1050,333 900'; Changes = 'bar:665,333,1275'; Settle = 500; MinDiff = 100; LogRx = 'SOUND EFFECTS bar set to (79|80)' }
             @{ Name = 'VOICE: a hover lights the row'; Steps = 'hover 500,391 600'; Log = 'focus' }
             @{ Name = 'VOICE: the left arrow lowers the bar'; Steps = 'go 420,391 900'; Changes = 'bar:665,391,1275'; Settle = 500; Mark = 'g4' }
             @{ Name = 'VOICE: the right arrow raises it back'; Steps = 'go 1074,391 900'; Changes = 'bar:665,391,1275'; Settle = 500; Back = 'g4' }
-            @{ Name = 'VOICE: a click on the bar near the left end sets it'; Steps = 'go 460,391 900'; Changes = 'bar:665,391,1275'; Settle = 500; MinDiff = 100 }
-            @{ Name = 'VOICE: a click at the far right of the bar sets it'; Steps = 'go 1050,391 900'; Changes = 'bar:665,391,1275'; Settle = 500; MinDiff = 100 }
+            @{ Name = 'VOICE: a click on the bar near the left end sets it'; Steps = 'go 460,391 900'; Changes = 'bar:665,391,1275'; Settle = 500; MinDiff = 100; LogRx = 'VOICE bar set to [2-4]' }
+            @{ Name = 'VOICE: a click at the far right of the bar sets it'; Steps = 'go 1050,391 900'; Changes = 'bar:665,391,1275'; Settle = 500; MinDiff = 100; LogRx = 'VOICE bar set to (79|80)' }
             @{ Name = 'B asks to disregard the changes'; Steps = 'pad:backspace,wait:2'; Buttons = @('1', '2'); Shot = 'go_ask' }
             @{ Name = 'CANCEL keeps the screen'; Steps = 'go 731,382 1800'; Buttons = @('232F', '2331') }
             @{ Name = 'B and OK discard the changes and leave'; Steps = 'pad:backspace,wait:2; go 546,382 500; waitbtn:2328,15'; Buttons = @('2328', '2400'); Shot = 'go_discarded' }
@@ -915,10 +917,10 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'SPLIT-SCREEN page: TIME right arrow'; Steps = 'go 210,370 2000; go 640,369 1200'; Shot = 'split_time_r'; BackTo = '1C2A' }
             @{ Name = 'SPLIT-SCREEN page: TIME left arrow'; Steps = 'go 210,370 2000; go 353,369 1200'; Shot = 'split_time_l'; BackTo = '1C2A' }
             @{ Name = 'SPLIT-SCREEN page: SCHEMATICS, PLAYER 01'; Steps = 'go 210,234 2000; go 480,207 2500'; Shot = 'split_schem_p1'; Show = $true; BackTo = '1C2A' }
-            @{ Name = 'SPLIT-SCREEN page: SCHEMATICS, PLAYER 02 (the second pad is the one that answers)'; Steps = 'go 210,234 2000; go 480,261 2500'; Shot = 'split_schem_p2'; Buttons = @() }
+            @{ Name = 'SPLIT-SCREEN page: SCHEMATICS, PLAYER 02 (the second pad is the one that answers)'; Steps = 'go 210,234 2000; go 480,261 5000'; Shot = 'split_schem_p2'; Buttons = @() }
             @{ Name = 'SPLIT-SCREEN page: player 2 presses B and the setup page is back'; Steps = 'pad2:backspace,wait:2'; Buttons = @('1C2A') }
             @{ Name = 'SPLIT-SCREEN page: SYSTEM, PLAYER 01'; Steps = 'go 210,438 2000; go 480,411 2500'; Shot = 'split_sys_p1'; Show = $true; BackTo = '1C2A' }
-            @{ Name = 'SPLIT-SCREEN page: SYSTEM, PLAYER 02'; Steps = 'go 210,438 2000; go 480,465 2500'; Shot = 'split_sys_p2'; Show = $true }
+            @{ Name = 'SPLIT-SCREEN page: SYSTEM, PLAYER 02'; Steps = 'go 210,438 2000; go 480,465 500; waitbtn:2328,15; wait 1500'; Shot = 'split_sys_p2'; Show = $true }
             @{ Name = 'SPLIT-SCREEN page: player 2 presses B and the setup page is back'; Steps = 'pad2:backspace,wait:2'; Buttons = @('1C2A') }
             @{ Name = 'SPLIT-SCREEN page: SYSTEM opens, B returns'; Steps = 'go 210,438 2500'; ButtonsNot = @('1C2A'); Shot = 'split_system'; Show = $true; BackTo = '1C2A' }
             @{ Name = 'SPLIT-SCREEN page: B returns to MULTIPLAYER'; Steps = 'wait 100'; BackTo = '1B58' }

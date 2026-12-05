@@ -34,6 +34,7 @@
 #include <rex/ui/window_listener.h>
 #include "ac4_keep_registers.h"
 
+#include "ac4_control_menu.h"
 #include "ac4_hooks.h"
 
 REXCVAR_DEFINE_BOOL(ac4_mouse_menus, true, "AC4",
@@ -48,6 +49,13 @@ REX_EXTERN(sub_824A6C08);  // dialog: focus control(dialog, id)
 REX_EXTERN(sub_824A6C78);  // dialog: set focus to a control(dialog, control)
 REX_EXTERN(sub_824A81C0);  // control: get its rectangle(out, control)
 REX_EXTERN(__imp__sub_824A6C08);
+REX_EXTERN(sub_823B0CA0);  // CONTROL OPTIONS: add to VIBRATION (dialog, delta); kept to 0..100 at dialog + 0x139, bar redrawn
+// GAME OPTIONS: the same for BRIGHTNESS (0..100 at dialog + 0x138), MUSIC, SOUND EFFECTS and VOICE (0..80 at + 0x13A, B, C); each also
+// applies its value (the screen's brightness, the volume).
+REX_EXTERN(sub_823B1028);
+REX_EXTERN(sub_823B10F8);
+REX_EXTERN(sub_823B11B0);
+REX_EXTERN(sub_823B1268);
 REX_EXTERN(__imp__sub_823AFC68);  // slider: fill a bar to a fraction of its frame(dialog, bar, frame, f1)
 REX_EXTERN(sub_821F6198);  // operator new(size, file, line)
 
@@ -291,6 +299,23 @@ void NoteFocusDialog(uint32_t d) {
 }
 // The game moves a dialog's focus with sub_824A6C78 (the pad's direction keys end in it, and it puts the focus back when a
 // window closes), so that is noted as well: a closed window must not stay the newest.
+// A dialog's per-frame update (sub_824A4968(dialog), the time step in f1): when each dialog last had one.
+std::mutex g_update_mutex;
+std::map<uint32_t, std::chrono::steady_clock::time_point> g_updated;
+long long UpdateAgeMs(uint32_t d) {
+  std::lock_guard<std::mutex> lock(g_update_mutex);
+  auto it = g_updated.find(d);
+  if (it == g_updated.end()) return -1;
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - it->second).count();
+}
+REX_EXTERN(__imp__sub_824A4968);
+REX_HOOK_RAW(sub_824A4968) {
+  {
+    std::lock_guard<std::mutex> lock(g_update_mutex);
+    g_updated[ctx.r3.u32] = std::chrono::steady_clock::now();
+  }
+  __imp__sub_824A4968(ctx, base);
+}
 REX_EXTERN(__imp__sub_824A6C78);
 REX_HOOK_RAW(sub_824A6C78) {
   NoteFocusDialog(ctx.r3.u32);
@@ -847,7 +872,8 @@ REX_HOOK_RAW(sub_8230F5B0) {
 }
 static uint32_t ImageList(const uint8_t* base, uint32_t dialog) {
   const uint32_t made = g_image_list.load();
-  if (made && dialog && Load32(base, dialog) == 0x82044628 && Load32(base, made) == 0x82028108 && Load32(base, made + 4) == 0x2B02 &&
+  // (the dialog can be the list's own, 82028158, where it took the address of the page that had the focus)
+  if (made && dialog && (Load32(base, dialog) == 0x82044628 || Load32(base, dialog) == 0x82028158) && Load32(base, made) == 0x82028108 && Load32(base, made + 4) == 0x2B02 &&
       Load32(base, made + 0x38) > 0 && Load32(base, made + 0x38) < 32)
     return made;
   static uint32_t cached = 0, cached_for = 0;
@@ -1063,6 +1089,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (d == g_dismissed_popup && !in_game_stack(d)) continue;
       // A closed dialog still looks focused too: after YES on "Cancel editing?" the mouse stayed on the EDIT COLOR screen that had just closed.
       if (Ac4DialogClosed(d)) continue;
+      // So does the tutorial's pause menu after CONTINUE, hidden but never closed: on show it gets its update every frame, so one that
+      // has not had it for a second is not on the screen. Only asked of the pause menu (button 2713): other screens (the schematics FULL
+      // view, the assembly part picker) rely on a dialog without updates to keep the mouse in the menus.
+      if (holds_button(d, 0x2713) && Load32(base, Load32(base, d) + 6 * 4) == 0x824A4968) {
+        const long long age = UpdateAgeMs(d);
+        if (age < 0 || age > 1000) continue;
+      }
       // The schematics row menu (82045718, five buttons) is a popup that the tracker sees when it opens; once it is closed it still looks
       // focused, and in the schematics FULL view (no tracked dialog) it was taken for the screen: the hover then focused its hidden
       // buttons and the next Y crashed the game. Found by the menu test suite.
@@ -1119,25 +1152,6 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (last_used != dialog) {
       last_used = dialog;
       REXLOG_INFO("[ac4] mouse menu: working on {:08X} vtable {:08X}", dialog, dialog ? Load32(base, dialog) : 0);
-    }
-  }
-  // (diagnostic: the tutorial's pause menu sometimes still looks focused after CONTINUE; its words, to find what says it is hidden)
-  if (REXCVAR_GET(ac4_log_mouse_menu) && dialog != 0 && live(dialog) && Load32(base, dialog) == 0x82044628 &&
-      Load32(base, dialog + 0x1C) <= 40) {
-    bool pause = false;
-    const uint32_t array = Load32(base, dialog + 0x18), count = Load32(base, dialog + 0x1C);
-    for (uint32_t i = 0; i < count && !pause; ++i) {
-      const uint32_t c = Load32(base, array + i * 4);
-      pause = PlausibleGuestPointer(c) && Load32(base, c) == kButtonVtable && Load32(base, c + 4) == 0x2713;
-    }
-    if (pause) {
-      std::string words = in_game_stack(dialog) ? "in stack:" : "not in a stack:";
-      for (uint32_t at = 0; at < 0xA0; at += 4) words += fmt::format(" {:08X}", Load32(base, dialog + at));
-      static std::string last_words;
-      if (words != last_words) {
-        last_words = words;
-        REXLOG_INFO("[ac4] mouse menu: pause menu {:08X} {}", dialog, words);
-      }
     }
   }
   const bool open = dialog != 0 && PlausibleGuestPointer(Load32(base, dialog));
@@ -2317,7 +2331,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   static bool steer_probed = false;
   static bool steer_bright = false;  // BRIGHTNESS: its fill is not drawn by the slider call; its value is the byte at dialog + 0x138 (0 to 100)
   const bool down = g_left_down.load();
-  if (down && steering) steer_x = mx;
+  static uint32_t set_bar = 0, set_dialog = 0;  // an options bar being set (the button id), and its dialog
+  if (down && (steering || set_bar)) steer_x = mx;
   for (int i = 0; i < left_clicks && over && !hit.list; ++i) {
     if (hit.id >= 0x1398 && hit.id <= 0x139C && PlausibleGuestPointer(hit.control) && !(base[hit.control + 0x14] & 0x20)) continue;  // COPY's PROTECT: cannot be focused, so a key would go to the row above
     // A wide row is a selector or a slider: its right half steps up, its left half down. Anything else is pressed.
@@ -2332,6 +2347,18 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const bool slider = hit.right - hit.left > 900.0f;
     track_l = hit.left + 333.0f;  // the bar between the arrows
     track_r = hit.right - 128.0f;
+    // The bars of CONTROL OPTIONS (VIBRATION 0x2338, MOUSE SPEED 0x2431) and GAME OPTIONS (0x2332, 0x233D to 0x233F) go straight to the step nearest the pointer, and follow a drag.
+    if (slider && mx >= track_l && mx <= track_r &&
+        ((Load32(base, dialog) == 0x82048FE8 && (hit.id == 0x2338 || hit.id == 0x2431)) ||
+         (Load32(base, dialog) == 0x82049030 && (hit.id == 0x2332 || (hit.id >= 0x233D && hit.id <= 0x233F))))) {
+      focus(hit.id, hit.control);
+      steering = false;
+      g_hold = 0;
+      set_bar = hit.id;
+      set_dialog = dialog;
+      steer_x = mx;
+      continue;
+    }
     if (slider && mx >= track_l && mx <= track_r) {
       steering = true;
       steer_x = mx;
@@ -2413,6 +2440,33 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (log) REXLOG_INFO("[ac4] mouse menu: key {:X} to the dialog's handler", key);
     } else {
       SendKey(ctx, base, dialog, key);
+    }
+  }
+  if (set_bar) {
+    if (set_dialog != dialog) {
+      set_bar = 0;
+    } else {
+      const double t = std::clamp(double(steer_x - track_l) / double(track_r - track_l), 0.0, 1.0);
+      struct Bar {
+        uint32_t id, offset;
+        int max;
+        PPCFunc* add;
+        const char* name;
+      };
+      static const Bar bars[] = {{0x2338, 0x139, 100, sub_823B0CA0, "VIBRATION"}, {0x2332, 0x138, 100, sub_823B1028, "BRIGHTNESS"},
+                                 {0x233D, 0x13A, 80, sub_823B10F8, "MUSIC"},      {0x233E, 0x13B, 80, sub_823B11B0, "SOUND EFFECTS"},
+                                 {0x233F, 0x13C, 80, sub_823B1268, "VOICE"}};
+      if (set_bar == 0x2431) Ac4ControlMenuSetSpeed(ctx, base, dialog, t);
+      for (const Bar& bar : bars) {
+        if (bar.id != set_bar) continue;
+        const int want = int(std::lround(t * bar.max)), have = int(base[dialog + bar.offset]);
+        if (want == have) continue;
+        ctx.r3.u64 = dialog;
+        ctx.r4.u64 = uint32_t(want - have);
+        bar.add(ctx, base);
+        if (log) REXLOG_INFO("[ac4] mouse menu: {} bar set to {}", bar.name, want);
+      }
+      if (!down) set_bar = 0;
     }
   }
   if (steering) {

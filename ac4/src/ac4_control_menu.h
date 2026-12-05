@@ -23,6 +23,9 @@ inline constexpr const char16_t* kAc4ControlRowLabels[kAc4ControlRowCount] = {u"
 // The dialog was opened (called from the dialog list hook).
 void Ac4ControlMenuOnDialogOpen(PPCContext& ctx, uint8_t* base, uint32_t dialog);
 
+// The MOUSE SPEED bar clicked or dragged: set the step nearest to t (0: the bar's left end, 1: its right).
+void Ac4ControlMenuSetSpeed(PPCContext& ctx, uint8_t* base, uint32_t dialog, double t);
+
 // Forget the dialog (the System screen is being torn down).
 void Ac4ControlMenuReset();
 

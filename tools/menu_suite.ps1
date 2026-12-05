@@ -67,7 +67,7 @@ function Run-Steps([string]$steps) {
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
             $id = $s.Substring(11)
             $until = (Get-Date).AddSeconds(60)
-            while ((Get-Date) -lt $until -and -not (((Last-Buttons) -match ('(^|\s)' + [regex]::Escape($id) + '@')) -and ((Last-State) -match 'top=(?!0{8})\w+ top_vtable=82'))) { Nav-Keys 'enter' | Out-Null; Start-Sleep -Milliseconds 3000 }   # (the buttons line stays after a menu closes: the state's top dialog says it is open)
+            while ((Get-Date) -lt $until -and -not (((Last-Buttons) -match ('(^|\s)' + [regex]::Escape($id) + '@')) -and ((Last-State) -match 'top=(?!0{8})\w+ top_vtable=(?!8202E9F8)82'))) { Nav-Keys 'enter' | Out-Null; Start-Sleep -Milliseconds 3000 }   # (the buttons line stays after a menu closes: the state's top dialog says it is open)
         }
         elseif ($s -like 'waitbtn:*' -or $s -like 'waitlog:*') {   # wait (up to the seconds given, default 30) for a button on the screen / a text in the game's log
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
@@ -238,7 +238,7 @@ function Check-Case($c, [int]$from, [string]$stateBefore) {
         foreach ($id in @($c.ButtonsNot)) { if ($id -and $bl -match ("(^|\s)" + [regex]::Escape($id) + "@")) { $problems += "button $id is on the screen: $bl" } }
     }
     if ($c.TopOpen -ne $null) {   # is a dialog on top (a menu or question open)? the buttons line is not enough: it stays after a menu closes
-        $open = (Last-State) -match 'top=(?!0{8})\w+ top_vtable=82'
+        $open = (Last-State) -match 'top=(?!0{8})\w+ top_vtable=(?!8202E9F8)82'
         if ([bool]$c.TopOpen -ne [bool]$open) { $problems += "a dialog on top: wanted $($c.TopOpen), state: $((Last-State) -replace '^.*state: ','')" }
     }
     if ($c.NoStateChange -and (Last-State) -ne $stateBefore) { $problems += 'the state changed' }

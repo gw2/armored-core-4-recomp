@@ -354,5 +354,4 @@ The path from X to the selector, for anyone who wants to hook it later:
 
 - [ ] 0.5.24: a crash when the pointer hovers the OK of "Terminate battle simulation?" and one on RESTART in the TEST pause menu were seen once and not reproduced (stress cases are in the suite); the pause-menu cases are timing-sensitive (the suite reruns a failed group once)
 - [ ] 0.5.25 menu suite gaps: the DECAL placement (MOVE, LEVEL UP / DOWN) and the emblem editor's canvas have no state to read; the keyboard overlay's letter keys are only typed once
-- [ ] 0.5.28 tutorial pause menu: sometimes it is never recorded as opened, and after CONTINUE the mouse stays on the hidden menu (3 suite cases, full runs only). The dialog's first 0xA0 bytes do not change when it hides; another sign of "paused" is needed
-- [ ] 0.5.28 split-screen SYSTEM, PLAYER 02: player 2's B sometimes never reaches the game's pad read (no "pad 2 buttons" log line), and 21 later title / multiplayer cases fail after it (full runs only). Not known whether the game does not poll pad 2 there or the test's press is lost
+- [ ] 0.5.29 full suite run to confirm the tutorial pause menu and split-screen fixes (both failed only in full runs; tutorial and title groups pass alone)
