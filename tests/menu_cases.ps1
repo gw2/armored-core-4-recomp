@@ -915,6 +915,12 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'SPLIT-SCREEN page: SYSTEM, PLAYER 02'; Steps = 'go 210,438 2000; go 480,465 500; waitbtn:2328,15; wait 1500'; Shot = 'split_sys_p2'; Show = $true }
             @{ Name = 'SPLIT-SCREEN page: player 2 presses B and the setup page is back'; Steps = 'pad2:backspace,wait:2'; Buttons = @('1C2A') }
             @{ Name = 'SPLIT-SCREEN page: SYSTEM opens, B returns'; Steps = 'go 210,438 2500'; ButtonsNot = @('1C2A'); Shot = 'split_system'; Show = $true; BackTo = '1C2A' }
+            @{ Name = 'SPLIT-SCREEN match: player 2 picks the schematic above the current one'; Steps = 'go 210,234 2000; go 480,261 5000; pad2:up,wait:1,space,wait:1.5,space,wait:3'; Shot = 'split_pick'; Show = $true }
+            @{ Name = 'SPLIT-SCREEN match: the setup page shows the pick'; Steps = 'wait 1500'; Shot = 'split_picked'; Show = $true; Buttons = @('1C2A') }
+            @{ Name = 'SPLIT-SCREEN match: START asks to commence'; Steps = 'go 210,166 2500'; Shot = 'split_commence'; Show = $true }
+            @{ Name = 'SPLIT-SCREEN match: YES starts the match'; Steps = 'go 546,382 500; waitlog:picture: gameplay,60; wait 20000'; Shot = 'split_match'; Show = $true }
+            @{ Name = 'SPLIT-SCREEN match: START pauses'; Steps = 'pad:enter,wait:3'; Shot = 'split_pause'; Show = $true; TopOpen = $true }
+            @{ Name = 'SPLIT-SCREEN match: OK ends the match and the setup page is back'; Steps = 'go 513,409 500; waitbtn:1C2A,60; wait 3000'; Shot = 'split_end'; Show = $true; Buttons = @('1C2A') }
             @{ Name = 'SPLIT-SCREEN page: B returns to MULTIPLAYER'; Steps = 'wait 100'; BackTo = '1B58' }
         )
     }
