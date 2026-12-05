@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.5.31** · Last updated: 2026-12-05
+**Current version: 0.5.32** · Last updated: 2026-12-05
 
 ## Version numbers
 
@@ -153,6 +153,7 @@ Plan (decided 2026-11-14):
 - **0.5.1: connect by IP address** (done: the "Xbox Live" button is ONLINE; two copies on one PC tested), **and possibly
   peer-to-peer matchmaking** (a way to find matches without typing an address; needs a small server: see the CHANGELOG 0.5.1 notes).
 
+- [ ] Open bug: the PAINT image editor's layer rows ignored the mouse once (one full run, 0.5.31); cause unproven, not reproduced; on the next failure read the "layer list" / "past the" lines in work/fail_ACSIS_PAINT__EMBLEM_and_EDIT_IMAGE.log
 - [ ] Research: what the game's online mode needs from Xbox Live (sign-in, sessions, matchmaking, NAT, voice) and what the SDK already provides for networking
 - [x] Research: whether the game has any LAN/system-link path, or is Live-only (it has one: MULTIPLAYER > SYSTEM LINK > ENTER MATCH / CREATE MATCH; split-screen also exists)
 - [x] 0.5.0: two copies on one PC see each other's created match (system link discovery: the SDK's sockets, broadcast, XNet key/address calls) (done in 0.4.99a: ENTER MATCH finds a created match, see the CHANGELOG)

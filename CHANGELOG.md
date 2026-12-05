@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.32
+
+PAINT, the image editor's LAYERS list.
+
+- Once, in a full run on 0.5.31, the mouse did nothing on the layer rows (664 of 669; the five failures were these). The cause is not proven: the same screen passed in three PAINT runs and a full run (669 of 669) since.
+- Added: if the list is not near its dialog, the whole heap is searched for it. A guess at the cause, not a confirmed fix.
+- Added: the log now says where the list was found, or that it was not, and when a row is past its layer count, so the next failure shows which it was.
+
 ## 0.5.31
 
 Building for other people.

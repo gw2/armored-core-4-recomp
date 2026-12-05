@@ -1753,11 +1753,31 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       layers = 0;
       for (uint32_t a = (dialog > 0x400000 ? dialog - 0x400000 : dialog) & ~15u; a < dialog + 0x400000 && !layers; a += 16)
         if (Load32(base, a) == 0x82045E30 && Load32(base, a + 4) == 0x2EF4 && Load32(base, a + 0x38) == 4) layers = a;
+      // The list is allocated on its own and can be further from the dialog than that: then the whole heap, nearest first.
+      const bool near_by = layers != 0;
+      for (uint32_t a = 0x83000000, best = 0xFFFFFFFFu; !near_by && a < 0x88000000; a += 16) {
+        if (Load32(base, a) != 0x82045E30 || Load32(base, a + 4) != 0x2EF4 || Load32(base, a + 0x38) != 4) continue;
+        const uint32_t away = a > dialog ? a - dialog : dialog - a;
+        if (away < best) { best = away; layers = a; }
+      }
+      // (So that a failure explains itself: also told when no list is found, once for each dialog.)
+      static uint32_t told = 0, told_for = 0;
+      if ((layers != told || dialog != told_for) && REXCVAR_GET(ac4_log_mouse_menu))
+        REXLOG_INFO("[ac4] mouse menu: layer list {:08X} for dialog {:08X} ({}), shown {} layers {} first {}", layers, dialog, !layers ? "not found" : near_by ? "near it" : "far from it",
+                    layers ? int(Load32(base, layers + 0x38)) : 0, layers ? int(Load32(base, layers + 0x3C)) : 0, layers ? int(Load32(base, layers + 0x40)) : 0);
+      told = layers;
+      told_for = dialog;
     }
     if (layers) {
       const int shown = int(Load32(base, layers + 0x38)), total = int(Load32(base, layers + 0x3C)), first = std::max(int(Load32(base, layers + 0x40)), 0);
       const int row = int(std::floor((my - 238.0f) / 100.0f));
-      if (inside && mx >= 120.0f && mx <= 244.0f && my >= 238.0f && row >= 0 && row < shown && (my - 238.0f) - 100.0f * row <= 82.0f && first + row < total) {
+      const bool on_row = inside && mx >= 120.0f && mx <= 244.0f && my >= 238.0f && row >= 0 && row < shown && (my - 238.0f) - 100.0f * row <= 82.0f;
+      static int told_past = -1;  // (a row with no layer by the list's own count: told once, as a wrong list object would look like this)
+      if (on_row && first + row >= total && told_past != first + row && REXCVAR_GET(ac4_log_mouse_menu)) {
+        told_past = first + row;
+        REXLOG_INFO("[ac4] mouse menu: layer row {} is past the {} layers of list {:08X}", row, total, layers);
+      }
+      if (on_row && first + row < total) {
         const int index = first + row;
         static float lyx = -1000, lyy = -1000;
         const bool pm = std::abs(mx - lyx) > 3.0f || std::abs(my - lyy) > 3.0f;
