@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.4.98** · Last updated: 2026-11-13
+**Current version: 0.5.29** · Last updated: 2026-12-05
 
 ## Version numbers
 
@@ -29,7 +29,7 @@ different order, the next one done simply takes the next MAJOR number.
 | 0.2 | Saves and regulations in the user's Saved Games folder | Done |
 | 0.3 | In-game graphics and video settings (no F-key overlays) | Done, except hiding the overlays (in the minor backlog) |
 | 0.4 | Graphical enhancements | Done |
-| 0.5 | Multiplayer over IP | Not started |
+| 0.5 | Multiplayer over IP | In progress: SYSTEM LINK, ONLINE by IP, matchmaking and leaderboards work between two copies on one PC; two real PCs untested |
 | 0.6 | Modding framework | Not started (stretch) |
 | 1.0 | First complete release | — |
 
@@ -164,7 +164,7 @@ Plan (decided 2026-11-14):
 - [ ] 0.5.4: the SYSTEM LINK title picture (shown while ONLINE searches or hosts) still says SYSTEM LINK; same texture atlas (texture 1)
 - [ ] 0.5.0: check a full match between two copies: movement and shots crossing, the other AC visible, the end of the match and the return to the lobby; copy B draws its AC black (find out why); two real PCs (a real LAN broadcast is untested; ac4_net_ip / ac4_net_peers are for two copies on one PC, with nothing set the PC's LAN address is used)
 - [ ] Both players forced onto the same regulation version
-- [ ] 0.5.1: direct connection by IP address
+- [x] 0.5.1: direct connection by IP address (the ONLINE button; tested with two copies on one PC)
 - [x] 0.5.5: matchmaking + leaderboard server (serverc4_server.py, tested): listings with heartbeat, results counted when both players agree
 - [x] 0.5.6: the game's side of matchmaking: server address in the form, MATCHMAKING row, QUICK / CUSTOM MATCH join the server's first match, the host lists its match and heartbeats, joining registers (watched with the server on the TrueNAS)
 - [x] 0.5.7: a list of matches to choose from (CUSTOM MATCH with MATCHMAKING): JOIN / REFRESH / BACK, mouse, pad and keyboard (watched with the mouse)
@@ -176,7 +176,7 @@ Plan (decided 2026-11-14):
 - [x] 0.5.14: per-pilot history (GET /v1/pilots/<name>) and a pilot page in the game: choose a LEADERBOARDS row (watched with the mouse and the pad); deployed
 - [x] 0.5.13: kills / deaths from the result screen's AP 0 (1 VS 1); PARABOLIC GROVE is a map where two copies fight (hold_pad.ps1)
 - [x] 0.5.15: a draw seen in the game: two copies on a default profile (same preset AC, 45670 AP each, 3 MIN, pad idle) ended 3:00 with DRAW on both result screens (both records carry the 0x37 flag); the hook now reports "draw" (it said "loss" before); A's draw report reached the server ("waiting for the other player")
-- [x] 0.5.20 / 0.5.21: menu test suite (tools\menu_suite.ps1, cases in tests\menu_cases.ps1): run it between builds. To add: a case is a list of steps (mouse in menu space, or pad keys) and what the game must log afterwards; groups enter a screen from the mission menu and leave again. Not covered yet: the multiplayer menus, the title menu, the EDIT / PAINT / EMBLEM screens, the tuning panel's controls, SIMULATOR / TEST / TUTORIAL, the mouse buttons X / Y / middle / X1, mission tiles clicks (they start a mission), the keyboard overlay screens
+- [x] 0.5.20 to 0.5.29: menu test suite (tools\menu_suite.ps1, cases in tests\menu_cases.ps1; -Only, -Split, -NoRetry): run it between builds. 669 cases; what it cannot check is listed at the end of the minor backlog
 - [ ] backlog (testing): watch a draw COUNTED on the server: copy B must join through the server (set mode=2 in C:\Users\GW2\ac4_prof_b\online.txt before launching; mode=0 joins by IP and B reports "not a listed match"), and A needs list=1 in C:\Users\GW2\ac4_prof_a\online.txt; then check the leaderboard's draws column and the pilot page (a DRAW row)
 - [ ] backlog (testing): team matches (kills above 1); a rematch in the same lobby is not reported; the game's own RankingBoard / vsresult layouts fed by the server's data (stats enumerators)
 - [ ] Matchmaking: NAT traversal (a host behind a router still forwards its port); where the server runs
@@ -228,7 +228,7 @@ Small items that become 0.x.y releases as they are done.
 - [x] Fuller VIDEO OPTIONS: resolution (listed from the system), display mode, texture filtering, variable refresh. No rendering engine choice: the SDK only has Direct3D 12. Monitor selection left out for now
 - [x] Performance overlay (frame rate, detailed, SDK debug panel) selectable in VIDEO OPTIONS
 - [ ] Controller kept in the background for non-Xbox pads (needs a custom input driver; the SDL driver clears its pads when the window loses focus)
-- [ ] Player 2 bug: a controller in any slot but the first is treated as not signed in. Pressing START on it at the title screen asks "You will need to sign in to save game data... continue without signing in?". Tested 2026-11-13 with virtual pads: START from slot 2, 3 or 4 all give that prompt and never reach the menu. DECIDED: pads stay on their own players, because versus has split screen for at least 2 players; do NOT feed every pad to player 1 (SharedAssignment). The fix has to be on the sign-in side: find which sign-in call the prompt makes for the pressing player, and have players 2 to 4 report a signed-in local profile like player 1. How the game works (from the user): the first pad to press START becomes game player 1, but the game keeps using that pad's Xbox slot (1 to 4) for the profile and saves, so player 2's pad has different save games from player 1's even while it is "player 1" in the game; in the multiplayer menu the other players load their own saves to use their mechs. So each slot needs its own profile (ID and name) and its own save folder: make XamUserGetSigninState/GetXUID/GetSigninInfo/GetName/GetGamerTag answer for users 1 to 3, and make the XamContent* calls (Create, Resolve, Enumerator, OpenFile; all take a user index but the SDK ignores it and uses the single profile's ID) use the profile of the user they are given. Player 1's profile and saves must not change. Done in 0.4.95 behind `ac4_local_profiles` (off by default): the game polls all four players for input and sign-in state; the sign-in stub (`sub_8258AFD8`) now answers 1 for players 2 to 4, and the save-data calls (wrappers `sub_825896C8`, `sub_82589758`, stubs `sub_82589730`, `sub_82589750`) run with the asking player's profile ID (player 1's plus the user number). On by default since 0.4.96; a save made and loaded as player 2 works. Still to do: player 4 on screen, SPLIT-SCREEN in the multiplayer menu (the menu did not react to the pad, with the setting off as well; probably for the 0.5 work), the profile name and XUID calls for players 2 to 4 (`sub_8258AFD0`, `sub_8258B220`, `sub_82968EF0`), then decide whether to turn it on by default.
+- [ ] Players 2 to 4, what is left (sign-in and own save folders work and are on by default since 0.4.96, split-screen loads player 2's data): player 4 on screen not watched; the profile name and XUID calls still answer only for player 1 (`sub_8258AFD0`, `sub_8258B220`, `sub_82968EF0`). Pads stay on their own players (decided)
 - [ ] Players 3 and 4: find out whether the game uses them at all (it is probably single-player apart from Live lobbies, which only ever read player 1). The SDK maps pad number N to player N for four players; a pad in slot 2 or 3 gets the same not-signed-in treatment as player 2. Check which user indexes the game polls (XamInputGetState calls) and whether a fourth pad does anything.
 - [x] ~~SYSTEM LINK freezes the game~~ (fixed in 0.4.98: the SDK's WSAEventSelect stub left sockets blocking; see CHANGELOG)
 - [x] Split-screen: player 2's own data loads (done in 0.4.98x to 0.4.98ze). Checked 2026-12-05 on 0.5.29: player 2's panel and SYSTEM screen show their own AC and cash; with a copy of a schematics file put in their profile for the test, their SCHEMATICS list shows those ACs (without one, only the default AC). Also checked with the two profiles swapped (player 1 without a schematics file, player 2 with the YODA save): player 2's list shows YODA and their other schematics, player 1's only the default AC. Run these cases alone with tools\menu_suite.ps1 -Split. A match started after player 2 picked another schematic (Wingzero) shows that AC; pause and quit return to the setup page
