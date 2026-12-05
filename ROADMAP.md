@@ -354,4 +354,4 @@ The path from X to the selector, for anyone who wants to hook it later:
 
 - [ ] 0.5.24: a crash when the pointer hovers the OK of "Terminate battle simulation?" and one on RESTART in the TEST pause menu were seen once and not reproduced (stress cases are in the suite); the pause-menu cases are timing-sensitive (the suite reruns a failed group once)
 - [ ] 0.5.25 menu suite gaps: the DECAL placement (MOVE, LEVEL UP / DOWN) and the emblem editor's canvas have no state to read; the keyboard overlay's letter keys are only typed once
-- [ ] 0.5.29 full suite run to confirm the tutorial pause menu and split-screen fixes (both failed only in full runs; tutorial and title groups pass alone)
+- [x] 0.5.29 full suite run: 662 of 662 without retries; the tutorial pause menu and split-screen cases pass in a full run
