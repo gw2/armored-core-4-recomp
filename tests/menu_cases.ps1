@@ -890,20 +890,12 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'AUTO, then OK equips stabilizers again (the total weight rises)'; Steps = 'hover 392,357 800; go 392,357 1800; wait 600; hover 546,382 700; go 546,382 3000'; Changes = '1160,410,260,40'; AllowMiss = $true; Shot = 'stm_auto_ok' }
         )
     }
+    # (its own group, so it can be run alone: tools\menu_suite.ps1 -Split)
     @{
-        Name = 'Title menu and MULTIPLAYER (leaves the mission menu: the suite starts the game over afterwards)'
-        Enter = 'go 1118,605 3500; go 210,540 1500; go 545,382 6000; go 640,360 3000'
+        Name = 'SPLIT-SCREEN (leaves the mission menu: the suite starts the game over afterwards)'
+        Enter = 'go 1118,605 3500; go 210,540 1500; go 545,382 6000; go 640,360 3000; wait 1500; hover 642,585 600; go 642,585 3000; hover 731,382 500; go 731,382 3000'
         Cases = @(
-            @{ Name = 'a click on PRESS START brings up the title menu'; Steps = 'wait 1500'; Buttons = @('1F4', '1F5', '1F6'); Shot = 'title1' }
-            @{ Name = 'every title button takes the focus on hover'; HoverAll = $true }
-            @{ Name = 'MULTIPLAYER asks "Load game progress data?"'; Steps = 'hover 642,585 600; go 642,585 3000'; Buttons = @('6', '7'); Shot = 'mp0' }
-            @{ Name = 'hover NO focuses it'; Steps = 'hover 731,382 500'; Log = 'focus 7' }
-            @{ Name = 'NO opens the MULTIPLAYER menu'; Steps = 'hover 731,382 500; go 731,382 3000'; Buttons = @('1B58', '1B5B'); Shot = 'mp1' }
-            @{ Name = 'MULTIPLAYER: every button takes the focus on hover'; HoverAll = $true }
-            @{ Name = 'SYSTEM LINK opens'; Steps = 'go 210,226 3000'; ButtonsNot = @('1B58'); Shot = 'mp_link'; Show = $true; BackTo = '1B58' }
-            @{ Name = 'SYSTEM LINK: every button takes the focus on hover'; Open = 'go 210,226 3000'; HoverAll = $true; Show = $true }
-            @{ Name = 'SYSTEM LINK: ENTER MATCH opens'; Steps = 'go 210,171 3000'; Shot = 'link_enter'; Show = $true; BackTo = '1B58' }
-            @{ Name = 'SYSTEM LINK: CREATE MATCH opens'; Steps = 'go 210,226 3000; go 210,250 3000'; Shot = 'link_create'; Show = $true; BackTo = '1B58' }
+            @{ Name = 'the MULTIPLAYER menu is up'; Steps = 'wait 500'; Buttons = @('1B58', '1B5B') }
             @{ Name = 'SPLIT-SCREEN opens'; Steps = 'go 210,288 3000'; ButtonsNot = @('1B58'); Shot = 'mp_split'; Show = $true; BackTo = '1B58' }
             @{ Name = 'SPLIT-SCREEN: CANCEL on the controller prompt goes back to MULTIPLAYER'; Steps = 'go 210,288 3000; go 560,444 2500'; Shot = 'split_cancel'; Buttons = @('1B58', '1B5B') }
             @{ Name = 'SPLIT-SCREEN: START on the pad brings up the setup page'; Steps = 'go 210,288 3000; pad2:enter,wait:2.5'; Shot = 'split_page'; Show = $true }
@@ -924,6 +916,22 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'SPLIT-SCREEN page: player 2 presses B and the setup page is back'; Steps = 'pad2:backspace,wait:2'; Buttons = @('1C2A') }
             @{ Name = 'SPLIT-SCREEN page: SYSTEM opens, B returns'; Steps = 'go 210,438 2500'; ButtonsNot = @('1C2A'); Shot = 'split_system'; Show = $true; BackTo = '1C2A' }
             @{ Name = 'SPLIT-SCREEN page: B returns to MULTIPLAYER'; Steps = 'wait 100'; BackTo = '1B58' }
+        )
+    }
+    @{
+        Name = 'Title menu and MULTIPLAYER (leaves the mission menu: the suite starts the game over afterwards)'
+        Enter = 'go 1118,605 3500; go 210,540 1500; go 545,382 6000; go 640,360 3000'
+        Cases = @(
+            @{ Name = 'a click on PRESS START brings up the title menu'; Steps = 'wait 1500'; Buttons = @('1F4', '1F5', '1F6'); Shot = 'title1' }
+            @{ Name = 'every title button takes the focus on hover'; HoverAll = $true }
+            @{ Name = 'MULTIPLAYER asks "Load game progress data?"'; Steps = 'hover 642,585 600; go 642,585 3000'; Buttons = @('6', '7'); Shot = 'mp0' }
+            @{ Name = 'hover NO focuses it'; Steps = 'hover 731,382 500'; Log = 'focus 7' }
+            @{ Name = 'NO opens the MULTIPLAYER menu'; Steps = 'hover 731,382 500; go 731,382 3000'; Buttons = @('1B58', '1B5B'); Shot = 'mp1' }
+            @{ Name = 'MULTIPLAYER: every button takes the focus on hover'; HoverAll = $true }
+            @{ Name = 'SYSTEM LINK opens'; Steps = 'go 210,226 3000'; ButtonsNot = @('1B58'); Shot = 'mp_link'; Show = $true; BackTo = '1B58' }
+            @{ Name = 'SYSTEM LINK: every button takes the focus on hover'; Open = 'go 210,226 3000'; HoverAll = $true; Show = $true }
+            @{ Name = 'SYSTEM LINK: ENTER MATCH opens'; Steps = 'go 210,171 3000'; Shot = 'link_enter'; Show = $true; BackTo = '1B58' }
+            @{ Name = 'SYSTEM LINK: CREATE MATCH opens'; Steps = 'go 210,226 3000; go 210,250 3000'; Shot = 'link_create'; Show = $true; BackTo = '1B58' }
             @{ Name = 'SYSTEM opens'; Steps = 'go 210,350 3000'; ButtonsNot = @('1B58'); Shot = 'mp_system'; Show = $true; BackTo = '1B58' }
             # (ONLINE is the last case: its B does not come back to this menu in a way the suite can follow, so the game is started over after it)
             @{ Name = 'ONLINE opens'; Steps = 'go 210,163 3000'; ButtonsNot = @('1B58'); Shot = 'mp_online' }

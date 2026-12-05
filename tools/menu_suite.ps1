@@ -4,6 +4,7 @@
 #
 #   powershell -File tools\menu_suite.ps1                 run everything
 #   powershell -File tools\menu_suite.ps1 -Only weapon    only the groups / cases whose name matches the text (a regular expression)
+#   powershell -File tools\menu_suite.ps1 -Split          only the split-screen group (needs the second virtual pad it makes itself)
 #   powershell -File tools\menu_suite.ps1 -NoBoot         use a game that is already at the mission menu (NAV_PID / NAV_LOG as seq.ps1)
 #   powershell -File tools\menu_suite.ps1 -List           print the cases and stop
 #
@@ -12,7 +13,7 @@
 # Results go to work\menu_suite.txt, screenshots of failures to work\suite_<case>.png. The exit code is the number of failures.
 # The game's own FPS and animation make pixel checks fragile, so the suite reads the game's state and log, not the picture; a case
 # may take a screenshot ("Shot") for a person to look at afterwards.
-param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry)
+param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry, [switch]$Split)
 
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\nav.ps1"
@@ -35,6 +36,7 @@ function LogCount { return @(ReadLog).Count }
 
 # The cases.
 $groups = & "$root\tests\menu_cases.ps1"
+if ($Split) { $Only = '^SPLIT-SCREEN \(' }   # (the split-screen group alone)
 if ($Only) { $groups = @($groups | ForEach-Object { $g = $_; if ($g.Name -match $Only) { $g } else { $c = @($g.Cases | Where-Object { $_.Name -match $Only }); if ($c) { $h = $g.Clone(); $h.Cases = $c; $h } } }) }
 if ($List) { foreach ($g in $groups) { "[$($g.Name)]"; foreach ($c in $g.Cases) { "    $($c.Name)" } }; return }
 
@@ -334,7 +336,7 @@ while ($gi -lt @($groups).Count) {
     # back at the hub? If not, start the game over so one broken group does not take the rest with it.
     Start-Sleep -Milliseconds 400
     if ($g.Leave -or $g.LeaveTo -or $g.Enter) {
-        if ((Last-Buttons) -notmatch '(^|\s)BC2@') {
+        if ((Last-Buttons) -notmatch '(^|\s)BC2@' -and $gi -lt @($groups).Count - 1) {   # (nothing to restart for after the last group)
             Say "    (did not come back to the mission menu: $(Last-Buttons); starting the game over)"
             if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not restart'; break } }
         }
