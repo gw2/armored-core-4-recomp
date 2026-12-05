@@ -2406,12 +2406,14 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       continue;
     }
     // A control with no id of its own (the keyboard screen's group selector) steps with the shoulder buttons.
-    const bool tab =hit.id == kTabId || (hit.id == 0 && hit.right - hit.left < 300.0f && hit.bottom - hit.top < 60.0f);
+    // (MATCH RESULTS draws its OK as a control with no id, bottom right: it was taken for such a selector and the click did nothing.)
+    const bool result_ok = hit.id == 0 && std::abs(hit.left - 1037.0f) < 8.0f && std::abs(hit.top - 626.0f) < 8.0f && std::abs(hit.right - 1162.0f) < 8.0f;
+    const bool tab = !result_ok && (hit.id == kTabId || (hit.id == 0 && hit.right - hit.left < 300.0f && hit.bottom - hit.top < 60.0f));
     // (A selector row of about 650 wide, the match RULES row, keeps its value between two arrows in the right quarter, not at its ends.)
     // (PAINT's PATTERN row, 564 wide, is the same: its left arrow is right of the middle. Found by the menu test suite: the left arrow stepped on.)
     const float split = (hit.right - hit.left > 540.0f && hit.right - hit.left < 700.0f) ? hit.left + 0.75f * (hit.right - hit.left) : (hit.left + hit.right) * 0.5f;
     const bool right_half = mx >= split;
-    const uint32_t key = tab ? (right_half ? kKeyRB : kKeyLB) : !row ? kKeyConfirm : (right_half ? kKeyRight : kKeyLeft);
+    const uint32_t key = tab ? (right_half ? kKeyRB : kKeyLB) : (result_ok || !row) ? kKeyConfirm : (right_half ? kKeyRight : kKeyLeft);
     if (log) REXLOG_INFO("[ac4] mouse menu: click on {:X} -> key {:X}", hit.id, key);
     if (Load32(base, dialog) == 0x82023220 && Load32(base, dialog + 0x1C) <= 14) g_popup_pending = dialog;  // the 12-control popup
     if (key == kKeyConfirm && hit.id >= 0x2B0C && hit.id <= 0x2B10 && PlausibleGuestPointer(hit.control) && Load32(base, hit.control) == kButtonVtable) {

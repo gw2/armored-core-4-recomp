@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.5.29** · Last updated: 2026-12-05
+**Current version: 0.5.30** · Last updated: 2026-12-05
 
 ## Version numbers
 
@@ -162,7 +162,7 @@ Plan (decided 2026-11-14):
 - [ ] 0.5.1: ONLINE over a real network: two PCs (host forwards UDP 5001 to 5003, 5020 and 6001 on its router, or both use a VPN such as Radmin / ZeroTier / Tailscale); the host's reply goes to the searcher's address and port as seen (so a NAT that changes the source port should work), the discovery (search and announcement) was tested through a Docker NAT with randomised source ports in 0.5.1a (tools\nat_test.ps1), but the session and the match have not crossed a NAT yet. Only a joiner that talks to the host alone is handled (a third player's address in the lobby is their private one)
 - [x] 0.5.4: the ONLINE menu's title strip reads ONLINE (the picture in match.xpr is rebuilt at install time); RANKED MATCH, TRADE and LEADERBOARDS say they are not available
 - [ ] 0.5.4: the SYSTEM LINK title picture (shown while ONLINE searches or hosts) still says SYSTEM LINK; same texture atlas (texture 1)
-- [ ] 0.5.0: check a full match between two copies: movement and shots crossing, the other AC visible, the end of the match and the return to the lobby; copy B draws its AC black (find out why); two real PCs (a real LAN broadcast is untested; ac4_net_ip / ac4_net_peers are for two copies on one PC, with nothing set the PC's LAN address is used)
+- [x] 0.5.0: a full match between two copies on one PC (2026-12-05, ONLINE, PARABOLIC GROVE): damage crosses, YOU LOSE / MATCH RESULTS agree on both copies, OK returns to the lobby (mouse fixed in 0.5.30). "Copy B draws its AC black" is not a bug: the black AC is copy A's YODA, whose paint is black in the garage too
 - [ ] Both players forced onto the same regulation version
 - [x] 0.5.1: direct connection by IP address (the ONLINE button; tested with two copies on one PC)
 - [x] 0.5.5: matchmaking + leaderboard server (serverc4_server.py, tested): listings with heartbeat, results counted when both players agree
@@ -182,7 +182,7 @@ Plan (decided 2026-11-14):
 - [ ] Matchmaking: NAT traversal (a host behind a router still forwards its port); where the server runs
 - [ ] 0.5.1: possibly peer-to-peer matchmaking (finding matches over the internet, NAT traversal)
 - [ ] Stand in for the Live services the lobby depends on if they turn out to be needed (profile sign-in, "latest regulations" gate)
-- [ ] Test a full match between two PCs
+- [ ] Two real PCs: a full match (a real LAN broadcast is untested; ac4_net_ip / ac4_net_peers are for two copies on one PC, with nothing set the PC's LAN address is used). Also not watched on one PC: the other AC on screen during a fight
 
 Feasibility: the riskiest milestone. The game's netcode was written for Xbox
 Live peer-to-peer sessions, and none of that is tested in this port. Treat it

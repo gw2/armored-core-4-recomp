@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.30
+
+- Fixed: a mouse click on OK of the online MATCH RESULTS screen did nothing (the button has no id and was taken for a tab selector).
+
 ## 0.5.29
 
 - Fixed: the bars of CONTROL OPTIONS (VIBRATION, MOUSE SPEED) and GAME OPTIONS (BRIGHTNESS, MUSIC, SOUND EFFECTS, VOICE) crept to a click with repeated Left / Right presses, and MOUSE SPEED could stop short. A click or drag now sets the step nearest the pointer at once.
