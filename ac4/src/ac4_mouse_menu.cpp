@@ -2646,6 +2646,8 @@ uint16_t Ac4MouseMenuButtons() {
   if (!held && now >= gap_until && !g_queue.empty()) {
     const uint32_t key = g_queue.front();
     g_queue.pop_front();
+    // (the keys that still reach the game as a pad button, not as a message or a call: the list of what is left to replace)
+    if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: pad button for key {:X}", key);
     switch (key) {
       case kKeyConfirm: held = 0x1000; break;
       case kKeyBack: held = 0x2000; break;
