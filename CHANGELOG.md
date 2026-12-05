@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.31
+
+Building for other people.
+
+- Fixed: without an ac4.toml the game ran with a black window (no graphics plugin named). It now uses its one plugin by default, so the settings file is optional.
+- tools\configure.bat and tools\build.bat no longer hold this PC's paths (Visual Studio is found with vswhere, the SDK is sdk\ or REXSDK) and take `release` for the Release build.
+- PLAYING.md: instructions for players (controls, online, files).
+- Watched: a fresh clone, the disc extracted and the code generated as the README says, built as Release, started with an empty player folder: the regulations downloaded and the title menu showed. Not tried: the SDK and Visual Studio on a second PC; playing further than the title menu in the Release build.
+- Tried and undone: sending every menu key as a message instead of a pad button (57 of 667 cases failed); see ROADMAP.
+
 ## 0.5.30
 
 - Fixed: a mouse click on OK of the online MATCH RESULTS screen did nothing (the button has no id and was taken for a tab selector).

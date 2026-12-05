@@ -6,9 +6,11 @@ code or game files: you build it once from your disc image (see
 
 ## First start
 
-1. Copy `ac4/ac4.example.toml` to `%USERPROFILE%\Saved Games\Armored Core 4\ac4.toml`
-   (create the folder if it is not there) and set the picture size for your display.
-2. Run `run_ac4.bat`.
+1. Optional: to set the picture size for your display, copy `ac4/ac4.example.toml`
+   to `%USERPROFILE%\Saved Games\Armored Core 4\ac4.toml` and edit it (create the
+   folder if it is not there).
+2. Run `run_ac4.bat` (for a Release build, run `ac4.exe` in
+   `ac4/out/build/win-amd64-release`).
 3. The first start downloads the regulation updates (1.00 to 1.60) into your own
    folder. Without an internet connection the game runs with the disc's rules.
 4. A click skips the logos and the intro movie. Press START (Esc or P with the

@@ -238,6 +238,12 @@ class Ac4App : public rex::ReXApp {
 
     Ac4IgnoreVirtualControllers();
 
+    // Without a settings file no graphics plugin was named and the window stayed black. There is only the one;
+    // a settings file or the command line still has the last word.
+    if (rex::cvar::GetFlagByName("gpu_plugin").empty()) {
+      rex::cvar::SetFlagByName("gpu_plugin", "xenos");
+    }
+
     if (REXCVAR_GET(user_data_root).empty()) {
       if (auto user_root = Ac4UserDataRoot(); !user_root.empty()) {
         std::filesystem::create_directories(user_root, ec);

@@ -42,7 +42,7 @@ components, Python 3, and ReXGlue SDK v0.10.1 unpacked to
 3. Configure and build: `tools/configure.bat`, then `tools/build.bat`.
    Add `release` to both for the Release build. Visual Studio is found
    automatically; set `REXSDK` if the SDK is somewhere else.
-4. Copy `ac4/ac4.example.toml` to `%USERPROFILE%\Saved Games\Armored Core 4\ac4.toml`
+4. Optional: copy `ac4/ac4.example.toml` to `%USERPROFILE%\Saved Games\Armored Core 4\ac4.toml`
    and run `run_ac4.bat`.
 
 ## Where the player's files live

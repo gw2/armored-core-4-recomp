@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.5.30** · Last updated: 2026-12-05
+**Current version: 0.5.31** · Last updated: 2026-12-05
 
 ## Version numbers
 
@@ -207,10 +207,10 @@ Besides the milestones above, 1.0 needs:
 
 - [ ] The whole campaign played through on the port without a blocking bug
 - [ ] All videos checked (briefings, chapters, ending, videos inside menus)
-- [ ] A build that runs from a clean folder with only the player's own game files
-- [ ] Build scripts with no machine-specific paths
-- [ ] Release build configuration verified
-- [ ] Player-facing instructions
+- [x] A build that runs from a clean folder with only the player's own game files (0.5.31: a fresh clone on this PC, up to the title menu; not tried on a second PC)
+- [x] Build scripts with no machine-specific paths (configure.bat, build.bat; some test tools still name this PC's folders)
+- [ ] Release build configuration verified (0.5.31: builds and reaches the title menu; nothing past it, and the menu suite has not been run on it)
+- [x] Player-facing instructions (PLAYING.md; the online router step is untested)
 - [ ] Flip the default of `ac4_skip_logos` to false for the release (it is on for now while testing; the logos are part of the
       original game, so a release should play them unless the player turns the skip on)
 
