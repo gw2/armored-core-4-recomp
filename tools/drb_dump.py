@@ -34,7 +34,9 @@ class Drb:
         base, size, _ = self.secs["STR"]
         if off >= size:
             return f"?{off:X}"
-        if self.d[base] == 0:  # UTF-16BE strings (localised builds)
+        # UTF-16BE strings (localised builds): most high bytes are zero. (For
+        # Answer's files start with a Japanese name, so the first byte is not.)
+        if self.d[base] == 0 or sum(self.d[base + i] == 0 for i in range(0, min(size, 400), 2)) > min(size, 400) // 6:
             e = base + off
             while self.d[e:e + 2] != b"\0\0":
                 e += 2
