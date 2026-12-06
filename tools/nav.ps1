@@ -13,7 +13,8 @@
 #   Nav-Shot name [-Full]  screenshot of the game window to work\<name>.png
 #   Nav-Stop            close the game
 $script:Root = Split-Path $PSScriptRoot -Parent
-$script:Build = "$script:Root\ac4\out\build\win-amd64-relwithdebinfo"
+$script:Game = 'ac4'
+$script:Build = "$script:Root\$script:Game\out\build\win-amd64-relwithdebinfo"
 Add-Type -AssemblyName System.Drawing
 if (-not ('Drv' -as [type])) {
 Add-Type @"
@@ -126,15 +127,15 @@ $script:Vk = @{ enter = 0x0D; space = 0x20; backspace = 0x08; esc = 0x1B; tab = 
 $script:Extended = @('up', 'down', 'left', 'right')
 
 # NAV_PID picks one of several running copies (two-copy multiplayer tests).
-function Nav-Game { if ($env:NAV_PID) { Get-Process -Id ([int]$env:NAV_PID) -ErrorAction SilentlyContinue } else { Get-Process ac4 -ErrorAction SilentlyContinue | Select-Object -First 1 } }
+function Nav-Game { if ($env:NAV_PID) { Get-Process -Id ([int]$env:NAV_PID) -ErrorAction SilentlyContinue } else { Get-Process $script:Game -ErrorAction SilentlyContinue | Select-Object -First 1 } }
 
-function Nav-Stop { Get-Process ac4 -ErrorAction SilentlyContinue | Stop-Process -Force }
+function Nav-Stop { Get-Process $script:Game -ErrorAction SilentlyContinue | Stop-Process -Force }
 
 function Nav-Launch([string[]]$GameArgs = @()) {
     Nav-Stop
     Start-Sleep -Milliseconds 500
-    Remove-Item "$script:Root\ac4\run.log" -ErrorAction SilentlyContinue
-    $launch = @{ FilePath = "$script:Build\ac4.exe"; WorkingDirectory = $script:Build }
+    Remove-Item "$script:Root\$script:Game\run.log" -ErrorAction SilentlyContinue
+    $launch = @{ FilePath = "$script:Build\$script:Game.exe"; WorkingDirectory = $script:Build }
     if ($GameArgs.Count) { $launch.ArgumentList = $GameArgs }
     Start-Process @launch | Out-Null
 }

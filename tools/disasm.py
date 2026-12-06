@@ -12,11 +12,13 @@ import sys
 
 import capstone
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-IMG = open(os.path.join(ROOT, "work", "default.img"), "rb").read()
+import gameimg
+
+ROOT = gameimg.ROOT
+IMG = open(gameimg.IMG_PATH, "rb").read()
 BASE = 0x82000000
 KNOWN = set(int(k, 16) for k in json.load(
-    open(os.path.join(ROOT, "ac4", "generated", "default", "codegen.partition.json")))["assignments"])
+    open(gameimg.PARTITION))["assignments"])
 
 
 def cstr(addr):

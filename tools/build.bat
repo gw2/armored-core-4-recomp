@@ -1,8 +1,9 @@
 @echo off
-rem Usage: tools\build.bat [release]   (default: the RelWithDebInfo build)
+rem Usage: tools\build.bat [release]   (default: Armored Core 4, the RelWithDebInfo build)
 rem Needs Visual Studio 2022 (C++ workload, Clang compiler and LLVM tools) and ReXGlue SDK 0.10.1 in sdk\, or set REXSDK.
 setlocal
 set "ROOT=%~dp0.."
+set "PROJ=ac4"
 set "PRESET=win-amd64-relwithdebinfo"
 set "LOG=build.log"
 if /i "%~1"=="release" set "PRESET=win-amd64-release"
@@ -14,6 +15,6 @@ if not defined VS echo Visual Studio 2022 was not found. & exit /b 1
 set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
 call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
 set "PATH=%VS%\VC\Tools\Llvm\x64\bin;%PATH%"
-cd /d "%ROOT%\ac4" || exit /b 1
+cd /d "%ROOT%\%PROJ%" || exit /b 1
 cmake --build out\build\%PRESET% > %LOG% 2>&1
 exit /b %ERRORLEVEL%

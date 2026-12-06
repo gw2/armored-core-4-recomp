@@ -9,13 +9,15 @@ import os
 import struct
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-img = open(os.path.join(ROOT, "work", "default.img"), "rb").read()
+import gameimg
+
+ROOT = gameimg.ROOT
+img = open(gameimg.IMG_PATH, "rb").read()
 BASE = 0x82000000
 known = sorted(int(k, 16) for k in json.load(
-    open(os.path.join(ROOT, "ac4", "generated", "default", "codegen.partition.json")))["assignments"])
+    open(gameimg.PARTITION))["assignments"])
 targets = {int(a, 16) for a in sys.argv[1:]}
-CODE_START, CODE_END = 0x82190000, 0x82A77000
+CODE_START, CODE_END = gameimg.CODE_START, gameimg.CODE_END
 
 
 def word(a):

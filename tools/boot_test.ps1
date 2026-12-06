@@ -1,9 +1,9 @@
 # Launches the recompiled game, waits, screenshots its window at the given
 # times (seconds after launch), then prints a summary of the log.
-param([int[]]$ShotAt = @(40), [string]$Tag = 'boot', [switch]$KeepRunning)
+param([int[]]$ShotAt = @(40), [string]$Tag = 'boot', [switch]$KeepRunning, [string]$Game = 'ac4', [string[]]$GameArgs = @())
 
 $root = Split-Path $PSScriptRoot -Parent
-$b = "$root\ac4\out\build\win-amd64-relwithdebinfo"
+$b = "$root\$Game\out\build\win-amd64-relwithdebinfo"
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -13,9 +13,11 @@ public class Win { [StructLayout(LayoutKind.Sequential)] public struct RECT { pu
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }
 "@
 [Win]::SetProcessDPIAware() | Out-Null
-Get-Process ac4 -ErrorAction SilentlyContinue | Stop-Process -Force
-Remove-Item "$root\ac4\run.log" -ErrorAction SilentlyContinue
-$p = Start-Process "$b\ac4.exe" -WorkingDirectory $b -PassThru
+Get-Process $Game -ErrorAction SilentlyContinue | Stop-Process -Force
+Remove-Item "$root\$Game\run.log" -ErrorAction SilentlyContinue
+$sp = @{ FilePath = "$b\$Game.exe"; WorkingDirectory = $b; PassThru = $true }
+if ($GameArgs.Count) { $sp.ArgumentList = $GameArgs }
+$p = Start-Process @sp
 $start = Get-Date
 $n = 0
 foreach ($t in $ShotAt) {
@@ -36,8 +38,8 @@ foreach ($t in $ShotAt) {
     $bmp.Save($out); $g.Dispose(); $bmp.Dispose()
     "shot $n at ${t}s: window ${w}x${h} -> $out (cpu $([math]::Round($q.CPU,1))s, mem $([math]::Round($q.WorkingSet64/1MB)) MB)"
 }
-if (-not $KeepRunning) { Get-Process ac4 -ErrorAction SilentlyContinue | Stop-Process -Force }
-$l = Get-Content "$root\ac4\run.log" -ErrorAction SilentlyContinue
+if (-not $KeepRunning) { Get-Process $Game -ErrorAction SilentlyContinue | Stop-Process -Force }
+$l = Get-Content "$root\$Game\run.log" -ErrorAction SilentlyContinue
 "log lines: $($l.Count)"
 $l | Where-Object { $_ -match '\[(warning|error|critical)\]' } |
     ForEach-Object { ($_ -replace '^\[[^\]]+\] ', '' -replace '\[t\d+\] ', '' -replace '0x[0-9a-fA-F]+', '0x..' -replace '\d+', 'N') } |
