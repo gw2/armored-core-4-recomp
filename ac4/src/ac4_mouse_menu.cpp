@@ -4,8 +4,8 @@
 // are buttons too) in an array, and each control has its rectangle, in the menu's own 1280 x 720 space, as four
 // floats. The menus are drawn 16:9 in the middle of the window, so a mouse position converts to that space with
 // one scale and an offset. Hovering sets the focus (the game's own call, as the pad's directions do), and clicks
-// and the wheel are sent to the dialog as the key messages its pad buttons produce, so every dialog (the game's
-// own, and the ones added in this port) reacts just as it does to a pad.
+// and the wheel call the game's functions or give it the key messages a pad button would produce, so every dialog
+// (the game's own, and the ones added in this port) reacts as it does to a pad. No pad state is ever written.
 
 #include "ac4_mouse_menu.h"
 #include "ac4_online.h"
@@ -65,10 +65,11 @@ namespace {
 constexpr float kMenuWidth = 1280.0f, kMenuHeight = 720.0f;
 constexpr uint32_t kSourceFile = 0x82030BF0;  // a file name string in the game, for the allocation
 
-// The key messages the dialogs get from the pad (type 0x180, then this code).
+// The game's key messages (type 0x180, then this code). Direct calls to a dialog's handler pass these as they are; for a queued
+// key kKeyConfirm / kKeyBack mean the pad's A / B, whose codes are the other way round (see Ac4MouseMenuFrameKeys).
 constexpr uint32_t kMessageKey = 0x180;
 constexpr uint32_t kKeyConfirm = 0x5800, kKeyBack = 0x5801, kKeyUp = 0x5810, kKeyDown = 0x5811, kKeyLeft = 0x5812,
-                   kKeyRight = 0x5813, kKeyY = 0x5803, kKeyX = 0x5802, kKeyStart = 0x5814, kKeyLB = 0x5818, kKeyRB = 0x5819;
+                   kKeyRight = 0x5813, kKeyY = 0x5803, kKeyX = 0x5802, kKeyStart = 0x5814, kKeyLB = 0x5805, kKeyRB = 0x5804;
 
 std::function<std::pair<uint32_t, uint32_t>()> g_window_size;
 std::atomic<int> g_x{-1}, g_y{-1};
@@ -80,8 +81,8 @@ std::atomic<bool> g_menu_open{false};
 std::atomic<bool> g_skip_logos{false};  // a click during the logos: skip every logo that follows too (see sub_8234A4E0)
 constexpr uint32_t kNoTitleYet = 0xFFFF;
 std::atomic<uint32_t> g_title_state{kNoTitleYet};  // the title scene's state: 0 is PRESS START, 8 the menu (0xFFFF: no scene yet)
+std::atomic<bool> g_press_start{false};  // a click on PRESS START, for the title scene to take (see sub_8235D650)
 std::atomic<bool> g_left_down{false};
-std::atomic<uint16_t> g_hold{0};          // a pad button held down for the slider being steered
 std::atomic<int> g_slider_updates{0};     // how many times the game has drawn a slider's fill
 std::atomic<double> g_slider_value{-1};   // ... and the fraction it drew last
 std::atomic<bool> g_fast_keys{false};  // dragging a slider: presses as fast as the game's frames can see them
@@ -106,7 +107,7 @@ bool KeysBusy() {
   return g_key_held || !g_queue.empty();
 }
 
-void PushKey(uint32_t key);
+void QueueKey(uint32_t key);
 
 bool ImGuiWantsMouse() { return ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse; }
 
@@ -136,8 +137,10 @@ class Listener final : public rex::ui::WindowInputListener {
       e.set_handled(true);
       return;
     }
-    if (Ac4MovieActive() || (!g_menu_open && g_title_state.load() == 0)) {
-      PushKey(kKeyStart);
+    if (!Ac4MovieActive() && !g_menu_open && g_title_state.load() == 0) {
+      g_press_start = true;
+    } else if (Ac4MovieActive()) {
+      QueueKey(kKeyStart);
       e.set_handled(true);
       return;
     }
@@ -149,13 +152,13 @@ class Listener final : public rex::ui::WindowInputListener {
     }
     else if (e.button() == rex::ui::MouseEvent::Button::kRight) ++g_right_clicks;
     else if (e.button() == rex::ui::MouseEvent::Button::kMiddle) {
-      PushKey(kKeyY);  // the Y button (GARAGE, FULL, ...)
+      QueueKey(kKeyY);  // the Y button (GARAGE, FULL, ...)
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: middle button -> Y");
     } else if (e.button() == rex::ui::MouseEvent::Button::kX1) {
-      PushKey(kKeyX);  // X (SORT, ...)
+      QueueKey(kKeyX);  // X (SORT, ...)
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: side button 1 -> X");
     } else if (e.button() == rex::ui::MouseEvent::Button::kX2) {
-      PushKey(kKeyStart);  // START (KEY GUIDE)
+      QueueKey(kKeyStart);  // START (KEY GUIDE)
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: side button 2 -> START");
     }
     else return;
@@ -332,6 +335,43 @@ REX_EXTERN(__imp__sub_8235C930);
 REX_HOOK_RAW(sub_8235C930) {
   g_title_state = ctx.r4.u32;
   __imp__sub_8235C930(ctx, base);
+}
+
+// PRESS START is not a key message: the title scene asks the pads who pressed START (sub_8235F648 / sub_8235F6E8), makes that
+// pad the player's and goes on (sub_8235D3C8(scene)). For a click the same two steps
+// are run from the scene's per-frame update, with the first pad unless the scene already knows whose it is (scene + 120).
+REX_EXTERN(sub_8236F8E8);  // the application object
+REX_EXTERN(sub_821FA358);  // the current user's number (out byte)
+REX_EXTERN(sub_8235F6E8);  // give the user this pad and take it as the player's(application, user, pad)
+REX_EXTERN(sub_82384198);  // menu sound(number)
+REX_EXTERN(sub_8235D3C8);  // title scene: leave PRESS START(scene)
+REX_EXTERN(__imp__sub_8235D650);
+REX_HOOK_RAW(sub_8235D650) {
+  const uint32_t scene = ctx.r3.u32;
+  if (g_press_start.exchange(false) && PlausibleGuestPointer(scene)) {
+    const uint32_t state = Load32(base, scene + 92);
+    if (state == 0 || state == 10) {
+      const Ac4KeepRegisters keep(ctx);
+      const int32_t known = int32_t(Load32(base, scene + 120));
+      sub_8236F8E8(ctx, base);
+      const uint32_t app = ctx.r3.u32;
+      ctx.r3.u64 = ctx.r1.u32 - 0x40;  // (a byte of scratch below the stack)
+      const uint32_t out = ctx.r3.u32;
+      sub_821FA358(ctx, base);
+      const uint8_t user = base[out];
+      ctx.r1.u64 = keep.saved.r1.u32 - 0x100;
+      ctx.r3.u64 = app;
+      ctx.r4.s64 = int8_t(user);
+      ctx.r5.s64 = known >= 0 ? known : 0;
+      sub_8235F6E8(ctx, base);
+      ctx.r3.u64 = 1;
+      sub_82384198(ctx, base);
+      ctx.r3.u64 = scene;
+      sub_8235D3C8(ctx, base);
+      if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: PRESS START taken (title state {})", state);
+    }
+  }
+  __imp__sub_8235D650(ctx, base);
 }
 
 // The mission menu's scene keeps which pane has the input (the buttons on the right, or the mission list) in a mode word
@@ -651,7 +691,7 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
   return found;
 }
 
-void PushKey(uint32_t key) {
+void QueueKey(uint32_t key) {
   std::lock_guard<std::mutex> lock(g_queue_mutex);
   if (g_queue.size() < 16) g_queue.push_back(key);
 }
@@ -719,8 +759,7 @@ static bool CallKeyHandler(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint
   }
   if (!msg || !PlausibleGuestPointer(Load32(base, dialog))) return false;
   Store32(base, msg, 0x180);
-  // (The key messages of the shoulder buttons are 0x5804 / 0x5805: the codes the pad mapping above uses are button masks.)
-  Store32(base, msg + 4, key == kKeyLB ? 0x5804 : key == kKeyRB ? 0x5805 : key);
+  Store32(base, msg + 4, key);
   Store32(base, msg + 8, 0);
   Store32(base, msg + 12, 0);
   ctx.r3.u64 = dialog;
@@ -731,32 +770,30 @@ static bool CallKeyHandler(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint
 }
 namespace {
 // The key goes to the menu root's handler at once; where that does not take it (the STABILIZER page's rows and selector keep
-// their focus where the root does not reach), it is queued as a pad press as before (a backlog item).
-void KeyOrPad(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
-  const uint32_t root = MenuRoot(base);
+// their focus where the root does not reach), it is queued for the game's once-a-frame key route (Ac4MouseMenuFrameKeys).
+void KeyToDialog(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
   // (The root takes the key and reports it handled on the STABILIZER page and the COPY / SETTINGS dialog too, without anything
-  // happening: those keys stay pad presses until each one's own handler is found. Backlog.)
+  // happening.)
   // Only dialogs watched to take it: GAME OPTIONS (82049030), PAINT's edit colour (82023FD0) and the garage pages (82023220).
   const uint32_t vt = Load32(base, dialog);
   // The COPY / SETTINGS dialog takes keys itself (its slot 7 hands them to the focused button, as the pad's do), without the root.
-  // (The SCHEMATICS list takes the shoulder buttons from the pad only: its handler reports them taken and the category stays. The click on
+  // (The SCHEMATICS list takes the shoulder keys only by the once-a-frame route: its handler reports them taken and the category stays. The click on
   // the category selector's arrows did nothing. Found by the menu test suite.)
-  if (vt == 0x82029058 && (key == kKeyLB || key == kKeyRB)) { PushKey(key); return; }
+  if (vt == 0x82029058 && (key == kKeyLB || key == kKeyRB)) { QueueKey(key); return; }
   if ((vt == 0x82045718 || vt == 0x82029058) && CallKeyHandler(ctx, base, dialog, key)) return;
-  (void)root;
-  if (!RootKey(ctx, base, key)) PushKey(key);  // the pad's own route: the message to the menu root
+  if (!RootKey(ctx, base, key)) QueueKey(key);
 }
 void SendKey(PPCContext& ctx, uint8_t* base, uint32_t dialog, uint32_t key) {
   // The SCHEMATICS screen takes A and the rest in its own handler too (the root does not reach it).
   if (Load32(base, dialog) == 0x82029058 && CallKeyHandler(ctx, base, dialog, key)) return;
-  if (key == kKeyBack && Ac4SplitScreenActive(base)) {  // (a screen player 2 owns reads player 2's pad: ours is not heard)
+  if (key == kKeyBack && Ac4SplitScreenActive(base)) {  // (a screen player 2 owns does not hear the queued key)
     const bool ok = CallKeyHandler(ctx, base, dialog, key);
     if (ok) return;
   }
   // Left / Right / shoulder are for a row or a tab: those go straight to the dialog's handler; the rest (Up / Down for the wheel,
-  // A and B for the few places with nothing to press) still queue a pad press.
-  if (key == kKeyLeft || key == kKeyRight || key == kKeyLB || key == kKeyRB) KeyOrPad(ctx, base, dialog, key);
-  else PushKey(key);
+  // A and B for the few places with nothing to press) are queued.
+  if (key == kKeyLeft || key == kKeyRight || key == kKeyLB || key == kKeyRB) KeyToDialog(ctx, base, dialog, key);
+  else QueueKey(key);
 }
 }  // namespace
 
@@ -918,7 +955,7 @@ static uint32_t ImageGrid(const uint8_t* base, uint32_t dialog) {
   return cached;
 }
 // Is a pause menu of a mission, the craft test or a tutorial (buttons 0x2710 to 0x27FF: CONTINUE, RESTART, QUIT ...) open? Its
-// questions ("Restart the test?") and its own buttons take the mouse's presses like the pad's A, not as a direct call: the direct
+// questions ("Restart the test?") and its own buttons take the mouse's presses as a queued A, not as a direct call: the direct
 // press crashed the game there now and then (a write to guest 0 to 4).
 static bool MissionPauseMenuUp(const uint8_t* base) {
   for (auto [list, d] : Ac4AllDialogs()) {
@@ -1016,15 +1053,11 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   // The tracker misses some dialogs closing (the tuning panel's): one only counts while it is still in the game's own stack
   // of open dialogs for its list (entries from list + 4, their count at list + 0x84).
   if (dialog) {
-    bool open_in_game = true;
-    for (auto [list, d] : Ac4AllDialogs()) {
-      if (d != dialog || !PlausibleGuestPointer(list)) continue;
-      const uint32_t n = Load32(base, list + 0x84);
-      open_in_game = false;
-      for (uint32_t i = 0; i < n && i < 32 && !open_in_game; ++i) open_in_game = Load32(base, list + 4 + i * 4) == dialog;
-      break;
-    }
-    if (!open_in_game) {
+    // (every entry with this address counts: the game builds a new dialog where an old one was, and the old one's leftover entry
+    // may sit in another list that no longer holds it)
+    bool tracked = false;
+    for (auto [list, d] : Ac4AllDialogs()) tracked = tracked || (d == dialog && PlausibleGuestPointer(list));
+    if (tracked && !in_game_stack(dialog)) {
       if (REXCVAR_GET(ac4_log_mouse_menu)) {
         static uint32_t last_stale = 0;
         if (last_stale != dialog) {
@@ -1179,36 +1212,6 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       ctx.lr = lr;
     }
   } restore{ctx, r3, r4, r5, r6, lr};
-
-  {  // Keys queued for the menus go to the game as messages (RootKey); only those it cannot take stay for the pad path.
-    std::deque<uint32_t> take;
-    {
-      std::lock_guard<std::mutex> qlock(g_queue_mutex);
-      take.swap(g_queue);
-    }
-    std::deque<uint32_t> keep;
-    // When the dialog tracker's top dialog is freed memory (the schematics FULL view: its screen is not one the tracker follows) the
-    // message to the menu root crashes the game, so the keys go the pad's way then. Found by the menu test suite (Y twice with the
-    // mouse's middle button there).
-    bool stale_top = false, no_top = false;
-    {
-      const uint32_t top = Ac4TopDialog(base);
-      no_top = top == 0;
-      if (top != 0) {
-        const uint32_t vt = PlausibleGuestPointer(top) ? Load32(base, top) : 0;
-        stale_top = !PlausibleGuestPointer(vt) || !PlausibleGuestPointer(Load32(base, vt + 7 * 4));
-      }
-    }
-    for (uint32_t key : take) {
-      // (Y and X with no tracked dialog: the schematics FULL view and the like; the message to the root crashes the game there on the
-      // second press, the pad's way does not)
-      if (key == kKeyStart || stale_top || (no_top && (key == kKeyY || key == kKeyX)) || !RootKey(ctx, base, key)) keep.push_back(key);
-    }
-    if (!keep.empty()) {
-      std::lock_guard<std::mutex> qlock(g_queue_mutex);
-      for (auto it = keep.rbegin(); it != keep.rend(); ++it) g_queue.push_front(*it);
-    }
-  }
 
   const auto [w, h] = g_window_size();
   if (w == 0 || h == 0) return;
@@ -1395,7 +1398,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const bool on_left = mx >= 226.0f && mx <= 266.0f, on_right = mx >= 510.0f && mx <= 550.0f;
     if (on_left || on_right) {
       input.clicks = 0;
-      KeyOrPad(ctx, base, dialog, on_right ? kKeyRight : kKeyLeft);
+      KeyToDialog(ctx, base, dialog, on_right ? kKeyRight : kKeyLeft);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part window arrow {}", on_right ? "right" : "left");
     }
   }
@@ -1403,7 +1406,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const bool on_left = mx >= 393.0f && mx <= 440.0f, on_right = mx >= 670.0f && mx <= 717.0f;
     if ((on_left || on_right) && input.clicks > 0) {
       input.clicks = 0;
-      if (!RootKey(ctx, base, on_right ? kKeyRight : kKeyLeft)) PushKey(on_right ? kKeyRight : kKeyLeft);
+      if (!RootKey(ctx, base, on_right ? kKeyRight : kKeyLeft)) QueueKey(on_right ? kKeyRight : kKeyLeft);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: part picker arrow {}", on_right ? "right" : "left");
     }
   }
@@ -1463,7 +1466,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     if (has_title && !title_visible && input.clicks > 0) {
       input.clicks = 0;
-      PushKey(kKeyStart);
+      g_press_start = true;
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click on the title screen -> START");
     }
   }
@@ -1540,7 +1543,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (group_selector_screen && inside && input.clicks > 0 && mx >= 277.0f && mx <= 487.0f && my >= 161.0f && my <= 195.0f) {
     input.clicks = 0;
     const bool next = mx >= 382.0f;
-    PushKey(next ? kKeyRB : kKeyLB);
+    QueueKey(next ? kKeyRB : kKeyLB);
     if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: controller configuration category {}", next ? "next" : "previous");
   }
   static bool pending_hover = false;
@@ -1672,7 +1675,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (inside && input.clicks > 0 && mx >= 176.0f && mx <= 226.0f && ((my >= 206.0f && my <= 234.0f) || (my >= 634.0f && my <= 662.0f))) {
       input.clicks = 0;
       const bool up = my < 400.0f;
-      PushKey(up ? kKeyUp : kKeyDown);
+      QueueKey(up ? kKeyUp : kKeyDown);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: image list arrow {}", up ? "up" : "down");
     }
     const int row = int(std::floor((my - 238.0f) / 100.0f));
@@ -1696,7 +1699,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
           if (sc && Load32(base, sc) != 0x82028090u) sc = 0;
           for (uint32_t a2 = (il > 0x40000 ? il - 0x40000 : il) & ~15u; a2 < il + 0x40000 && !sc; a2 += 16) if (Load32(base, a2) == 0x82028090u) sc = a2;
           if (sc) Store32(base, sc + 0x30, 1);  // the scene's "open the tile menu" request, which its update takes (what A sets)
-          else PushKey(kKeyConfirm);
+          else QueueKey(kKeyConfirm);
         }
       }
     }
@@ -1792,7 +1795,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         }
         if (click) {
           input.clicks = 0;
-          PushKey(kKeyConfirm);
+          QueueKey(kKeyConfirm);
           if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click on layer {}", index);
         }
       }
@@ -2104,16 +2107,16 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
       if (category && !KeysBusy()) {
         focus(0x1399, category);
-        for (int k = 0; k < cto - 1; ++k) KeyOrPad(ctx, base, dialog, kKeyDown);
-        if (cancel_to) KeyOrPad(ctx, base, dialog, kKeyRight);
+        for (int k = 0; k < cto - 1; ++k) KeyToDialog(ctx, base, dialog, kKeyDown);
+        if (cancel_to) KeyToDialog(ctx, base, dialog, kKeyRight);
       } else {
         focus(hit.id, hit.control);
       }
     } else if (cfrom >= 0 && cto >= 0) {
       if (!KeysBusy()) {
-        for (int k = 0; k < std::abs(cto - cfrom); ++k) KeyOrPad(ctx, base, dialog, cto > cfrom ? kKeyDown : kKeyUp);
-        if (cto == brow && cfrom < brow && cancel_to) KeyOrPad(ctx, base, dialog, kKeyRight);
-        if (cto == brow && cfrom == brow && cancel_to != cancel_from) KeyOrPad(ctx, base, dialog, cancel_to ? kKeyRight : kKeyLeft);
+        for (int k = 0; k < std::abs(cto - cfrom); ++k) KeyToDialog(ctx, base, dialog, cto > cfrom ? kKeyDown : kKeyUp);
+        if (cto == brow && cfrom < brow && cancel_to) KeyToDialog(ctx, base, dialog, kKeyRight);
+        if (cto == brow && cfrom == brow && cancel_to != cancel_from) KeyToDialog(ctx, base, dialog, cancel_to ? kKeyRight : kKeyLeft);
       }
     } else if (Load32(base, dialog) == 0x82044628 && from >= 0 && to >= 0) {
       if (!KeysBusy()) {
@@ -2122,7 +2125,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
           // opens the part window as the pad does.
           const uint32_t fc = Load32(base, dialog + 0x68);
           if (!(PlausibleGuestPointer(fc) && Load32(base, fc) == kButtonVtable && CallKeyHandler(ctx, base, fc, to > from ? kKeyDown : kKeyUp, 32)))
-            KeyOrPad(ctx, base, dialog, to > from ? kKeyDown : kKeyUp);
+            KeyToDialog(ctx, base, dialog, to > from ? kKeyDown : kKeyUp);
         }
       }
     } else {
@@ -2141,7 +2144,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
                    (base[c + 0x14] & 0x40) != 0;
     }
     if (!has_button) {
-      if (!CallKeyHandler(ctx, base, dialog, kKeyConfirm)) PushKey(kKeyConfirm);
+      if (!CallKeyHandler(ctx, base, dialog, kKeyConfirm)) QueueKey(kKeyConfirm);
       if (log) REXLOG_INFO("[ac4] mouse menu: click on a message with no button -> A");
     }
   }
@@ -2171,8 +2174,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       focus(0x413, selector);
       if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER group selector left arrow -> key {:X}", kKeyLeft);
       if (focused_id >= 0x97 && focused_id <= 0x9C) {
-        for (uint32_t k = focused_id - 0x97 + 1; k > 0; --k) PushKey(kKeyUp);
-        PushKey(kKeyLeft);
+        for (uint32_t k = focused_id - 0x97 + 1; k > 0; --k) QueueKey(kKeyUp);
+        QueueKey(kKeyLeft);
       } else {
         StabSelectorKey(ctx, base, dialog, kKeyLeft);
       }
@@ -2373,7 +2376,6 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
          (Load32(base, dialog) == 0x82049030 && (hit.id == 0x2332 || (hit.id >= 0x233D && hit.id <= 0x233F))))) {
       focus(hit.id, hit.control);
       steering = false;
-      g_hold = 0;
       set_bar = hit.id;
       set_dialog = dialog;
       steer_x = mx;
@@ -2407,8 +2409,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         if (log) REXLOG_INFO("[ac4] mouse menu: STABILIZER group selector arrow -> key {:X}", key);
         if (focused_id >= 0x97 && focused_id <= 0x9C) {
           // (From a row the Ups and the step are queued together: a direct step before the Ups have run was lost. Found by the menu test suite.)
-          for (uint32_t k = focused_id - 0x97 + 1; k > 0; --k) PushKey(kKeyUp);
-          PushKey(key);
+          for (uint32_t k = focused_id - 0x97 + 1; k > 0; --k) QueueKey(kKeyUp);
+          QueueKey(key);
         } else {
           StabSelectorKey(ctx, base, dialog, key);
         }
@@ -2446,9 +2448,9 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       // too, so CONTROL OPTIONS' DEFAULT acts the same with the mouse as with the pad.)
       // The pause menus of the missions, the craft test and the tutorials (CONTINUE, RESTART, QUIT, ...): their owner is not ready for a
       // press from outside the game's own input handling now and then (the direct press crashed the game with a write to guest 0x3
-      // or 0x4 in the TEST's pause menu), so the control is focused and A is queued like the pad's. Found by the menu test suite.
+      // or 0x4 in the TEST's pause menu), so the control is focused and A is queued. Found by the menu test suite.
       focus(hit.id, hit.control);
-      PushKey(kKeyConfirm);  // (queued like the pad's A, which the game takes in its own input handling)
+      QueueKey(kKeyConfirm);  // (the game takes it in its own input handling)
       if (log) REXLOG_INFO("[ac4] mouse menu: pressed {:X} with A to the dialog", hit.id);
     } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && Load32(base, hit.control) == kButtonVtable &&
         PlausibleGuestPointer(Load32(base, hit.control + 0xC))) {
@@ -2458,7 +2460,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (!Ac4OnlineButton(base, uint32_t(ctx.r3.u32), uint32_t(ctx.r4.u32))) __imp__sub_824A4D68(ctx, base);
       if (log) REXLOG_INFO("[ac4] mouse menu: pressed {:X} directly", hit.id);
     } else if (key == kKeyLeft || key == kKeyRight || key == kKeyLB || key == kKeyRB) {
-      KeyOrPad(ctx, base, dialog, key);
+      KeyToDialog(ctx, base, dialog, key);
       if (log) REXLOG_INFO("[ac4] mouse menu: key {:X} to the dialog's handler", key);
     } else {
       SendKey(ctx, base, dialog, key);
@@ -2502,7 +2504,6 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const double diff = target - cur;
     auto finish = [&](const char* why) {
       steering = false;
-      g_hold = 0;
       if (log) REXLOG_INFO("[ac4] mouse menu: slider steering done ({}) at {:.3f}, target {:.3f}", why, cur, target);
     };
     if (now - steer_start > std::chrono::seconds(15)) {
@@ -2520,17 +2521,14 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (!KeysBusy() || down) {
         if (!down) finish("arrived");
       }
-      g_hold = 0;
     } else if (std::abs(diff) > 0.06) {
-      // far away: a step message every few milliseconds (what a held direction makes the game do), no pad button held
+      // far away: a step message every few milliseconds (what a held direction makes the game do), nothing held
       static auto last_far_step = sclock::time_point{};
-      g_hold = 0;
       if (now - last_far_step > std::chrono::milliseconds(12)) {
         last_far_step = now;
-        if (!RootKey(ctx, base, diff > 0 ? kKeyRight : kKeyLeft)) g_hold = diff > 0 ? 0x0008 : 0x0004;
+        RootKey(ctx, base, diff > 0 ? kKeyRight : kKeyLeft);
       }
     } else {
-      g_hold = 0;
       const bool answered = updates != steer_wait;
       if (!KeysBusy() && (answered || now - steer_sent > std::chrono::milliseconds(300))) {
         if (!answered && steer_wait != 0 && now - steer_sent > std::chrono::milliseconds(300) && steer_probed &&
@@ -2544,7 +2542,6 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
     }
   }
-  if (!steering) g_hold = 0;
   g_fast_keys = steering;
   for (int i = 0; i < right_clicks; ++i) {
     if (log) REXLOG_INFO("[ac4] mouse menu: right click -> back");
@@ -2650,38 +2647,47 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (!steering) g_fast_keys = std::chrono::steady_clock::now() - wheel_last < std::chrono::milliseconds(400);
 }
 
-uint16_t Ac4MouseMenuButtons() {
-  if (!g_menu_open.load() && !Ac4MovieActive() && g_title_state.load() != 0 && g_title_state.load() != kNoTitleYet) return 0;
+// The game turns pad presses into messages once a frame (sub_8235E078: {0x180, key} to the application object's virtual slot 4, which
+// hands it to the menu root). The mouse's queued keys go in at that same point and by the same call, one at a time; no pad state is touched.
+void Ac4MouseMenuFrameKeys(PPCContext& ctx, uint8_t* base, uint32_t app) {
+  if (!g_menu_open.load() && !Ac4MovieActive() && g_title_state.load() != 0 && g_title_state.load() != kNoTitleYet) return;
   using clock = std::chrono::steady_clock;
-  static clock::time_point until{}, gap_until{};
-  static uint16_t held = 0;
-  g_key_held = held != 0;
-  if (const uint16_t h = g_hold.load()) return h;
-  std::lock_guard<std::mutex> lock(g_queue_mutex);
+  static clock::time_point next{};
   const auto now = clock::now();
-  if (held && now >= until) {
-    held = 0;
-    gap_until = now + std::chrono::milliseconds(g_fast_keys.load() ? 40 : 90);  // released long enough for the game to see a new press
-  }
-  if (!held && now >= gap_until && !g_queue.empty()) {
-    const uint32_t key = g_queue.front();
+  g_key_held = now < next;
+  if (now < next || !PlausibleGuestPointer(Load32(base, app))) return;
+  uint32_t key = 0;
+  {
+    std::lock_guard<std::mutex> lock(g_queue_mutex);
+    if (g_queue.empty()) return;
+    // A key waits two frames: the mouse code focuses a control and queues its key together, and the focus has to take first
+    // (a pad's press, too, is only seen a frame or more after it is made).
+    static int seen = 0;
+    if (++seen < 3) { g_key_held = true; return; }
+    seen = 0;
+    key = g_queue.front();
     g_queue.pop_front();
-    // (the keys that still reach the game as a pad button, not as a message or a call: the list of what is left to replace)
-    if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: pad button for key {:X}", key);
-    switch (key) {
-      case kKeyConfirm: held = 0x1000; break;
-      case kKeyBack: held = 0x2000; break;
-      case kKeyUp: held = 0x0001; break;
-      case kKeyDown: held = 0x0002; break;
-      case kKeyLeft: held = 0x0004; break;
-      case kKeyRight: held = 0x0008; break;
-      case kKeyY: held = 0x8000; break;
-      case kKeyX: held = 0x4000; break;
-      case kKeyStart: held = 0x0010; break;
-      case kKeyLB: held = 0x0100; break;
-      case kKeyRB: held = 0x0200; break;
-    }
-    until = now + std::chrono::milliseconds(g_fast_keys.load() ? 45 : 110);
   }
-  return held;
+  // (the gap lets a screen the key opened or closed settle, as two presses of a button would)
+  next = now + std::chrono::milliseconds(g_fast_keys.load() ? 85 : 200);
+  g_key_held = true;
+  const Ac4KeepRegisters keep(ctx);
+  static uint32_t msg = 0;
+  if (!msg) {
+    ctx.r3.u64 = 0x40; ctx.r4.u64 = 0; ctx.r5.u64 = 0;
+    sub_821F6198(ctx, base);
+    msg = ctx.r3.u32;
+    ctx = keep.saved;
+  }
+  if (!msg) return;
+  for (int i = 0; i < 12; ++i) Store32(base, msg + 4 * i, 0);
+  Store32(base, msg, 0x180);
+  // The queue's confirm and back stand for the pad's A and B, and the game's own table makes A the message 0x5801 and B 0x5800 (watched
+  // with a real press of each), the other way round from the two constants' values.
+  if (key == kKeyConfirm) key = kKeyBack;
+  else if (key == kKeyBack) key = kKeyConfirm;
+  Store32(base, msg + 4, key);
+  if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: key {:X} given to the game", key);
+  ctx.r3.u64 = app; ctx.r4.u64 = msg; ctx.r5.u64 = 0; ctx.r6.u64 = 0x10; ctx.r7.u64 = 0x20; ctx.lr = 0;
+  (rex::runtime::ResolveIndirectFunction(Load32(base, Load32(base, app) + 16)))(ctx, base);
 }

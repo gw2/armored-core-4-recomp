@@ -26,5 +26,5 @@ rex::ui::WindowInputListener* Ac4MouseMenuListener();
 // mouse, a left click presses it (or steps a selector), the wheel moves up and down, a right click goes back.
 void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base);
 
-// Pad buttons (XInput bits) a mouse click is pressing now, to OR into player 1's pad state.
-uint16_t Ac4MouseMenuButtons();
+// Called after the game has turned the frame's pad presses into messages: gives it the mouse's queued keys the same way.
+void Ac4MouseMenuFrameKeys(PPCContext& ctx, uint8_t* base, uint32_t app);

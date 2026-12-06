@@ -599,13 +599,22 @@ uint32_t g_last_list = 0;  // the dialog list that was last opened on (guarded b
 
 // The dialog on top of the list the menus last changed (0 if none is open).
 uint32_t Ac4TopDialog(const uint8_t* base) {
-  (void)base;
   std::lock_guard<std::mutex> lock(g_dialog_mutex);
+  // An entry whose close was missed stays here after the game has dropped the dialog, and would pass for the top once the real
+  // top closes. The game's own stack of that list (entries from list + 4, their count at list + 0x84) says which are open.
+  auto top_of = [&](uint32_t list, const std::vector<uint32_t>& stack) -> uint32_t {
+    if (list < 0x1000) return 0;
+    const uint32_t n = GuestWord(base, list + 0x84);
+    for (auto d = stack.rbegin(); d != stack.rend(); ++d)
+      for (uint32_t i = 0; i < n && i < 32; ++i)
+        if (GuestWord(base, list + 4 + i * 4) == *d) return *d;
+    return 0;
+  };
   auto it = g_dialog_stacks.find(g_last_list);
-  if (it != g_dialog_stacks.end() && !it->second.empty()) return it->second.back();
-  for (auto& [list, stack] : g_dialog_stacks) {
-    if (!stack.empty()) return stack.back();
-  }
+  if (it != g_dialog_stacks.end())
+    if (const uint32_t d = top_of(it->first, it->second)) return d;
+  for (auto& [list, stack] : g_dialog_stacks)
+    if (const uint32_t d = top_of(list, stack)) return d;
   return 0;
 }
 
@@ -695,13 +704,6 @@ REX_HOOK_RAW(sub_8258A5F8) {
     ctx = keep.saved;
     if (user == 0 && !Ac4KeyboardActive()) Ac4MouseMenuTick(ctx, base);  // also from here: the router is not called while a prompt is up
   }
-  if (state && user == 0 && !Ac4KeyboardActive()) {
-    if (const uint16_t extra = Ac4MouseMenuButtons()) {
-      base[state + 4] |= uint8_t(extra >> 8);
-      base[state + 5] |= uint8_t(extra);
-      ctx.r3.u64 = 0;
-    }
-  }
   if (state && g_save_load_open.load() > 0 && REXCVAR_GET(ac4_block_change_storage)) {
     base[state + 4] &= uint8_t(~0x40);
   }
@@ -717,4 +719,12 @@ REX_HOOK_RAW(sub_8258A620) {
       base[stroke] == 0x58 && base[stroke + 1] == 0x02) {
     base[stroke] = base[stroke + 1] = 0;
   }
+}
+
+// sub_8235E078(application, pad state): once a frame, a message to the game for each button newly pressed. The mouse's menu keys follow them.
+REX_EXTERN(__imp__sub_8235E078);
+REX_HOOK_RAW(sub_8235E078) {
+  const uint32_t app = ctx.r3.u32;
+  __imp__sub_8235E078(ctx, base);
+  if (!Ac4KeyboardActive()) Ac4MouseMenuFrameKeys(ctx, base, app);
 }
