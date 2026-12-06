@@ -525,6 +525,9 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'the left arrow steps back to the first pattern'; Steps = 'go 417,540 1500'; Changes = 'txt:710,525,110,30'; Settle = 500; Back = 'pt1'; AllowMiss = $true; Shot = 'pt_l1' }
             @{ Name = 'the left arrow again brings back NORMAL'; Steps = 'go 417,540 1500'; Changes = 'txt:710,525,110,30'; Settle = 500; Back = 'pt0'; AllowMiss = $true; Shot = 'pt_l' }
             @{ Name = 'B returns to the ALL list'; Steps = 'wait 100'; BackTo = '1FB9' }
+            @{ Name = 'PATTERN again, the right arrow picks another pattern'; Steps = 'go 200,289 2500; go 658,540 1500'; Changes = 'txt:710,525,110,30'; Settle = 500; AllowMiss = $true }
+            @{ Name = 'a click between the arrows confirms it (A): the left picture, the AC as it is now, takes the pattern'; Steps = 'go 540,540 2500'; Shot = 'pt_confirm'; Log = 'pressed 1FCD with A'; Changes = '325,175,255,245'; MinDiff = 40 }
+            @{ Name = 'B returns to the ALL list after the confirm'; Steps = 'wait 100'; BackTo = '1FB9' }
         )
     }
     @{

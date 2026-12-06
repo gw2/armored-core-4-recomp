@@ -2435,14 +2435,18 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     // (PAINT's PATTERN row, 564 wide, is the same: its left arrow is right of the middle. Found by the menu test suite: the left arrow stepped on.)
     const float split = (hit.right - hit.left > 540.0f && hit.right - hit.left < 700.0f) ? hit.left + 0.75f * (hit.right - hit.left) : (hit.left + hit.right) * 0.5f;
     const bool right_half = mx >= split;
-    const uint32_t key = tab ? (right_half ? kKeyRB : kKeyLB) : (result_ok || !row) ? kKeyConfirm : (right_half ? kKeyRight : kKeyLeft);
+    uint32_t key = tab ? (right_half ? kKeyRB : kKeyLB) : (result_ok || !row) ? kKeyConfirm : (right_half ? kKeyRight : kKeyLeft);
+    // PAINT's PATTERN row (0x1FCD): only its two arrows step (at 417 and 658 in menu space); anywhere else on the row A confirms the
+    // pattern, the key guide's "Confirm Pattern". (Before, the whole row was arrows and the mouse could not confirm.)
+    const bool pattern_row = hit.id == 0x1FCD;
+    if (pattern_row) key = std::abs(mx - 417.0f) <= 30.0f ? kKeyLeft : std::abs(mx - 658.0f) <= 30.0f ? kKeyRight : kKeyConfirm;
     if (log) REXLOG_INFO("[ac4] mouse menu: click on {:X} -> key {:X}", hit.id, key);
     if (Load32(base, dialog) == 0x82023220 && Load32(base, dialog + 0x1C) <= 14) g_popup_pending = dialog;  // the 12-control popup
     if (key == kKeyConfirm && hit.id >= 0x2B0C && hit.id <= 0x2B10 && PlausibleGuestPointer(hit.control) && Load32(base, hit.control) == kButtonVtable) {
       // DECAL's tile menu (SELECT / MOVE / LEVEL UP / LEVEL DOWN / REMOVE): its owner takes A as a key.
       SendKey(ctx, base, Load32(base, hit.control + 0xC), key);
       if (log) REXLOG_INFO("[ac4] mouse menu: DECAL menu {:X} via key to its owner", hit.id);
-    } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && ((hit.id >= 0x2700 && hit.id <= 0x27FF) || hit.id == 0x2337 || hit.id == 0x2432 || ((hit.id == 0x9B || hit.id == 0x9C) && Load32(base, dialog) == 0x82044628) || ((hit.id == 0x232F || hit.id == 0x2331) && Load32(base, dialog) == 0x82048FE8) || (hit.id >= 0x2441 && hit.id <= 0x2446) || (Load32(base, dialog) == kPromptVtable && MissionPauseMenuUp(base)))) {
+    } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && (pattern_row || (hit.id >= 0x2700 && hit.id <= 0x27FF) || hit.id == 0x2337 || hit.id == 0x2432 || ((hit.id == 0x9B || hit.id == 0x9C) && Load32(base, dialog) == 0x82044628) || ((hit.id == 0x232F || hit.id == 0x2331) && Load32(base, dialog) == 0x82048FE8) || (hit.id >= 0x2441 && hit.id <= 0x2446) || (Load32(base, dialog) == kPromptVtable && MissionPauseMenuUp(base)))) {
       // (CONTROLLER CONFIGURATION, 0x2337, and KEYBOARD CONFIGURATION, 0x2432, of CONTROL OPTIONS opened nothing with a direct press, and its OK,
       // 0x232F, crashed the game (a write to guest 0): found by the menu test suite; the pad's A does all three. DEFAULT, 0x2331, is the pad's
       // too, so CONTROL OPTIONS' DEFAULT acts the same with the mouse as with the pad.)

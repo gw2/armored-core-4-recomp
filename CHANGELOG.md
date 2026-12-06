@@ -7,6 +7,7 @@ The mouse no longer fakes controller buttons in the menus.
 - Its keys are given to the game at the point where the game turns controller presses into menu messages.
 - A click on PRESS START runs the same steps a real START press does.
 - Fixed: a menu that had closed without being noticed could be taken for the open one, so clicks or screen checks went to the wrong menu (seen in SIMULATOR, PAINT's color screens and TUTORIAL).
+- Fixed: the mouse could not confirm a pattern on PAINT's PATTERN screen. Only its two arrows step now; a click anywhere else on the row presses A ("Confirm Pattern").
 - Full menu test suite: 669 of 669. Playing with the keyboard still reads keys as controller buttons.
 
 ## 0.5.32
