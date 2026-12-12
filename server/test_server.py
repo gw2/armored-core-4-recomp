@@ -1,5 +1,5 @@
 """Tests for ac4_server.py: python -I -m unittest server/test_server.py (starts a server on a free port)."""
-import json, os, sys, tempfile, threading, unittest, urllib.request, urllib.error
+import json, os, sqlite3, sys, tempfile, threading, unittest, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(__file__))
 import ac4_server
 
@@ -132,6 +132,85 @@ class ServerTest(unittest.TestCase):
         _, k = self.player("Host")
         codes = [call(self.base, "POST", "/v1/matches", {"port": 5003 + i}, k)[0] for i in range(4)]
         self.assertEqual(codes, [201, 201, 201, 429])
+
+    def result(self, mid, key, outcome, **body):
+        return call(self.base, "POST", f"/v1/matches/{mid}/result", dict(body, outcome=outcome), key)[1]["status"]
+
+    def test_games_are_apart(self):
+        _, ka = self.player("Alpha"); _, kb = self.player("Bravo")
+        four = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
+        answer = call(self.base, "POST", "/v1/matches", {"port": 5004, "game": "acfa"}, ka)[1]["id"]
+        self.assertEqual([m["id"] for m in call(self.base, "GET", "/v1/matches")[1]], [four])      # (no game named: Armored Core 4)
+        self.assertEqual([m["id"] for m in call(self.base, "GET", "/v1/matches?game=acfa")[1]], [answer])
+        self.assertEqual(call(self.base, "GET", "/v1/matches?game=other")[0], 400)
+        self.assertEqual(call(self.base, "POST", "/v1/matches", {"port": 5003, "game": "other"}, ka)[0], 400)
+        call(self.base, "POST", f"/v1/matches/{answer}/join", None, kb)
+        self.result(answer, ka, "win"); self.assertEqual(self.result(answer, kb, "loss"), "counted")
+        self.assertEqual(call(self.base, "GET", "/v1/leaderboard")[1], [])
+        self.assertEqual([b["name"] for b in call(self.base, "GET", "/v1/leaderboard?game=acfa")[1]], ["Alpha", "Bravo"])
+        self.assertEqual(call(self.base, "GET", "/v1/pilots/Alpha")[0], 404)
+        self.assertEqual(len(call(self.base, "GET", "/v1/pilots/Alpha?game=acfa")[1]["recent"]), 1)
+
+    def test_rematch_room(self):
+        _, ka = self.player("Alpha"); _, kb = self.player("Bravo"); _, kc = self.player("Charlie")
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003, "game": "acfa", "rematch": True, "max_players": 2}, ka)[1]["id"]
+        listed = lambda: [x["players"] for x in call(self.base, "GET", "/v1/matches?game=acfa")[1]]
+        put = lambda **b: call(self.base, "PUT", "/v1/matches/" + m, b, ka)[0]
+        call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+        self.assertEqual(listed(), [1])                                    # (its host says how many are there)
+        put(players=2); self.assertEqual(listed(), [])
+        put(players=1); self.assertEqual(listed(), [1])
+        put(open=False); self.assertEqual(listed(), [])
+        self.assertEqual(self.result(m, ka, "win"), "waiting for the other player")
+        self.assertEqual(self.result(m, kb, "loss"), "counted")
+        self.assertEqual(put(open=True), 200); self.assertEqual(listed(), [1])   # a result does not close the room
+        self.assertEqual(self.result(m, kb, "win"), "waiting for the other player")
+        self.assertEqual(self.result(m, ka, "loss"), "counted")
+        # (the other pilot's report never came: the next report starts another round)
+        self.result(m, ka, "win"); self.assertEqual(self.result(m, ka, "draw"), "waiting for the other player")
+        self.assertEqual(self.result(m, kb, "draw"), "counted")
+        self.result(m, ka, "win"); self.store.matches[m]["round_at"] -= 1000
+        self.assertEqual(self.result(m, kb, "loss"), "waiting for the other player")
+        self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/join", None, kc)[0], 200)   # somebody else may take the place
+        board = {b["name"]: (b["wins"], b["losses"], b["draws"]) for b in call(self.base, "GET", "/v1/leaderboard?game=acfa")[1]}
+        self.assertEqual(board, {"Alpha": (1, 1, 1), "Bravo": (1, 1, 1)})
+
+    def test_more_than_two_pilots(self):
+        keys = {n: self.player(n)[1] for n in ("A", "B", "C", "D")}
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003, "game": "acfa", "rematch": True, "max_players": 4}, keys["A"])[1]["id"]
+        for n in "BCD":
+            call(self.base, "POST", f"/v1/matches/{m}/join", None, keys[n])
+        def round_(**outcomes):
+            return [self.result(m, keys[n], o, players=len(outcomes)) for n, o in outcomes.items()][-1]
+        self.assertEqual(round_(A="win", B="win", C="loss", D="loss"), "counted")
+        ratings = lambda: {b["name"]: b["rating"] for b in call(self.base, "GET", "/v1/leaderboard?game=acfa")[1]}
+        self.assertEqual(ratings(), {"A": 1012, "B": 1012, "C": 988, "D": 988})
+        self.assertEqual(call(self.base, "GET", "/v1/pilots/A?game=acfa")[1]["recent"][0]["opponent"], "C +1")
+        self.assertEqual(round_(A="win", B="loss", C="loss"), "counted")
+        self.assertEqual(sum(ratings().values()), 4000)
+        self.assertEqual(round_(A="win", B="draw", C="loss"), "disagreement: not counted")
+        self.assertEqual(round_(A="loss", B="loss", C="loss"), "disagreement: not counted")
+
+    def test_old_database_keeps_its_ranking(self):
+        path = os.path.join(self.tmp.name, "old.db")
+        db = sqlite3.connect(path)
+        db.executescript("""
+            CREATE TABLE players(id TEXT PRIMARY KEY, name TEXT, key_hash TEXT, rating INTEGER DEFAULT 1000, wins INTEGER DEFAULT 0,
+                losses INTEGER DEFAULT 0, created REAL, draws INTEGER DEFAULT 0, kills INTEGER DEFAULT 0, deaths INTEGER DEFAULT 0,
+                seconds INTEGER DEFAULT 0, best_ap INTEGER DEFAULT 0);
+            CREATE TABLE counted(match_id TEXT PRIMARY KEY, at REAL);
+            CREATE TABLE history(match_id TEXT, player_id TEXT, opponent TEXT, outcome TEXT, kills INTEGER, deaths INTEGER,
+                seconds INTEGER, ap INTEGER, at REAL);
+            INSERT INTO players VALUES('p1','Alpha','h',1012,1,0,0,0,1,0,74,45670), ('p2','Idle','i',1000,0,0,0,0,0,0,0,0);
+            INSERT INTO history VALUES('m1','p1','Bravo','win',1,0,74,45670,5);
+        """)
+        db.commit(); db.close()
+        for _ in range(2):                                                 # (the second start finds it already upgraded)
+            store = ac4_server.Store(path)
+            self.assertEqual([(b["name"], b["rating"], b["best_ap"]) for b in store.leaderboard(10, "ac4")], [("Alpha", 1012, 45670)])
+            self.assertEqual(store.profile("Alpha", 5, "ac4")["recent"][0]["opponent"], "Bravo")
+            self.assertEqual(store.leaderboard(10, "acfa"), [])
+            store.db.close()
 
 
 if __name__ == "__main__":

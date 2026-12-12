@@ -69,7 +69,8 @@ players directly.
 - **By address:** one player chooses CREATE MATCH, the other CUSTOM MATCH and
   types the host's address. Both must use the same PORT (5003 by default).
 - **By matchmaking server:** set CONNECT BY to MATCHMAKING and enter the server's
-  address. Someone has to run the server (see `server/`).
+  address. Someone has to run the server (see `server/`; it also serves the
+  Armored Core: For Answer port).
 - The host's router has to let the game's UDP ports through to the host's PC:
   5001, 5002, 5003, 5020 and 6001 with the default PORT.
 
