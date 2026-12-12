@@ -9,6 +9,8 @@ or assets: you need your own copy of the game disc to build and run it.
 
 How to play (controls, online, your files): [PLAYING.md](PLAYING.md).
 
+Credits, third-party licences and notices: [CREDITS.md](CREDITS.md). This project is not made by or connected to FromSoftware or the game's publishers.
+
 Current version: see [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md).
 Plans, version numbering and progress: [ROADMAP.md](ROADMAP.md).
 

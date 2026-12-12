@@ -1,6 +1,8 @@
 # Decrypts and decompresses a retail XEX2 (basic compression) into a flat
 # memory image that starts at the XEX load address.
 param([string]$Xex, [string]$Out, [string]$RetailKey = $env:XEX_RETAIL_KEY)
+# (An encrypted retail XEX is opened with the Xbox 360 retail XEX key, 16 bytes as 32 hex digits. The key is not part of this
+# repository: pass it as -RetailKey or set XEX_RETAIL_KEY. It is published in the community's Xbox 360 documentation.)
 
 $d = [IO.File]::ReadAllBytes($Xex)
 function BE32([int]$o) { [uint32]((([uint32]$d[$o]) -shl 24) -bor (([uint32]$d[$o+1]) -shl 16) -bor (([uint32]$d[$o+2]) -shl 8) -bor $d[$o+3]) }
