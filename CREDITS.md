@@ -34,8 +34,22 @@ of the disc. The recompiled code is made on your PC and never leaves it.
   executable, XPR2 textures, BND3 archives, DRB layouts and others) were worked out from the
   community's public documentation and from the files themselves. The tools are written
   for this project.
+- `tools/xtex.py` (texture untiling) uses the Xbox 360 GPU's 2D tiled address layout, long known from the XDK's
+  `XGAddress2DTiledOffset`. It is published in the public-domain
+  **[crunch](https://github.com/BinomialLLC/crunch)** library (`inc/crn_decomp.h`) and is also used by
+  **[Xenia](https://github.com/xenia-project/xenia)** (BSD licence, copyright (c) 2015 Ben Vanik).
 - `tools/xex_unpack.ps1` needs the Xbox 360 retail XEX key, which this repository does not
   contain; you pass it in yourself.
+
+- The matchmaking server in `server/` runs on Python's standard library only (the official `python:3.13-slim` Docker image,
+  Python Software Foundation licence).
+
+## Licences and what is shared
+
+Nothing from the projects above is copied into this repository, except where a line above says so; they are used
+from your own copies. If you give out a build of the port, the licences of what is inside it apply to that build: the
+ReXGlue SDK's BSD 3-clause licence and its Xenia notice, and the licences of the libraries the SDK links (see the SDK's
+`licenses` folder), including FFmpeg's LGPL.
 
 ## Downloaded when the game runs
 

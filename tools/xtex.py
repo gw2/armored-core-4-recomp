@@ -1,6 +1,9 @@
 """Xbox 360 texture helpers for the XPR2 bundles: untile + DXT decode/encode (no external libraries)."""
 import struct, zlib
 
+# The Xbox 360 GPU's 2D tiled texture layout. The address calculation is the one long known from the XDK's XGAddress2DTiledOffset,
+# as published in the public-domain crunch library (BinomialLLC/crunch, inc/crn_decomp.h) and used by Xenia (BSD); it is listed in
+# CREDITS.md.
 def tiled_offset(x, y, width, log2_bpp):
     width = (width + 31) & ~31
     macro = ((x >> 5) + (y >> 5) * (width >> 5)) << (log2_bpp + 7)
