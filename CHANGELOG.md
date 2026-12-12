@@ -13,7 +13,7 @@ The matchmaking server serves Armored Core: For Answer too.
 - A listing, the ranking and a pilot's page belong to a game (`game`: "ac4" or "acfa"). A client that names none gets Armored Core 4's, so copies of 0.5.33 and earlier work with it as before.
 - An existing database is upgraded at the first start: its totals and history become Armored Core 4's. (Keep a copy of `leaderboard.db` first: an older server does not see results counted by this one.)
 - New for For Answer: a listing made with `rematch` is a room that stays for several matches, hidden while its host says it is full or in a match; its results are counted round by round, with two pilots or more, once everyone in the round has reported.
-- 14 tests (`python -I server/test_server.py`). Not deployed yet.
+- 14 tests (`python -I server/test_server.py`). Running on the test server since 2026-12-12; its Armored Core 4 scores came through the upgrade unchanged.
 
 ## 0.5.33
 
