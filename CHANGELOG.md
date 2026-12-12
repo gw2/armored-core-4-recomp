@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.5.34
+
+Two PCs could not share a lobby.
+
+- Fixed: in SYSTEM LINK and ONLINE, the player who joined became the host of an empty lobby of their own. The SDK gives every PC the same profile ID, and the lobby does not take the same ID twice. Each copy now tells the network an ID of its own, made up when the game starts. Saves keep the profile's ID and stay where they are.
+- It was missed because the two-copy test gives its second copy another ID (`ac4_xuid_offset`). With the same ID on both, 0.5.33 fails every time.
+- Watched: two copies on one PC with the same profile ID, ONLINE by address: both in the lobby, READY, the match running on both. Not tried: two PCs; the full menu test suite.
 
 The matchmaking server serves Armored Core: For Answer too.
 

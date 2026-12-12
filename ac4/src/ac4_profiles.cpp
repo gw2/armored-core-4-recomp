@@ -5,11 +5,14 @@
 // are read-only for now: with ac4_log_users on they log which player numbers the game asks about and what it gets
 // back, once for each different (call, player, result), so the next step can be designed from facts.
 
+#include <algorithm>
 #include <atomic>
 #include "ac4_hooks.h"
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <mutex>
+#include <random>
 #include <set>
 #include <chrono>
 #include <thread>
@@ -143,9 +146,23 @@ REX_HOOK_RAW(sub_8258AFD0) {
   __imp__sub_8258AFD0(ctx, base);
   LogAfter(ctx, "GetName", user);
 }
+// The ID the other players know this copy by. The SDK gives every PC the same profile ID, and a lobby does not take the same ID twice
+// (the player who joins becomes the host of an empty lobby of their own). So the network library's questions for it are answered
+// with one made up when the game starts; the saves keep the profile's.
 REX_HOOK_RAW(sub_8258B220) {
-  const uint32_t user = ctx.r3.u32;
+  // (the library's own player, its LAN session, and the property of a player that its other parts read the ID from)
+  constexpr uint32_t kNetworkCallers[] = {0x821AD7E0, 0x821C4BE4, 0x82946154};
+  const uint32_t user = ctx.r3.u32, out = ctx.r4.u32, caller = uint32_t(ctx.lr);
   __imp__sub_8258B220(ctx, base);
+  if (ctx.r3.u32 == 0 && out && std::find(std::begin(kNetworkCallers), std::end(kNetworkCallers), caller) != std::end(kNetworkCallers)) {
+    static const uint64_t id = [] {
+      std::random_device random;
+      return (kPlayer1Xuid & 0xFFFF000000000000ull) | ((uint64_t(random()) << 32 | random()) & 0x0000FFFFFFFFFFFFull);
+    }();
+    for (int i = 0; i < 8; ++i) base[out + i] = uint8_t(id >> (56 - 8 * i));
+    static std::atomic<bool> said{false};
+    if (!said.exchange(true)) REXLOG_INFO("[ac4] profiles: the network knows this copy as {:X}", id);
+  }
   LogAfter(ctx, "XUID wrapper 8258B220", user);
 }
 REX_HOOK_RAW(sub_82968EF0) {
