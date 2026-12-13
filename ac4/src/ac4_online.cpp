@@ -21,7 +21,6 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
-#include <wininet.h>
 
 #include <algorithm>
 #include <atomic>
@@ -49,6 +48,7 @@
 #include "ac4_keep_registers.h"
 #include "ac4_keyboard.h"
 #include "ac4_userdata.h"
+#include "server_http.h"
 #include "tunnel.h"
 
 REXCVAR_DEFINE_BOOL(ac4_online, true, "AC4", "MULTIPLAYER: the Xbox Live button is ONLINE, connecting to a match by IP address");
@@ -57,7 +57,7 @@ REXCVAR_DEFINE_INT32(ac4_native_board_fake, 0, "AC4", "Test: pad the native boar
 REXCVAR_DEFINE_BOOL(ac4_native_board, true, "AC4", "LEADERBOARDS shows the game's own ranking scene (fed by our server); false: our own list (with the pilot page)");
 REXCVAR_DEFINE_INT32(ac4_debug_page, -1, "AC4", "Testing: once the MULTIPLAYER menu is up, ask the game's match-select scene for this page (1 = the Xbox Live submenu); -1: off");
 REXCVAR_DEFINE_INT32(ac4_online_port, 0, "AC4", "ONLINE: the port the form starts with / testing: used when ac4_online_ask is false (0: 5003)");
-REXCVAR_DEFINE_STRING(ac4_online_server, "", "AC4", "ONLINE: the matchmaking server the form starts with (http://host:port); testing: with ac4_online_ask=false it is used at once");
+REXCVAR_DEFINE_STRING(ac4_online_server, "", "AC4", "ONLINE: the matchmaking server the form starts with (a name is asked over HTTPS, an IP address over HTTP; or with https:// or http:// in front); testing: with ac4_online_ask=false it is used at once");
 REXCVAR_DEFINE_STRING(ac4_online_name, "Pilot", "AC4", "ONLINE: the name the matchmaking server knows this player by");
 REXCVAR_DEFINE_STRING(ac4_online_mm_host, "", "AC4", "Testing: connect to this address instead of the one the matchmaking server lists (two copies on one PC)");
 REXCVAR_DEFINE_STRING(ac4_online_dir, "", "AC4", "Testing: keep online.txt and online_key.txt in this folder instead of next to the saves (two copies on one PC)");
@@ -220,46 +220,9 @@ std::atomic<bool> g_in_live{false};  // between pressing ONLINE and the SYSTEM L
 // ---- the matchmaking server (server\ac4_server.py): HTTP + JSON through WinINet, on worker threads (never the game thread) ----
 constexpr const char* kProtocol = "1";  // matches are listed and found by this: both sides must run the same one
 
-struct HttpReply {
-  int status = 0;  // 0: no answer
-  std::string body;
-};
-
+using HttpReply = server_http::Reply;
 HttpReply Http(const std::string& method, const std::string& base, const std::string& path, const std::string& key, const std::string& body) {
-  HttpReply rep;
-  URL_COMPONENTSA uc{};
-  char host[256] = {}, rest[256] = {};
-  uc.dwStructSize = sizeof uc;
-  uc.lpszHostName = host; uc.dwHostNameLength = sizeof host;
-  uc.lpszUrlPath = rest; uc.dwUrlPathLength = sizeof rest;
-  if (!InternetCrackUrlA(base.c_str(), 0, 0, &uc)) return rep;
-  HINTERNET net = InternetOpenA("ac4", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0);
-  if (!net) return rep;
-  DWORD timeout = 5000;
-  InternetSetOptionA(net, INTERNET_OPTION_CONNECT_TIMEOUT, &timeout, sizeof timeout);
-  InternetSetOptionA(net, INTERNET_OPTION_SEND_TIMEOUT, &timeout, sizeof timeout);
-  InternetSetOptionA(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &timeout, sizeof timeout);
-  const bool tls = uc.nScheme == INTERNET_SCHEME_HTTPS;
-  if (HINTERNET con = InternetConnectA(net, host, uc.nPort, nullptr, nullptr, INTERNET_SERVICE_HTTP, 0, 0)) {
-    const std::string full = std::string(rest) + path;
-    if (HINTERNET rq = HttpOpenRequestA(con, method.c_str(), full.c_str(), nullptr, nullptr, nullptr,
-                                        INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_COOKIES | (tls ? INTERNET_FLAG_SECURE : 0), 0)) {
-      std::string headers = "Content-Type: application/json\r\n";
-      if (!key.empty()) headers += "X-Key: " + key + "\r\n";
-      if (HttpSendRequestA(rq, headers.c_str(), DWORD(headers.size()), body.empty() ? nullptr : const_cast<char*>(body.data()), DWORD(body.size()))) {
-        DWORD code = 0, len = sizeof code;
-        HttpQueryInfoA(rq, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &code, &len, nullptr);
-        rep.status = int(code);
-        char buf[2048];
-        DWORD n = 0;
-        while (rep.body.size() < 65536 && InternetReadFile(rq, buf, sizeof buf, &n) && n) rep.body.append(buf, n);
-      }
-      InternetCloseHandle(rq);
-    }
-    InternetCloseHandle(con);
-  }
-  InternetCloseHandle(net);
-  return rep;
+  return server_http::Request("ac4", method, base, path, key, body);
 }
 
 // The value of "key" in the JSON text (a string without escapes or a number); empty if there is none.
@@ -302,12 +265,7 @@ std::vector<Ac4MatchEntry> ParseMatches(const std::string& j, std::vector<std::s
   return out;
 }
 
-std::string ServerBase(std::string s) {
-  s = Trim(s);
-  while (!s.empty() && s.back() == '/') s.pop_back();
-  if (!s.empty() && s.find("://") == std::string::npos) s = "http://" + s;
-  return s;
-}
+std::string ServerBase(const std::string& typed) { return server_http::Base(typed); }
 
 std::mutex g_key_mutex;
 
@@ -331,7 +289,7 @@ std::string PlayerKey(const std::string& server, std::string* error) {
   const HttpReply r = Http("POST", server, "/v1/players", "", "{\"name\": \"" + name.substr(0, 24) + "\"}");
   key = JsonValue(r.body, "key");
   if (r.status != 201 || key.empty()) {
-    if (error) *error = r.status == 0 ? "The server did not answer" : "The server refused the sign-up (" + std::to_string(r.status) + ")";
+    if (error) *error = server_http::Trouble(r);
     return "";
   }
   if (!f.empty()) {
@@ -398,7 +356,7 @@ void SearchServer(Ac4ConnectResult c) {
     std::string key, err;
     const HttpReply r = HttpWithKey("GET", server, std::string("/v1/matches?version=") + kProtocol, "", &key, &err);
     if (!key.empty()) {
-      if (r.status != 200) err = r.status == 0 ? "The server did not answer" : "The server answered " + std::to_string(r.status);
+      if (r.status != 200) err = server_http::Trouble(r);
     }
     std::vector<std::string> ids;
     std::vector<Ac4MatchEntry> matches;
@@ -476,7 +434,7 @@ void ShowPilot(std::string name, int row, int rank) {
     std::string enc;  // (pilot names are letters, digits, space . _ -: only the space needs encoding)
     for (char c : name) enc += c == ' ' ? std::string("%20") : std::string(1, c);
     const HttpReply r = Http("GET", ServerBase(server), "/v1/pilots/" + enc + "?limit=4", "", "");
-    if (r.status != 200) note = "The server did not answer (" + (r.status ? std::to_string(r.status) : std::string("no connection")) + ").";
+    if (r.status != 200) note = server_http::Trouble(r) + ".";
     else {
       const size_t at = r.body.find("\"recent\"");
       const std::string head = r.body.substr(0, at), tail = at == std::string::npos ? std::string() : r.body.substr(at);
@@ -510,7 +468,7 @@ void ShowBoard(int select) {
     if (Trim(server).empty()) note = "No server set. Enter one under CUSTOM MATCH first.";
     else {
       const HttpReply r = Http("GET", ServerBase(server), "/v1/leaderboard?limit=50", "", "");
-      if (r.status != 200) note = "The server did not answer (" + (r.status ? std::to_string(r.status) : std::string("no connection")) + "). REFRESH to try again.";
+      if (r.status != 200) note = server_http::Trouble(r) + ". REFRESH to try again.";
       else rows = ParseBoard(r.body);
     }
     REXLOG_INFO("[ac4] online: leaderboards: {} rows{}{}", rows.size(), note.empty() ? "" : ": ", note);
@@ -534,7 +492,7 @@ void ListOnServer(Ac4ConnectResult c) {
                                     "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + kProtocol + "\", \"max_players\": 2}", &key, &err);
     if (key.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", err); return; }
     const std::string id = JsonValue(r.body, "id");
-    if (r.status != 201 || id.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed (status {})", r.status); return; }
+    if (r.status != 201 || id.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", server_http::Trouble(r)); return; }
     REXLOG_INFO("[ac4] online: matchmaking: listed as {} on {}", id, server);
     SetReportTarget(server, key, id);
     int waited = 0;

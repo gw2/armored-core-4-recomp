@@ -173,6 +173,8 @@ class Store:
         if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
             raise ApiError(400, "port must be 1..65535")
         game = game_of(body.get("game"))
+        if ":" in ip:          # (the game connects over IPv4 only: nobody could join)
+            raise ApiError(400, "this server needs to be reached over IPv4 to list a match")
         with self.lock:
             self.expire()
             if sum(1 for v in self.matches.values() if who(v["ip"]) == who(ip) and not v["closed"]) >= MAX_LISTINGS_PER_IP:
@@ -378,8 +380,15 @@ def make_handler(store, trust_proxy):
             pass
 
         def ip(self):
-            if trust_proxy and self.headers.get("X-Forwarded-For"):
-                return self.headers["X-Forwarded-For"].split(",")[0].strip()
+            """Who is asking. Behind a proxy that is the last entry of X-Forwarded-For, the one the proxy wrote itself: whatever comes
+            before it was in the request already, so anybody can have written it."""
+            if trust_proxy:
+                said = ",".join(self.headers.get_all("X-Forwarded-For") or []).split(",")[-1].strip()
+                try:
+                    a = ipaddress.ip_address(said)
+                    return str(getattr(a, "ipv4_mapped", None) or a)
+                except ValueError:
+                    pass
             return self.client_address[0]
 
         def send(self, code, obj):
@@ -522,7 +531,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=int(os.environ.get("AC4_PORT", "8080")))
     ap.add_argument("--db", default=os.environ.get("AC4_DB", "leaderboard.db"))
-    ap.add_argument("--trust-proxy", action="store_true", default=os.environ.get("AC4_TRUST_PROXY") == "1", help="take the client address from X-Forwarded-For (only behind your own proxy)")
+    ap.add_argument("--trust-proxy", action="store_true", default=os.environ.get("AC4_TRUST_PROXY") == "1", help="take the client's address from the last entry of X-Forwarded-For (only behind your own proxy, and only if nothing else can reach this port)")
     a = ap.parse_args()
     srv, _ = serve(a.port, a.db, a.trust_proxy)
     print(f"ac4 server on port {a.port}, database {a.db}", flush=True)

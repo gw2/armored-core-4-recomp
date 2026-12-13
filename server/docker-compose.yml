@@ -1,3 +1,5 @@
+# The server on a local network, over plain HTTP on port 8080. On the open internet use docker-compose.https.yml: over plain HTTP
+# anybody on the way can read the players' keys.
 services:
   ac4-server:
     build: .
@@ -6,8 +8,12 @@ services:
       - "8080:8080"
     volumes:
       - ac4-data:/data
-    # Behind your own reverse proxy (it must set X-Forwarded-For), uncomment:
-    # environment:
-    #   AC4_TRUST_PROXY: "1"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 400
+
 volumes:
   ac4-data:

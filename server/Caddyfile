@@ -1,0 +1,17 @@
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 10s
+			idle 30s
+		}
+	}
+}
+
+{$AC4_DOMAIN} {
+	request_body {
+		max_size 8KB
+	}
+	# Caddy puts the player's address in X-Forwarded-For, and drops what the player wrote there.
+	reverse_proxy ac4-server:8080
+}

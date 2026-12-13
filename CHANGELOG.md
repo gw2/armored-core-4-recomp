@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.38
+
+The matchmaking server over HTTPS.
+
+- A server's name typed in the form (play.example.com) is asked over HTTPS. An IP address or a name without a dot is a server on the
+  player's own network and is asked over HTTP, as before. https:// or http:// in front decides it.
+- The game says in words what is wrong: a certificate that has run out, is for another name or is from nobody known, a name that is not
+  found, a server that does not speak HTTPS. It never goes on with a bad certificate, and never follows a server to another address (the
+  player's key is for this one).
+- `server/docker-compose.https.yml` puts Caddy in front of the server: it gets and renews the certificate by itself. `docker-compose.yml`
+  stays the one for a local network. Both run the server without rights it does not need.
+- Fixed: behind a proxy the server believed the first address in X-Forwarded-For, which anybody can write there. It takes the last one,
+  which the proxy wrote.
+- A match listed over IPv6, which nobody could join, is refused with a word about it.
+- 23 server tests. The client was tried against the server, and against servers with good and bad certificates. Not tried: the Caddy setup
+  with a real name.
+
 ## 0.5.37
 
 ONLINE goes through one UDP port, and takes nothing that comes to it on trust.

@@ -1,5 +1,5 @@
 """Tests for ac4_server.py: python -I server/test_server.py (starts a server on a free port)."""
-import json, os, socket, sqlite3, sys, tempfile, threading, time, unittest, urllib.request, urllib.error
+import http.client, json, os, socket, sqlite3, sys, tempfile, threading, time, unittest, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(__file__))
 import ac4_server
 
@@ -291,6 +291,38 @@ class ServerTest(unittest.TestCase):
         codes = {call(self.base, "GET", "/v1/health")[0] for _ in range(ac4_server.REQUESTS_PER_IP_MINUTE)}
         self.assertEqual(codes, {200})
         self.assertEqual(call(self.base, "GET", "/v1/health")[0], 429)
+
+    def test_address_behind_a_proxy(self):
+        path = os.path.join(self.tmp.name, "p.db")
+        srv, store = ac4_server.serve(0, path, trust_proxy=True, host="127.0.0.1")
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        def ask(method, path, body=None, key=None, via=()):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+            c.putrequest(method, path)
+            for v in via:
+                c.putheader("X-Forwarded-For", v)
+            if key:
+                c.putheader("X-Key", key)
+            data = json.dumps(body).encode() if body is not None else b""
+            c.putheader("Content-Length", str(len(data)))
+            c.endheaders(data)
+            r = c.getresponse()
+            out = r.status, json.load(r)
+            c.close()
+            return out
+        try:
+            k = call(base, "POST", "/v1/players", {"name": "Host"})[1]["key"]
+            hosts = lambda: [m["host"] for m in ask("GET", "/v1/matches", None, k)[1]]
+            for via, seen in ((["203.0.113.7"], "203.0.113.7"), (["198.51.100.1, 203.0.113.8"], "203.0.113.8"),    # (the first is the player's own invention)
+                              (["198.51.100.1", "203.0.113.9"], "203.0.113.9"), (["::ffff:203.0.113.10"], "203.0.113.10"),
+                              (["nonsense"], "127.0.0.1"), ([], "127.0.0.1")):
+                c, m = ask("POST", "/v1/matches", {"port": 5003}, k, via)
+                self.assertEqual((c, hosts()), (201, [seen]), via)
+                ask("DELETE", "/v1/matches/" + m["id"], None, k)
+            self.assertEqual(ask("POST", "/v1/matches", {"port": 5003}, k, ["2001:db8::1"])[0], 400)
+        finally:
+            srv.shutdown(); srv.server_close(); store.db.close()
 
     def test_limiter_forgets(self):
         lim = ac4_server.Limiter(1, 0.05)
