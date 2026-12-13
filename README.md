@@ -11,6 +11,8 @@ How to play (controls, online, your files): [PLAYING.md](PLAYING.md).
 
 Credits, third-party licences and notices: [CREDITS.md](CREDITS.md). This project is not made by or connected to FromSoftware or the game's publishers.
 
+Licence of the project's own files: GNU GPL, version 3 or later ([LICENSE](LICENSE)).
+
 Current version: see [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md).
 Plans, version numbering and progress: [ROADMAP.md](ROADMAP.md).
 
@@ -24,6 +26,8 @@ Plans, version numbering and progress: [ROADMAP.md](ROADMAP.md).
 | `ac4/CMakeLists.txt`, `CMakePresets.json`, `generated/rexglue.cmake` | Build files |
 | `ac4/ac4.example.toml` | Settings template; copy to `Saved Games\Armored Core 4\ac4.toml` |
 | `tools/` | Scripts for extracting the ISO, unpacking the XEX, disassembling and boot-testing |
+| `server/` | The matchmaking and leaderboard server, for this port and the For Answer port ([guide](server/README.md)) |
+| `tests/` | Cases for the menu suite, and tests of ONLINE's protocol |
 | `run_ac4.bat` | Launcher |
 
 Not in the repository (see `.gitignore`): `iso/`, `game/`, `work/`,
@@ -63,6 +67,7 @@ Everything the player owns is under Windows' Saved Games folder, in
   into the player's folder if missing, with an on-screen notice.
 - The Xbox Live regulation prompt at the title screen is skipped.
 - A working `cache:\` device, quit (F10) and fullscreen toggle (F11) keys.
+- ONLINE in place of Xbox Live: matches by address or through a matchmaking server, with a ranking.
 
 ## Keys
 
@@ -81,6 +86,7 @@ F10 quit · F11 fullscreen · F4 settings · F3 debug overlay · `` ` `` log con
 
 - Online play (ONLINE, by address or matchmaking server) has only been tested
   between two copies on one PC.
+- What most needs testing, and how to report it: [TESTING.md](TESTING.md).
 - Not tested: missions past the first, briefing and chapter videos, videos
   shown inside a menu window, whether a selected regulation persists across
   restarts.
