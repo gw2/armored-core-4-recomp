@@ -13,6 +13,8 @@ Small things around ONLINE and the server.
 - `server/check_server.py` tries a running server from the outside. `.env.example` has the settings of the HTTPS setup: its ports can be
   moved, and it serves the local network over HTTP on 8080 as well.
 - `tests/tunnel/strangers.py` sends a running host what a stranger could; `fuzz_proxy.py` damages the game's data between two players.
+- Watched: two copies on one PC through a local server, a match to its end; WON and LOST on the screens, the reports and the ranking agree.
+  Not run yet: the two tools of the line above.
 
 ## 0.5.38
 
