@@ -19,6 +19,7 @@ ONLINE reports the result the game decided.
 - Fixed: the win, loss or draw sent to the matchmaking server was worked out from two words of the pilots' emblems, which the old code took for a "lost" flag: it read the result screen's records 220 bytes off. Pilots with other emblems would have had wrong results.
 - The report now comes from the results the game hands to the result screen when a match ends, for this copy's own slot: the same WIN, LOSE or DRAW the screen shows and the game counts for its statistics, with the AP left, the pilots destroyed and the match time.
 - A match that ends because the connection or the other pilot is lost is not reported: the game calls those neither a win nor a loss.
+- Watched: two copies through a local server, both with the same emblem and AC, the joiner destroyed after 2:17. Both result screens and both reports agree (27182 AP and 0), and the server counted it.
 
 ## 0.5.34
 

@@ -672,11 +672,11 @@ REX_HOOK_RAW(sub_8235F0F0) {
 
 // A versus match ended: the game hands its own results to the result screen (match scene, results, match data). The results are
 // the number of players, then 20 bytes for each slot (outcome, AP left, full AP, the slot that destroyed this pilot or its own,
-// pilots destroyed), and the match time in seconds at +0xA4. The outcome is what the screen shows as WIN, LOSE or DRAW (read from
+// pilots destroyed: these two stay empty in a 1 VS 1), and the match time in seconds at +0xA4. The outcome is what the screen shows as WIN, LOSE or DRAW (read from
 // sub_82355180) and what the game counts for its own statistics. 3 to 5 are matches the game gave up on because the connection or
 // the other players were lost (sub_824BE8E0): nobody won those, so they are not reported.
 namespace {
-constexpr uint32_t kResultSlots = 4, kResultSize = 20, kResultTime = 0xA4, kMaxSlots = 8;
+constexpr uint32_t kResultSlots = 4, kResultSize = 20, kResultTime = 0xA4;
 constexpr uint32_t kSceneSession = 0x44;
 
 void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t results) {
@@ -704,7 +704,8 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
     return;
   }
   const int32_t ap = std::clamp(int32_t(Load32(base, mine + 4)), 0, 999999);
-  const uint32_t kills = std::min(Load32(base, mine + 16), kMaxSlots - 1);
+  const int32_t other_ap = int32_t(Load32(base, results + kResultSlots + (1 - slot) * kResultSize + 4));
+  const uint32_t kills = other_ap <= 0 && ap > 0 ? 1 : 0;
   const float time = std::bit_cast<float>(Load32(base, results + kResultTime));
   const uint32_t seconds = time > 0.0f ? uint32_t(std::min(time, 86400.0f)) : 0;
   REXLOG_INFO("[ac4] online: match over: slot {}: {}, AP {}, {} destroyed, {} s", slot, kOutcomes[code], ap, kills, seconds);
