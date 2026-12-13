@@ -22,11 +22,14 @@
 #include <windows.h>
 #include <wininet.h>
 
+#include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <string>
@@ -42,6 +45,7 @@
 #include <rex/system/kernel_state.h>
 
 #include "ac4_hooks.h"
+#include "ac4_keep_registers.h"
 #include "ac4_keyboard.h"
 #include "ac4_userdata.h"
 
@@ -58,7 +62,8 @@ REXCVAR_DEFINE_STRING(ac4_online_dir, "", "AC4", "Testing: keep online.txt and o
 REXCVAR_DEFINE_BOOL(ac4_online_ask, true, "AC4", "ONLINE: ask for the address with the keyboard (false: use ac4_online_host at once, for tests)");
 
 REX_EXTERN(__imp__sub_8235F0F0);
-REX_EXTERN(__imp__sub_82355BE0);  // the versus result screen (vsresult.drb): this + 1248 players, records of 356 bytes at this + 1556
+REX_EXTERN(__imp__sub_8232ACA8);  // a versus match ended: fills the result screen (match scene, results, match data)
+REX_EXTERN(sub_82324998);  // this copy's slot in the match (the match scene's session)
 REX_EXTERN(__imp__sub_8249C270);
 REX_EXTERN(__imp__sub_82388E08);
 REX_EXTERN(sub_822F3748);  // a container scene: make a child scene the active one (container, child)
@@ -650,31 +655,51 @@ REX_HOOK_RAW(sub_8235F0F0) {
   if (REXCVAR_GET(ac4_online) && out && (lr == 0x82325754 || lr == 0x8232994C)) Store32(base, out, 2);
 }
 
-// The versus result screen (MATCH RESULTS, vsresult.drb) is being built: this + 1248 is the number of players, their records
-// (356 bytes) start at this + 1556. Watched (two copies, a match to the time limit): only the other player's record is filled
-// (the name from dword 36 on); the record of the player who LOST has the halfword 0x0037 at byte 4; this copy's own record is
-// the one without a name. So: this copy lost when its own record carries the 0x37, won when the other's does.
-REX_HOOK_RAW(sub_82355BE0) {
-  const uint32_t self = ctx.r3.u32;
-  __imp__sub_82355BE0(ctx, base);
-  if (!REXCVAR_GET(ac4_online) || !g_active.load()) return;
-  if (Load32(base, self + 1248) != 2) return;
-  bool named[2], lost[2];
-  for (uint32_t i = 0; i < 2; ++i) {
-    const uint32_t rec = self + 1556 + i * 356;
-    named[i] = Load32(base, rec + 144) != 0;
-    lost[i] = (Load32(base, rec + 4) >> 16) == 0x37;
+// A versus match ended: the game hands its own results to the result screen (match scene, results, match data). The results are
+// the number of players, then 20 bytes for each slot (outcome, AP left, full AP, the slot that destroyed this pilot or its own,
+// pilots destroyed), and the match time in seconds at +0xA4. The outcome is what the screen shows as WIN, LOSE or DRAW (read from
+// sub_82355180) and what the game counts for its own statistics. 3 to 5 are matches the game gave up on because the connection or
+// the other players were lost (sub_824BE8E0): nobody won those, so they are not reported.
+namespace {
+constexpr uint32_t kResultSlots = 4, kResultSize = 20, kResultTime = 0xA4, kMaxSlots = 8;
+constexpr uint32_t kSceneSession = 0x44;
+
+void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t results) {
+  const uint32_t players = Load32(base, results);
+  if (players != 2) {
+    REXLOG_INFO("[ac4] online: match of {} over: only 1 VS 1 is reported", players);
+    return;
   }
-  if (named[0] == named[1]) { REXLOG_INFO("[ac4] online: result screen: cannot tell which record is ours"); return; }
-  const int me = named[0] ? 1 : 0;
-  const std::string outcome = (lost[me] && lost[1 - me]) ? "draw" : lost[me] ? "loss" : lost[1 - me] ? "win" : "draw";  // (a draw: both records carry the flag; watched: both result screens said DRAW, 45670 / 45670)
-  REXLOG_INFO("[ac4] online: result screen: we {} (own record {}: lost {}, the other's lost {})", outcome, me, lost[me], lost[1 - me]);
-  // (watched in both copies: the match time in seconds at +1252 (the time limit, or when the match ended early the time it ended),
-  // our own AP now at +1440; the other pilot's is in their record at +240. There is no kill count in a 1 VS 1 result: a pilot whose AP
-  // is 0 was destroyed, which counts as a death for them and a kill for the other.)
-  const uint32_t own_ap = Load32(base, self + 1440), other_ap = Load32(base, self + 1556 + (1 - me) * 356 + 240);
-  const uint32_t deaths = own_ap == 0 ? 1 : 0, kills = (other_ap == 0 && own_ap != 0) ? 1 : 0;
-  ReportResult(outcome, std::min<uint32_t>(Load32(base, self + 1252), 86400), std::min<uint32_t>(own_ap, 999999), kills, deaths);
+  uint32_t slot;
+  {
+    const Ac4KeepRegisters keep(ctx);
+    ctx.r3.u64 = Load32(base, scene + kSceneSession);
+    sub_82324998(ctx, base);
+    slot = ctx.r3.u32;
+  }
+  if (slot >= players) {
+    REXLOG_WARN("[ac4] online: match over, but slot {} of {} is not in it: nothing reported", slot, players);
+    return;
+  }
+  const uint32_t mine = results + kResultSlots + slot * kResultSize;
+  const uint32_t code = Load32(base, mine);
+  static constexpr const char* kOutcomes[] = {"win", "loss", "draw"};
+  if (code >= std::size(kOutcomes)) {
+    REXLOG_INFO("[ac4] online: match over without a result (code {}): nothing reported", code);
+    return;
+  }
+  const int32_t ap = std::clamp(int32_t(Load32(base, mine + 4)), 0, 999999);
+  const uint32_t kills = std::min(Load32(base, mine + 16), kMaxSlots - 1);
+  const float time = std::bit_cast<float>(Load32(base, results + kResultTime));
+  const uint32_t seconds = time > 0.0f ? uint32_t(std::min(time, 86400.0f)) : 0;
+  REXLOG_INFO("[ac4] online: match over: slot {}: {}, AP {}, {} destroyed, {} s", slot, kOutcomes[code], ap, kills, seconds);
+  ReportResult(kOutcomes[code], seconds, uint32_t(ap), kills, ap == 0 ? 1 : 0);
+}
+}  // namespace
+
+REX_HOOK_RAW(sub_8232ACA8) {
+  if (REXCVAR_GET(ac4_online) && g_active.load()) ReportGameResult(ctx, base, ctx.r3.u32, ctx.r4.u32);
+  __imp__sub_8232ACA8(ctx, base);
 }
 
 // The text table lookup (table, id) -> UTF-16 string.

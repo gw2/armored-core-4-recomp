@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.35
+
+ONLINE reports the result the game decided.
+
+- Fixed: the win, loss or draw sent to the matchmaking server was worked out from two words of the pilots' emblems, which the old code took for a "lost" flag: it read the result screen's records 220 bytes off. Pilots with other emblems would have had wrong results.
+- The report now comes from the results the game hands to the result screen when a match ends, for this copy's own slot: the same WIN, LOSE or DRAW the screen shows and the game counts for its statistics, with the AP left, the pilots destroyed and the match time.
+- A match that ends because the connection or the other pilot is lost is not reported: the game calls those neither a win nor a loss.
+
 ## 0.5.34
 
 Two PCs could not share a lobby.
