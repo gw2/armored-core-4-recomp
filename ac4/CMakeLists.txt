@@ -38,6 +38,8 @@ set(AC4_SOURCES
     src/ac4_relaunch.cpp
     src/ac4_video_menu.cpp
     src/ac4_userdata.cpp
+    src/tunnel.cpp
+    src/tunnel_core.cpp
 )
 
 if(WIN32)

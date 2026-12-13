@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.5.36** · Last updated: 2026-12-13
+**Current version: 0.5.37** · Last updated: 2026-12-13
 
 ## Version numbers
 
@@ -160,7 +160,8 @@ Plan (decided 2026-11-14):
 - [x] 0.5.0: join the match and reach the lobby (two copies on one PC, 0.4.99a; tools\mp2.ps1)
 - [x] 0.5.0: READY, START and the mission loads on both copies (0.4.99b)
 - [x] 0.5.1: the "Xbox Live" button of the MULTIPLAYER menu is ONLINE: lit, with its own help text; it asks for the host's address with the on-screen keyboard (empty = host) and goes on to the SYSTEM LINK screen; the search is sent to that address, the host answers whoever searched, and the lobby calls the match ONLINE MATCH (two copies on one PC, mouse and pad, also with a host that announces a private address; tools\mp2.ps1 -Online [-Announce])
-- [ ] 0.5.1: ONLINE over a real network: two PCs (host forwards UDP 5001 to 5003, 5020 and 6001 on its router, or both use a VPN such as Radmin / ZeroTier / Tailscale); the host's reply goes to the searcher's address and port as seen (so a NAT that changes the source port should work), the discovery (search and announcement) was tested through a Docker NAT with randomised source ports in 0.5.1a (tools\nat_test.ps1), but the session and the match have not crossed a NAT yet. Only a joiner that talks to the host alone is handled (a third player's address in the lobby is their private one)
+- [x] 0.5.37: ONLINE through one UDP port (`tunnel.h`): the host forwards 5003 only, and players who joined reach each other through the host
+- [ ] ONLINE over a real network: two PCs with a router between them (the host forwards UDP 5003, or both use a VPN such as Radmin / ZeroTier / Tailscale), and three or more players
 - [x] 0.5.4: the ONLINE menu's title strip reads ONLINE (the picture in match.xpr is rebuilt at install time); RANKED MATCH, TRADE and LEADERBOARDS say they are not available
 - [ ] 0.5.4: the SYSTEM LINK title picture (shown while ONLINE searches or hosts) still says SYSTEM LINK; same texture atlas (texture 1)
 - [x] 0.5.0: a full match between two copies on one PC (2026-12-05, ONLINE, PARABOLIC GROVE): damage crosses, YOU LOSE / MATCH RESULTS agree on both copies, OK returns to the lobby (mouse fixed in 0.5.30). "Copy B draws its AC black" is not a bug: the black AC is copy A's YODA, whose paint is black in the garage too

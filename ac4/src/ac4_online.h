@@ -11,11 +11,9 @@
 
 // True from pressing ONLINE until the player presses SYSTEM LINK itself.
 bool Ac4OnlineActive();
-// The address typed for ONLINE (host order, a.b.c.d = 0xAABBCCDD), or 0 when hosting or not in ONLINE.
-uint32_t Ac4OnlineHostIp();
+// The game has closed its last socket: ONLINE is over, and its connection with it.
+void Ac4OnlineNetworkStopped();
 // Called from the pad read on a game thread (presses SYSTEM LINK once the keyboard is closed).
 void Ac4OnlineTick(PPCContext& ctx, uint8_t* base);
 // A button press on a dialog (dialog, id), from the mouse code: true when ONLINE took it (the game must not press it).
 bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id);
-// ONLINE's port: how far the game's ports are moved from their usual numbers (the discovery port is 5003); 0 outside ONLINE.
-int Ac4OnlinePortOffset();

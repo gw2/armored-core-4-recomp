@@ -12,7 +12,8 @@
 //   - QUICK MATCH and CUSTOM MATCH ask for the host's address with the on-screen keyboard; CREATE MATCH hosts. The Xbox Live buttons
 //     would start Xbox Live sessions, so the player's path to the working system link ones is taken for them: back to the MULTIPLAYER
 //     menu (page 0), SYSTEM LINK pressed, then ENTER MATCH or CREATE MATCH (ids 1B78 and 1B79 on its own dialog). The session search
-//     then goes to the typed address instead of a LAN broadcast (see ac4_netlog.cpp).
+//     then goes to the typed address instead of a LAN broadcast, and with everything else the game sends through one UDP port
+//     (tunnel.h), which is open until the game closes its sockets.
 //   - Pressing SYSTEM LINK itself goes back to the LAN broadcast.
 
 #include "ac4_online.h"
@@ -48,6 +49,7 @@
 #include "ac4_keep_registers.h"
 #include "ac4_keyboard.h"
 #include "ac4_userdata.h"
+#include "tunnel.h"
 
 REXCVAR_DEFINE_BOOL(ac4_online, true, "AC4", "MULTIPLAYER: the Xbox Live button is ONLINE, connecting to a match by IP address");
 REXCVAR_DEFINE_STRING(ac4_online_host, "", "AC4", "ONLINE: the address the form starts with (empty: the last one used)");
@@ -59,12 +61,16 @@ REXCVAR_DEFINE_STRING(ac4_online_server, "", "AC4", "ONLINE: the matchmaking ser
 REXCVAR_DEFINE_STRING(ac4_online_name, "Pilot", "AC4", "ONLINE: the name the matchmaking server knows this player by");
 REXCVAR_DEFINE_STRING(ac4_online_mm_host, "", "AC4", "Testing: connect to this address instead of the one the matchmaking server lists (two copies on one PC)");
 REXCVAR_DEFINE_STRING(ac4_online_dir, "", "AC4", "Testing: keep online.txt and online_key.txt in this folder instead of next to the saves (two copies on one PC)");
+REXCVAR_DEFINE_STRING(ac4_online_bind, "", "AC4",
+                      "Testing: ONLINE listens on this address only (two copies on one PC use 127.0.0.1, which Windows Firewall does not ask about)");
 REXCVAR_DEFINE_BOOL(ac4_online_ask, true, "AC4", "ONLINE: ask for the address with the keyboard (false: use ac4_online_host at once, for tests)");
 
 REX_EXTERN(__imp__sub_8235F0F0);
 REX_EXTERN(__imp__sub_8232ACA8);  // a versus match ended: fills the result screen (match scene, results, match data)
 REX_EXTERN(sub_82324998);  // this copy's slot in the match (the match scene's session)
 REX_EXTERN(__imp__sub_8249C270);
+REX_EXTERN(sub_8236F8E8);  // the menu resources (singleton getter)
+REX_EXTERN(sub_8235DF60);  // their text tables: messages, menus, ...
 REX_EXTERN(__imp__sub_82388E08);
 REX_EXTERN(sub_822F3748);  // a container scene: make a child scene the active one (container, child)
 REX_EXTERN(__imp__sub_8232F4B8);  // MatchSelectScene init (the container of the match-select page scene and the ranking sub-scene)
@@ -103,7 +109,7 @@ constexpr uint32_t kLiveButtonId = 0x1B58, kSystemLinkButtonId = 0x1B59, kButton
 constexpr uint32_t kTextOnline = 10110, kTextOnlineHelp = 10120, kTextSystemLinkMatch = 10844;
 
 std::atomic<bool> g_active{false};       // the ONLINE button started this SYSTEM LINK visit
-std::atomic<uint32_t> g_host_ip{0};      // the address typed (0: host)
+std::atomic<bool> g_hosting{false};      // it was CREATE MATCH
 std::mutex g_native_rows_mutex;
 std::vector<Ac4BoardRow> g_native_rows;  // the server's ranking, fetched before the scene opens
 std::atomic<int> g_pending{0};           // 1: press the SYSTEM LINK button
@@ -210,7 +216,6 @@ std::string NormalizeIp(const std::string& t) {
 
 std::atomic<bool> g_quick{false};    // the search is QUICK MATCH (the first match) and not CUSTOM MATCH (a list)
 std::atomic<bool> g_in_live{false};  // between pressing ONLINE and the SYSTEM LINK press that takes over (our own or the player's)
-std::atomic<int> g_port{5003};  // ONLINE: the game's discovery port (5003 by default); its other ports move by the same amount
 
 // ---- the matchmaking server (server\ac4_server.py): HTTP + JSON through WinINet, on worker threads (never the game thread) ----
 constexpr const char* kProtocol = "1";  // matches are listed and found by this: both sides must run the same one
@@ -290,7 +295,7 @@ std::vector<Ac4MatchEntry> ParseMatches(const std::string& j, std::vector<std::s
     m.players = std::atoi(JsonValue(o, "players").c_str());
     m.max_players = std::atoi(JsonValue(o, "max_players").c_str());
     const std::string id = JsonValue(o, "id");
-    if (id.empty() || m.address.empty() || m.port < 1 || m.port > 65000) continue;
+    if (id.empty() || m.address.empty() || m.port < 1 || m.port > 65535) continue;
     out.push_back(m);
     if (ids) ids->push_back(id);
   }
@@ -356,7 +361,7 @@ HttpReply HttpWithKey(const std::string& method, const std::string& server, cons
 }
 
 void AskConnect(bool host, const std::string& error);
-void SearchDone(uint32_t ip, int port);
+void SearchAt(uint32_t ip, int port);
 
 // MATCHMAKING search: ask the server for open matches and connect to the first one.
 // The match this copy is in on the matchmaking server (hosting a listed match, or joined from the list): where the result goes.
@@ -419,7 +424,7 @@ void SearchServer(Ac4ConnectResult c) {
       }
       SetReportTarget(server, key, ids[pick]);
       std::thread([server, key, id = ids[pick]]() { Http("POST", server, "/v1/matches/" + id + "/join", key, ""); }).detach();  // (so the result can be reported later)
-      SearchDone(ip, port);
+      SearchAt(ip, port);
     };
     if (quick) {  // QUICK MATCH: the first one
       join(0);
@@ -533,13 +538,34 @@ void ListOnServer(Ac4ConnectResult c) {
     REXLOG_INFO("[ac4] online: matchmaking: listed as {} on {}", id, server);
     SetReportTarget(server, key, id);
     int waited = 0;
-    while (g_list_gen.load() == gen && g_active.load() && g_host_ip.load() == 0) {
+    while (g_list_gen.load() == gen && g_active.load() && g_hosting.load()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(500));
       if (++waited % 40 == 0) Http("PUT", server, "/v1/matches/" + id, key, "{}");
     }
     Http("DELETE", server, "/v1/matches/" + id, key, "");
     REXLOG_INFO("[ac4] online: matchmaking: listing {} removed", id);
   }).detach();
+}
+
+// ONLINE's connection: everything the game sends goes through one UDP port (tunnel.h). The game's own ports are 5001 to 5003, 5020
+// and 6001; its host answers a search with a broadcast.
+bool OpenTunnel(int port, std::string* error) {
+  static const tunnel::Game game{{'A', 'C', 'T', '2'}, {5001, 5002, 5003, 5020, 6001}, true};
+  return tunnel::Open(game, uint16_t(port), REXCVAR_GET(ac4_online_bind), error);
+}
+
+// Searches for the match at this address: the game is taken to SYSTEM LINK's search, which goes there.
+void SearchAt(uint32_t ip, int port) {
+  std::string error;
+  if (!OpenTunnel(0, &error)) {
+    AskConnect(false, error);
+    return;
+  }
+  REXLOG_INFO("[ac4] online: searching at {}", tunnel::Text({ip, uint16_t(port)}));
+  tunnel::SetHosts({{ip, uint16_t(port)}});
+  g_hosting = false;
+  g_active = true;
+  g_pending = 3;
 }
 
 // The form was accepted. A search resolves the address (a name may not resolve: the form comes back with that said).
@@ -549,8 +575,12 @@ void Connected(const Ac4ConnectResult& r, bool host) {
     keep.port = r.port;
     keep.list = r.list;
     SaveLast(keep);
-    g_port = r.port;
-    g_host_ip = 0;
+    std::string error;
+    if (!OpenTunnel(r.port, &error)) {
+      AskConnect(true, error);
+      return;
+    }
+    g_hosting = true;
     g_active = true;
     g_pending = 4;
     REXLOG_INFO("[ac4] online: hosting on port {}", r.port);
@@ -573,20 +603,7 @@ void Connected(const Ac4ConnectResult& r, bool host) {
     return;
   }
   SaveLast(c);
-  g_host_ip = ip;
-  g_port = c.port;
-  g_active = true;
-  g_pending = 3;  // search
-  REXLOG_INFO("[ac4] online: searching at {} port {} ({}.{}.{}.{})", c.address, c.port, ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
-}
-
-// The server's match was found (worker thread): connect as a search at its address.
-void SearchDone(uint32_t ip, int port) {
-  g_host_ip = ip;
-  g_port = port;
-  g_active = true;
-  g_pending = 3;
-  REXLOG_INFO("[ac4] online: searching at {}.{}.{}.{} port {} (from the server)", ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255, port);
+  SearchAt(ip, c.port);
 }
 
 void AskConnect(bool host, const std::string& error) {
@@ -659,8 +676,11 @@ uint32_t DialogWithButton(const uint8_t* base, uint32_t id, uint32_t not_this) {
 }  // namespace
 
 bool Ac4OnlineActive() { return g_active.load(); }
-uint32_t Ac4OnlineHostIp() { return g_active.load() ? g_host_ip.load() : 0; }
-int Ac4OnlinePortOffset() { return g_active.load() ? g_port.load() - 5003 : 0; }
+void Ac4OnlineNetworkStopped() {
+  if (!g_active.exchange(false)) return;
+  REXLOG_INFO("[ac4] online: left");
+  tunnel::Close();
+}
 
 // The "network state" of the two readers inside the MULTIPLAYER menu (sub_82325710 chooses the first focus, sub_823297A8 lights or
 // greys the Xbox Live button): 2 means signed in to Xbox Live.
@@ -718,16 +738,31 @@ REX_HOOK_RAW(sub_8232ACA8) {
   __imp__sub_8232ACA8(ctx, base);
 }
 
-// The text table lookup (table, id) -> UTF-16 string.
+// The text table lookup (table, id) -> UTF-16 string. The menus' texts are one table, the messages' another with ids of its own (10120
+// is "%s has left the session." there): only the menus' are ours.
+namespace {
+bool IsMenuTable(PPCContext& ctx, uint8_t* base, uint32_t table) {
+  const Ac4KeepRegisters keep(ctx);
+  sub_8236F8E8(ctx, base);  // the resources, with the tables in them
+  if (!ctx.r3.u32) return false;
+  sub_8235DF60(ctx, base);
+  const uint32_t tables = ctx.r3.u32;
+  return tables && table && Load32(base, tables + 4) == Load32(base, table);
+}
+}  // namespace
+
 REX_HOOK_RAW(sub_8249C270) {
-  const uint32_t id = ctx.r4.u32;
+  const uint32_t table = ctx.r3.u32, id = ctx.r4.u32;
   __imp__sub_8249C270(ctx, base);
   if (!REXCVAR_GET(ac4_online)) return;
-  if (id == kTextOnline) ctx.r3.u32 = GuestText(base, 0, u"ONLINE");
-  else if (id == kTextOnlineHelp) ctx.r3.u32 = GuestText(base, 1, u"Connect to a match over the internet\nby typing the host's IP address");
-  else if (id == 10323 && g_in_live.load()) ctx.r3.u32 = GuestText(base, 4, u"Show the pilots' ranking from the matchmaking server.");
-  else if ((id == 10320 || id == 10322) && g_in_live.load()) ctx.r3.u32 = GuestText(base, 3, u"Not available: this needs Xbox Live.");  // (RANKED MATCH, TRADE, LEADERBOARDS)
-  else if (id == kTextSystemLinkMatch && g_active.load()) ctx.r3.u32 = GuestText(base, 2, u"ONLINE MATCH");
+  int slot = -1;
+  const char16_t* text = nullptr;
+  if (id == kTextOnline) slot = 0, text = u"ONLINE";
+  else if (id == kTextOnlineHelp) slot = 1, text = u"Connect to a match over the internet\nby typing the host's IP address";
+  else if (id == 10323 && g_in_live.load()) slot = 4, text = u"Show the pilots' ranking from the matchmaking server.";
+  else if ((id == 10320 || id == 10322) && g_in_live.load()) slot = 3, text = u"Not available: this needs Xbox Live.";  // (RANKED MATCH, TRADE)
+  else if (id == kTextSystemLinkMatch && g_active.load()) slot = 2, text = u"ONLINE MATCH";
+  if (text && IsMenuTable(ctx, base, table)) ctx.r3.u32 = GuestText(base, slot, text);
 }
 
 // The match-select scene (scene object, page): remembered, and what the pages are called here (watched, the state word at +0x30D3C):
@@ -756,7 +791,7 @@ bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id) {
       return true;
     }
     g_in_live = false;
-    if (!g_pressing.load()) g_active = false;  // the player's own SYSTEM LINK: the LAN broadcast again
+    if (!g_pressing.load()) Ac4OnlineNetworkStopped();  // the player's own SYSTEM LINK: the LAN broadcast again
     return false;
   }
   const uint32_t page = Load32(base, scene + kPageWord);

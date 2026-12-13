@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.5.37
+
+ONLINE goes through one UDP port, and takes nothing that comes to it on trust.
+
+- The host forwards one port (5003, or the one typed in the form) instead of five. A player who joins forwards nothing.
+- With three or more players, what two who joined have for each other goes through the host, so it no longer matters that they cannot
+  reach each other.
+- Nobody reaches the game, or gets more out of the host than they put in, without showing first that they receive what is sent
+  to the address they send from. Every player then has a session with a secret of its own: datagrams without it are dropped.
+- A player speaks for their own address and name only. What goes to a port that is not the game's, is larger than the game's
+  datagrams, or comes by the thousands a second is dropped.
+- The game's own sockets listen on this PC only while ONLINE is on.
+- 9 tests of the protocol without the game (`tools\test_tunnel.bat`): lost datagrams, a host started again, strangers, players who
+  pretend to be others, floods, and 300000 damaged datagrams, with Clang's address and undefined behaviour checks.
+- What it does not do: hide the traffic from somebody on the way between the players.
+- The connection closes, and the listing leaves the server, when the player leaves ONLINE.
+- Fixed: "... has left the session." showed the help text of the ONLINE button: the port replaced text 10120 in the messages too, not
+  only in the menus.
+- Both players need this version: 0.5.36 and earlier do not find it.
+- Watched: two copies on one PC, a whole match on PARABOLIC GROVE with the result on the server, the joiner leaving. Not tried: two
+  PCs, three players.
+
 ## 0.5.36
 
 The matchmaking server is made for the open internet.

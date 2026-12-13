@@ -71,8 +71,9 @@ players directly.
 - **By matchmaking server:** set CONNECT BY to MATCHMAKING and enter the server's
   address. Someone has to run the server (see `server/`; it also serves the
   Armored Core: For Answer port).
-- The host's router has to let the game's UDP ports through to the host's PC:
-  5001, 5002, 5003, 5020 and 6001 with the default PORT.
+- The host's router has to pass one UDP port on to the host's PC: the PORT of the
+  form, 5003 by default. Players who join do not have to set up anything.
+- All players need the same version of the port.
 
 ONLINE has been tested between two copies on one PC only. Play between two PCs
 over the internet has not been tested yet, so treat the router step as a
