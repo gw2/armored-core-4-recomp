@@ -4,7 +4,7 @@
 #   mp2.ps1 -Online    the same through the ONLINE button: no peer list; A presses ONLINE with no address (host), B presses ONLINE with
 #                      A's address (127.0.0.1) and ENTER MATCH.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1280x720 and share the mouse, so do not touch it meanwhile.
-param([switch]$NoEnter, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA)
+param([switch]$NoEnter, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA)
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
 $dir = Split-Path $exe
@@ -20,6 +20,7 @@ if ($Online) { $common += '--ac4_online_bind=127.0.0.1' } else { $common += '--a
 $extraA = @(); $extraB = @()
 # (the connect form is used: B's form starts with the last address, 127.0.0.1 in online.txt; add -NoForm to skip it with the test settings)
 if ($Online -and $Port) { $extraA += "--ac4_online_port=$Port"; $extraB += "--ac4_online_port=$Port" }   # (the form's PORT starts with it)
+if ($Online -and $JoinPort) { $extraB = @($extraB | Where-Object { $_ -notlike '--ac4_online_port=*' }) + "--ac4_online_port=$JoinPort" }   # (B searches at another port: tests\tunnel\fuzz_proxy.py in between)
 if ($Online) { $extraB += "--ac4_online_host=$BHost", "--ac4_online_dir=$user/ac4_prof_b" }   # (the form's address starts with it)
 if ($Online -and $NoForm) { $extraA += '--ac4_online_ask=false'; $extraB += '--ac4_online_ask=false' }
 # -Server http://host:port: MATCHMAKING. A lists its match on the server (CREATE MATCH), B's QUICK / CUSTOM MATCH takes the server's first match

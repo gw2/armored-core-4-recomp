@@ -67,8 +67,8 @@ server does not see the results counted after that.
 
 ## Updating
 
-Copy the new files over the old ones and start it again with the same command (`up -d --build`). Listings are forgotten, and the games
-list their rooms again by themselves; the ranking stays. Versions of the ports before 0.5.23 (For Answer) do not send the player's
+Copy the new files over the old ones and start it again with the same command (`up -d --build`). Listings are forgotten:
+For Answer lists its rooms again by itself, an Armored Core 4 host makes the match again. The ranking stays. Versions of the ports before 0.5.23 (For Answer) do not send the player's
 key with the match list, and get no list from this server.
 
 ## Tests
