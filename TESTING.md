@@ -1,44 +1,69 @@
-# What needs testing
+# Help wanted: testing
 
-The port is tested by scripts and by its author, on one PC. This is what that cannot show.
+The port has been built and tested on one PC, mostly by test tools that drive
+the game with a virtual pad. The things below have not been tried by a person,
+or not on a second PC. If you can try any of them, please tell us how it went,
+whether it worked or not.
+
+How to play and set things up: [PLAYING.md](PLAYING.md). What is done and what
+is left: [ROADMAP.md](ROADMAP.md).
+
+## How to report
+
+Open an issue: <https://github.com/gw2/armored-core-4-recomp/issues/new>.
+Please include:
+
+- what you tried and what happened (a screenshot helps)
+- the version (the `VERSION` file) or the commit you built from
+- your Windows version, graphics card and controller
+- the log of that run, from `%USERPROFILE%\Saved Games\Armored Core 4\logs`
+
+A report that something works is just as useful as a bug report.
+
+For ONLINE, say who hosted, by address or by server, and whether a router, a VPN or only a switch was in between.
+`ac4_log_net = true` in `ac4.toml` makes the log say the most.
+
+The log of an ONLINE match has the other player's IP address in it: look for `[tunnel]` and `online:` and
+blank the addresses before you post it. Never post `online_key.txt`: it is your identity on the matchmaking
+server. Do not attach files of the game.
 
 ## Most wanted
 
-1. **ONLINE between two PCs on different networks.** The host forwards UDP port 5003 and chooses CREATE MATCH, the other CUSTOM MATCH
-   and the host's address. Does the joiner find the match? Does the whole match run, and do both result screens say the same? How
-   does it feel with a real distance in between?
-2. **The same through a matchmaking server** ([how to run one](server/README.md)): is the match listed, does QUICK MATCH find it, is
-   the result in LEADERBOARDS afterwards?
-3. **Three or more players in one room.** What two players who joined have for each other goes through the host. This has only been
-   tested without the game.
-4. **SYSTEM LINK between two PCs on one network.**
-5. **The campaign past the first mission**, with its briefing and chapter videos.
-6. **Other hardware**: AMD and Intel graphics, Windows 10, pads that are not Xbox pads, screens wider than 21:9.
+- **ONLINE between two PCs over the internet.** By address, and through a
+  matchmaking server. The host's router has to forward one UDP port (the
+  PORT, 5003 by default), or both players
+  can use a virtual LAN such as ZeroTier, Tailscale or Radmin VPN. So far
+  ONLINE has only run between two copies on one PC. To run a server of your
+  own, see [server/README.md](server/README.md).
+- **SYSTEM LINK between two PCs on the same local network.** Finding the
+  match, the lobby and a full match.
+- **Three or more players in one room.** What two players who joined have for
+  each other goes through the host. This has only been tested without the game.
+- Everybody in an ONLINE match needs the same version, 0.5.39 or later: earlier
+  ones do not find it.
 
-Everybody in an ONLINE match needs the same version (0.5.39 and later do not play with earlier ones).
+## Also wanted
+
+- **The campaign.** Missions past the first ones, through to the ending.
+  Anything that stops you finishing a mission.
+- **Videos.** Briefings, chapter movies, the ending and videos shown inside a
+  menu window: do they play, with sound, in the right shape?
+- **Controllers other than Xbox pads.** PS4 (DualShock 4), PS5 (DualSense),
+  Switch Pro and others. They should work through SDL but have not been tried.
+- **Displays and graphics cards.** FULLSCREEN, WINDOWED, resolution and render
+  scale changes from VIDEO OPTIONS, ultrawide and high refresh displays, and
+  AMD or Intel graphics (only an NVIDIA card has been used).
+- **Keyboard and mouse in missions.** The key layout and MOUSE LOOK.
+- **SPLIT-SCREEN.** A whole match with two pads, each player's own AC and
+  saves.
+- **The Release build.** It reaches the title menu; nothing past that has been
+  checked.
 
 ## Not worth reporting
 
 - RANKED MATCH and TRADE in ONLINE say they need Xbox Live. They do.
 - Pilots without a name in their data are "Unknown" in the lobby.
 - `bad protection bits` and `Resolve region is empty` in the log.
-
-## How to report
-
-Open an issue and say:
-
-- the version (the `VERSION` file, or the title of the latest entry in `CHANGELOG.md`);
-- what you did, what you expected, and what happened instead. A screenshot helps;
-- for ONLINE: who hosted, by address or by server, and whether a router, a VPN or only a switch was in between. **Leave out IP addresses and
-  server names**;
-- graphics card, Windows version and pad, if it is about the picture or the controls.
-
-Attach the log of that run: `Saved Games\Armored Core 4\logs`, or where `log_file` in `ac4.toml` points. With `log_level = "debug"` it
-says more, and for ONLINE `ac4_log_net = true` says the most. The log of an ONLINE match has the other player's IP address in it: look for
-`[tunnel]` and `online:` and blank the addresses before you post it. Never post `online_key.txt`: it is your identity on the
-server.
-
-Do not attach files of the game.
 
 ## The tests there are
 

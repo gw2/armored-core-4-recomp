@@ -1,85 +1,214 @@
-# The matchmaking and ranking server
+# Matchmaking and leaderboard server
 
-It keeps the list of open matches and the ranking for the Armored Core 4 port and the Armored Core: For Answer port. One server does
-for both games. It introduces players to each other and nothing more: the game itself goes straight from player to player.
+An optional server for ONLINE play. It lists matches so players can find
+each other without typing addresses, and it keeps the leaderboards and
+pilot pages. The game traffic itself never goes through it: once players have
+found a match, the game connects them directly, as ONLINE by address does.
 
-It is one Python file that needs nothing but Python 3.10 or later (`ac4_server.py`), or Docker.
+One server is meant to serve both ports, Armored Core 4 and
+[Armored Core: For Answer](https://github.com/gw2/armored-core-for-answer-recomp),
+each with its own listings and rankings.
 
-## On a local network
+It is a single Python file (`ac4_server.py`, standard library only) that
+stores its data in one SQLite file.
 
-    docker compose up -d --build
+## Running it with Docker, with HTTPS (for the internet)
 
-or, without Docker:
+`docker-compose.https.yml` runs the server behind [Caddy](https://caddyserver.com/),
+which gets a certificate from [Let's Encrypt](https://letsencrypt.org/) and
+renews it on its own. Players' keys and results then travel encrypted, and the
+game checks that it is talking to your server.
 
-    python -I ac4_server.py --port 8080 --db leaderboard.db
+What it needs:
 
-`http://<this PC>:8080/v1/health` then answers `{"ok": true}`. In the game: ONLINE, CONNECT BY: MATCHMAKING, SERVER
-`192.168.1.20:8080` (the address of the server's PC). An IP address is asked over HTTP.
+- **A domain name** that points at your public IPv4 address (an A record; no
+  AAAA record: the game connects over IPv4, and a match listed over IPv6 is
+  refused). A free dynamic DNS
+  name works (DuckDNS, No-IP and the like; most routers and NAS systems can
+  keep one up to date when your address changes). Let's Encrypt does not
+  certify a bare IP address in this setup, nor a name only your own network
+  knows.
+- **Ports 80 and 443 on your router** forwarded to this machine, both TCP.
+  Let's Encrypt checks the name through them, players connect on 443, and
+  plain `http://` on 80 is sent on to `https://`.
 
-Do not open this one to the internet: over HTTP anybody on the way can read the players' keys, and play under their names.
+Then, in this folder:
 
-## On the internet
+1. Copy `.env.example` to `.env` and set `AC4_DOMAIN` to your name.
+2. `docker compose -f docker-compose.https.yml up -d --build`
 
-You need a machine that is reachable from the internet, with Docker, and a name that points to it.
+The first start takes a few seconds longer while the certificate is issued;
+`docker compose -f docker-compose.https.yml logs caddy` shows it. Check it with
+`https://<your name>/v1/health` in a browser. Certificates are kept in the
+`caddy-data` volume and renewed long before they expire, with nothing to do.
 
-1. Make an A record for the name (`play.example.com`) with the machine's IPv4 address. Leave out an AAAA record: the game connects
-   over IPv4, and a match listed over IPv6 is refused.
-2. Let TCP ports 80 and 443 through to the machine.
-3. Copy `.env.example` to `.env`, put the name in it, and start it from this folder:
+If something else on the machine already uses ports 80 and 443 (a NAS's own
+web page often does), set `AC4_HTTP_PORT` and `AC4_HTTPS_PORT` in `.env` to free
+ports, and forward the router's ports 80 and 443 to those. The outside ports
+must stay 80 and 443: those are the ones Let's Encrypt and players use.
 
-       docker compose -f docker-compose.https.yml up -d --build
+Players on your own network can use `http://<this machine's local address>:8080`
+(`AC4_LAN_PORT`), which skips the certificate and works even where the router
+cannot reach its own public address from inside. Do not forward that port on
+your router: it is not encrypted.
 
-   Where something else has ports 80 and 443 (a NAS's own web page, say), `.env` can move them on the machine; the router has to pass
-   its 80 and 443 on to the new ones.
-4. `https://play.example.com/v1/health` answers `{"ok": true}` after a minute or so. Caddy, the web server in front, gets the
-   certificate from Let's Encrypt and renews it. `docker compose -f docker-compose.https.yml logs caddy` says what is wrong if not.
+The server itself is not reachable from outside the containers: everything
+goes through Caddy, which tells it each player's address
+(`AC4_TRUST_PROXY=1`).
 
-In the game the players type `play.example.com`. A name is asked over HTTPS. Players on the server's own network can use
-`<the machine's address>:8080` instead; do not let that port through the router.
+## Running it with Docker on a local network only
 
-`python -I check_server.py https://play.example.com` signs up two test pilots (CheckHost and CheckJoin), plays through a match for each
-game and says what is wrong. The two stay in the ranking.
+With no domain name, for players on the same network or on a virtual LAN
+(ZeroTier, Tailscale, Radmin VPN):
 
-With a web server of your own in front instead of Caddy: start the server with `--trust-proxy` (or `AC4_TRUST_PROXY=1`), see to it
-that the proxy writes the player's address as the last entry of `X-Forwarded-For`, and that nothing but the proxy reaches the
-server's port. Otherwise players can list matches at addresses that are not theirs.
+```
+docker compose up -d --build
+```
 
-## What the players need besides
+That serves plain HTTP on port 8080, with the database in the same `ac4-data`
+volume. Check it with <http://localhost:8080/v1/health>. Do not forward this
+port for players on the internet: use the HTTPS setup above for that.
 
-The host of a match forwards one UDP port (5003, or the one in the form) to their own PC. The server does not help with that.
+## Running it with Python
 
-## Limits
+Python 3.10 or later (the Docker image uses 3.13), nothing to install:
 
-For each address (a /64 counts as one in IPv6): 240 requests a minute, 16 connections, 3 listed matches, 20 new players an hour. In
-all: 256 connections, 2000 listings, 500 new players an hour. A connection may be silent for 10 seconds and last 30. The numbers are at the top of
-`ac4_server.py`.
+```
+python ac4_server.py --port 8080 --db leaderboard.db
+```
 
-A result counts when the players' reports agree, and not when a report says more than its match allows. Two players who agree to
-make up matches can still do so: the ranking is for friends, not for prizes.
+For HTTPS without Docker, run Caddy in front of it, which gets and renews the
+certificate the same way (ports 80 and 443 as above):
 
-## The data
+```
+python ac4_server.py --port 8080 --db leaderboard.db --trust-proxy
+caddy reverse-proxy --from your.domain.example --to localhost:8080
+```
 
-Everything is in one SQLite file, in the Docker volume `ac4-data` (`/data/leaderboard.db`). It holds the players' names, their
-results, and a hash of each one's key. Addresses are kept in memory only, for as long as a match is listed or a limit counts.
+With `--trust-proxy`, nothing but the proxy may reach port 8080: start the
+server with its port closed to the network (a firewall rule, or a machine
+where only Caddy's ports are forwarded).
 
-A copy while the server runs:
+## Settings
 
-    docker compose exec ac4-server python -c "import sqlite3; sqlite3.connect('/data/leaderboard.db').backup(sqlite3.connect('/data/backup.db'))"
-    docker compose cp ac4-server:/data/backup.db .
+| Command line | Environment (Docker) | Default | What it does |
+|---|---|---|---|
+| `--port` | `AC4_PORT` | `8080` | The TCP port it listens on |
+| `--db` | `AC4_DB` | `leaderboard.db` (Docker: `/data/leaderboard.db`) | The database file |
+| `--trust-proxy` | `AC4_TRUST_PROXY=1` | off (on in `docker-compose.https.yml`) | Take each player's address from the last entry of `X-Forwarded-For`, the one the proxy adds. Only behind your own reverse proxy, with the server's port reachable by nothing else |
 
-Make one before updating. A database from before the server knew two games is brought up to date at the first start, and an older
-server does not see the results counted after that.
+`.env` for `docker-compose.https.yml`:
 
-## Updating
+| Setting | Default | What it does |
+|---|---|---|
+| `AC4_DOMAIN` | (none: required) | The server's domain name, for its certificate |
+| `AC4_HTTP_PORT` | `80` | This machine's port for plain HTTP (certificate checks, sent on to HTTPS) |
+| `AC4_HTTPS_PORT` | `443` | This machine's port for HTTPS |
+| `AC4_LAN_PORT` | `8080` | Plain HTTP for your own network |
 
-Copy the new files over the old ones and start it again with the same command (`up -d --build`). Listings are forgotten:
-For Answer lists its rooms again by itself, an Armored Core 4 host makes the match again. The ranking stays. Versions of the ports before 0.5.23 (For Answer) do not send the player's
-key with the match list, and get no list from this server.
+## Making it reachable
+
+- The server tells joining players the host's address as the server sees it,
+  so a server on your own local network sees your local players by their local
+  addresses. That is right for them, but players on the internet need the
+  server to see the host's public address: run it somewhere they all reach
+  over the internet, or all play over the same virtual LAN.
+- The host of a match still has to let its game's UDP port (the PORT, 5003 by
+  default) through its own router, as for ONLINE by address (see [PLAYING.md](../PLAYING.md)). Game
+  traffic between players does not go through the server and is not part of
+  its HTTPS.
+
+## Limits and what players can see
+
+The server protects itself and its players with a few fixed limits:
+
+- A connection that stays silent for 10 seconds, or lasts longer than 30, is
+  closed, and the server keeps at most 256 connections, 16 from one address
+  (behind your own proxy there is no limit for each address).
+- One address may make 240 requests a minute.
+- Requests with a missing, wrong or too large body length are refused.
+- One address may register 20 pilots an hour and keep 3 listings; the whole
+  server takes 500 registrations an hour and 2000 listings. An IPv6 user
+  counts as one address for their whole /64 network.
+- The match list, which holds each host's IP address and port, is only shown
+  to registered players. A search has to reach every
+  listed host, so hosts' addresses cannot be held back further: hosting a
+  listed room shows your IP address to players who look for one. Players who
+  join a room see the host's address, never each other's (For Answer).
+- A result is refused if it claims a longer battle than the time since the
+  match was listed, more than 99 kills or deaths, or more than 99999 AP, and a
+  round whose pilots report more kills than deaths between them is not
+  counted.
+- A result counts when the players' reports agree. Two players who agree to
+  make up matches can still do so: the ranking is for friends, not for prizes.
+
+The numbers are at the top of `ac4_server.py`.
+
+## Pointing the game at it
+
+In MULTIPLAYER, ONLINE, choose the matchmaking server and type its address:
+
+- `your.domain.example` for the HTTPS setup. An address typed without
+  `http://` or `https://` gets `https://`.
+- `192.168.1.20:8080` (an IP address and port) for a server on your own
+  network, or one run with the plain `docker-compose.yml`. IP addresses and local
+  names (no dot, or ending in `.local`, `.lan`, `.home`, `.home.arpa` or
+  `.internal`) get `http://`.
+- Type `http://` or `https://` yourself to choose.
+
+The game checks an HTTPS server's certificate with Windows' list of trusted
+authorities, and says what is wrong when it is not valid (expired, for another
+name, or not from a trusted authority). It does not follow redirects, so its
+key only ever goes to the address that was typed; an `http://` address of an
+HTTPS server says which address to use instead. The game remembers the
+address; `ac4_online_server` in `ac4.toml` (`acfa_online_server` in
+`acfa.toml`) sets the one the form starts with.
+
+Each game keeps its key for one server address. Changing the address, even
+from `http://` to `https://` for the same server, signs the player up again
+as a new pilot with the same name.
+
+## Backups and upgrades
+
+Everything that lasts is in the database file: pilots, their keys, totals and
+match history. Match listings are only kept in memory and vanish on a restart,
+which is harmless.
+
+- A copy can be made while the server runs (with `-f docker-compose.https.yml`
+  after `compose` for the HTTPS setup):
+
+  ```
+  docker compose exec ac4-server python -c "import sqlite3; sqlite3.connect('/data/leaderboard.db').backup(sqlite3.connect('/data/backup.db'))"
+  docker compose cp ac4-server:/data/backup.db .
+  ```
+- To upgrade, copy the new files over the old ones and start it again with the
+  same command. For Answer lists its rooms again by itself; an Armored Core 4
+  host makes the match again.
+- Moving a server from plain HTTP to the HTTPS setup: back up, run
+  `docker compose down`, create `.env` as above, and start it with
+  `docker-compose.https.yml` in the same folder. The `ac4-data` volume,
+  and with it every pilot and ranking, stays. Remove any router forward of port
+  8080, and tell players the new address. (A game that knew the old address
+  signs up again at the new one, as a new pilot: see above.)
+- Back up before upgrading to a newer server. The server that serves both
+  games upgrades an older database the first time it starts (its totals and
+  history become Armored Core 4's), and an older server would not see results
+  counted after that.
+- For Answer before 0.5.23 does not send the player's key with the match list,
+  and gets no list from this server.
 
 ## Tests
 
-    python -I test_server.py
+```
+python -I test_server.py
+```
 
-starts the server on a free port and tries what players do, and what strangers might.
+To check a running server end to end, through the address players use
+(HTTPS included, with the certificate checked as the game checks it):
 
-The requests and answers are described at the top of `ac4_server.py`.
+```
+python -I check_server.py https://your.domain.example
+```
+
+It signs up two test pilots, CheckHost and CheckJoin, and plays a match for
+each game, so they stay in that server's rankings.

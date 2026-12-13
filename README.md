@@ -8,6 +8,11 @@ This repository holds only the project's own files. It contains no game code
 or assets: you need your own copy of the game disc to build and run it.
 
 How to play (controls, online, your files): [PLAYING.md](PLAYING.md).
+Help wanted: what needs testing and how to report it: [TESTING.md](TESTING.md).
+Running the matchmaking and leaderboard server: [server/README.md](server/README.md).
+
+There is also a port of Armored Core: For Answer, in
+[its own repository](https://github.com/gw2/armored-core-for-answer-recomp).
 
 Credits, third-party licences and notices: [CREDITS.md](CREDITS.md). This project is not made by or connected to FromSoftware or the game's publishers.
 
@@ -86,7 +91,6 @@ F10 quit · F11 fullscreen · F4 settings · F3 debug overlay · `` ` `` log con
 
 - Online play (ONLINE, by address or matchmaking server) has only been tested
   between two copies on one PC.
-- What most needs testing, and how to report it: [TESTING.md](TESTING.md).
 - Not tested: missions past the first, briefing and chapter videos, videos
   shown inside a menu window, whether a selected regulation persists across
   restarts.
