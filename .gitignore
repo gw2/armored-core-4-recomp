@@ -17,5 +17,6 @@ CMakeUserPresets.json
 __pycache__/
 
 server/*.db
+server/.env
 server/__pycache__/
 

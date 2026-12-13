@@ -1,8 +1,9 @@
 # The server on the open internet, over HTTPS. Caddy gets and renews a certificate from Let's Encrypt by itself.
 #
 #   1. Point a name at this machine (an A record), and let ports 80 and 443 through to it.
-#   2. AC4_DOMAIN=play.example.com docker compose -f docker-compose.https.yml up -d --build
-#   3. https://play.example.com/v1/health answers {"ok": true}.
+#   2. Copy .env.example to .env and put the name in it.
+#   3. docker compose -f docker-compose.https.yml up -d --build
+#   4. https://play.example.com/v1/health answers {"ok": true}.
 #
 # For a local network, where no certificate can be had, use docker-compose.yml.
 services:
@@ -27,10 +28,11 @@ services:
     restart: unless-stopped
     depends_on: [ac4-server]
     ports:
-      - "80:80"
-      - "443:443"
+      - "${AC4_HTTP_PORT:-80}:80"
+      - "${AC4_HTTPS_PORT:-443}:443"
+      - "${AC4_LAN_PORT:-8080}:8080"
     environment:
-      AC4_DOMAIN: ${AC4_DOMAIN:?set AC4_DOMAIN to the server's name}
+      AC4_DOMAIN: ${AC4_DOMAIN:?set AC4_DOMAIN in .env (see .env.example)}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

@@ -344,6 +344,14 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(call(self.base, "POST", path, dict(lie, outcome="win"), ka)[0], 400, lie)
         self.assertEqual(self.result(m, ka, "win", kills=1, seconds=30, ap=45670), "waiting for the other player")
         self.assertEqual(self.result(m, kb, "loss", deaths=1, seconds=30), "counted")
+        # more pilots destroyed than lost; and a listing that is gone takes nobody in
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
+        call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+        self.result(m, ka, "win", kills=1)
+        self.assertEqual(self.result(m, kb, "loss", deaths=0), "disagreement: not counted")
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
+        call(self.base, "DELETE", "/v1/matches/" + m, None, ka)
+        self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)[0], 410)
 
 
 if __name__ == "__main__":

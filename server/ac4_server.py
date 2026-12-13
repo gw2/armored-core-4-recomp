@@ -61,6 +61,7 @@ def whole(value, low, high, default):
 
 MAX_LISTINGS_PER_IP = 3
 REGISTER_PER_IP_HOUR = 20
+REGISTER_PER_HOUR = 500     # from all addresses together
 
 
 def who(ip):
@@ -112,6 +113,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS history(match_id TEXT, player_id TEXT, opponent TEXT, outcome TEXT,
                 kills INTEGER, deaths INTEGER, seconds INTEGER, ap INTEGER, at REAL, game TEXT DEFAULT 'ac4');
             CREATE INDEX IF NOT EXISTS history_player ON history(player_id, at);
+            CREATE INDEX IF NOT EXISTS players_key ON players(key_hash);
+            CREATE INDEX IF NOT EXISTS players_name ON players(name COLLATE NOCASE);
             CREATE TABLE IF NOT EXISTS scores(player_id TEXT, game TEXT, rating INTEGER DEFAULT 1000,
                 wins INTEGER DEFAULT 0, losses INTEGER DEFAULT 0, draws INTEGER DEFAULT 0, kills INTEGER DEFAULT 0,
                 deaths INTEGER DEFAULT 0, seconds INTEGER DEFAULT 0, best_ap INTEGER DEFAULT 0, PRIMARY KEY(player_id, game));
@@ -120,6 +123,7 @@ class Store:
         self.matches = {}      # id -> dict (in memory: listings are short-lived)
         self.reports = {}      # round id -> {player_id: (outcome, {kills, deaths, seconds, ap})}
         self.registrations = Limiter(REGISTER_PER_IP_HOUR, 3600)
+        self.all_registrations = Limiter(REGISTER_PER_HOUR, 3600)
 
     def _upgrade(self):
         """Databases from before the server knew two games kept Armored Core 4's totals in the players table."""
@@ -138,6 +142,8 @@ class Store:
     def register(self, name, ip):
         if not self.registrations.allow(who(ip)):
             raise ApiError(429, "too many registrations from this address")
+        if not self.all_registrations.allow("everybody"):
+            raise ApiError(503, "too many new players, try again later")
         with self.lock:
             pid, key = secrets.token_hex(8), secrets.token_urlsafe(24)
             self.db.execute("INSERT INTO players(id,name,key_hash,created) VALUES(?,?,?,?)",
@@ -230,6 +236,8 @@ class Store:
             v = self.matches.get(mid)
             if not v:
                 raise ApiError(404, "no such match")
+            if v["closed"] and pid not in v["participants"]:
+                raise ApiError(410, "listing closed")
             # (pilots come and go in a rematch room, so who has been there says nothing about who is there now: its host counts them)
             if len(v["participants"]) >= (MAX_ROOM_VISITORS if v["rematch"] else v["max_players"]) and pid not in v["participants"]:
                 raise ApiError(409, "match is full")
@@ -283,6 +291,8 @@ class Store:
             return "disagreement: not counted"
         if len(reps) < size:
             return WAITING
+        if sum(st["kills"] for _, st in reps.values()) > sum(st["deaths"] for _, st in reps.values()):
+            return "disagreement: not counted"             # (every kill is somebody's death)
         if len(who["draw"]) == len(reps):
             change = {p: 0 for p in reps}                  # everybody reports a draw: no rating change
         elif who["win"] and who["loss"] and not who["draw"]:

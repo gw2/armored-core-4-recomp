@@ -218,7 +218,7 @@ std::atomic<bool> g_quick{false};    // the search is QUICK MATCH (the first mat
 std::atomic<bool> g_in_live{false};  // between pressing ONLINE and the SYSTEM LINK press that takes over (our own or the player's)
 
 // ---- the matchmaking server (server\ac4_server.py): HTTP + JSON through WinINet, on worker threads (never the game thread) ----
-constexpr const char* kProtocol = "1";  // matches are listed and found by this: both sides must run the same one
+constexpr const char* kProtocol = "3";  // matches are listed and found by this: both sides must run the same one (and speak the same tunnel_core.h)
 
 using HttpReply = server_http::Reply;
 HttpReply Http(const std::string& method, const std::string& base, const std::string& path, const std::string& key, const std::string& body) {
@@ -508,7 +508,7 @@ void ListOnServer(Ac4ConnectResult c) {
 // ONLINE's connection: everything the game sends goes through one UDP port (tunnel.h). The game's own ports are 5001 to 5003, 5020
 // and 6001; its host answers a search with a broadcast.
 bool OpenTunnel(int port, std::string* error) {
-  static const tunnel::Game game{{'A', 'C', 'T', '2'}, {5001, 5002, 5003, 5020, 6001}, true};
+  static const tunnel::Game game{{'A', 'C', 'T', '3'}, {5001, 5002, 5003, 5020, 6001}, true};
   return tunnel::Open(game, uint16_t(port), REXCVAR_GET(ac4_online_bind), error);
 }
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.39
+
+Small things around ONLINE and the server.
+
+- Matches are listed and found by a new protocol number ("3"), so that versions which cannot play together (0.5.36 and earlier do not
+  know the one-port connection) do not see each other's matches.
+- Names of a home network (.local, .lan, .home, .home.arpa, .internal) are asked over HTTP too. A server that sends the game somewhere
+  else is not followed, and the player is told where it wanted to send them.
+- The server refuses a result with more pilots destroyed than lost, takes nobody into a listing that is gone, and registers at most 500
+  new players an hour in all.
+- `server/check_server.py` tries a running server from the outside. `.env.example` has the settings of the HTTPS setup: its ports can be
+  moved, and it serves the local network over HTTP on 8080 as well.
+- `tests/tunnel/strangers.py` sends a running host what a stranger could; `fuzz_proxy.py` damages the game's data between two players.
+
 ## 0.5.38
 
 The matchmaking server over HTTPS.

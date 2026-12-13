@@ -8,10 +8,20 @@
 	}
 }
 
-{$AC4_DOMAIN} {
+(matchmaking) {
 	request_body {
 		max_size 8KB
 	}
 	# Caddy puts the player's address in X-Forwarded-For, and drops what the player wrote there.
 	reverse_proxy ac4-server:8080
+}
+
+# The internet. (Plain HTTP on port 80 is sent on to HTTPS.)
+{$AC4_DOMAIN} {
+	import matchmaking
+}
+
+# Your own network, without HTTPS. Do not let this port through the router.
+http://:8080 {
+	import matchmaking
 }

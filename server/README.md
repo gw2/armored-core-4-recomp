@@ -25,15 +25,20 @@ You need a machine that is reachable from the internet, with Docker, and a name 
 1. Make an A record for the name (`play.example.com`) with the machine's IPv4 address. Leave out an AAAA record: the game connects
    over IPv4, and a match listed over IPv6 is refused.
 2. Let TCP ports 80 and 443 through to the machine.
-3. Start it, from this folder:
+3. Copy `.env.example` to `.env`, put the name in it, and start it from this folder:
 
-       AC4_DOMAIN=play.example.com docker compose -f docker-compose.https.yml up -d --build
+       docker compose -f docker-compose.https.yml up -d --build
 
-   (or put `AC4_DOMAIN=play.example.com` in a file called `.env` here and leave it out of the command).
+   Where something else has ports 80 and 443 (a NAS's own web page, say), `.env` can move them on the machine; the router has to pass
+   its 80 and 443 on to the new ones.
 4. `https://play.example.com/v1/health` answers `{"ok": true}` after a minute or so. Caddy, the web server in front, gets the
    certificate from Let's Encrypt and renews it. `docker compose -f docker-compose.https.yml logs caddy` says what is wrong if not.
 
-In the game the players type `play.example.com`. A name is asked over HTTPS.
+In the game the players type `play.example.com`. A name is asked over HTTPS. Players on the server's own network can use
+`<the machine's address>:8080` instead; do not let that port through the router.
+
+`python -I check_server.py https://play.example.com` signs up two test pilots (CheckHost and CheckJoin), plays through a match for each
+game and says what is wrong. The two stay in the ranking.
 
 With a web server of your own in front instead of Caddy: start the server with `--trust-proxy` (or `AC4_TRUST_PROXY=1`), see to it
 that the proxy writes the player's address as the last entry of `X-Forwarded-For`, and that nothing but the proxy reaches the
@@ -46,7 +51,7 @@ The host of a match forwards one UDP port (5003, or the one in the form) to thei
 ## Limits
 
 For each address (a /64 counts as one in IPv6): 240 requests a minute, 16 connections, 3 listed matches, 20 new players an hour. In
-all: 256 connections, 2000 listings. A connection may be silent for 10 seconds and last 30. The numbers are at the top of
+all: 256 connections, 2000 listings, 500 new players an hour. A connection may be silent for 10 seconds and last 30. The numbers are at the top of
 `ac4_server.py`.
 
 A result counts when the players' reports agree, and not when a report says more than its match allows. Two players who agree to

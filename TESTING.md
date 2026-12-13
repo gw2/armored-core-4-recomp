@@ -15,7 +15,7 @@ The port is tested by scripts and by its author, on one PC. This is what that ca
 5. **The campaign past the first mission**, with its briefing and chapter videos.
 6. **Other hardware**: AMD and Intel graphics, Windows 10, pads that are not Xbox pads, screens wider than 21:9.
 
-Everybody in an ONLINE match needs the same version (0.5.37 and later do not play with earlier ones).
+Everybody in an ONLINE match needs the same version (0.5.39 and later do not play with earlier ones).
 
 ## Not worth reporting
 
