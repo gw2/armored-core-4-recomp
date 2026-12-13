@@ -1,5 +1,5 @@
 @echo off
-rem Usage: tools\configure.bat [release]   (default: Armored Core 4, the RelWithDebInfo build)
+rem Usage: tools\configure.bat [release]   (default: the RelWithDebInfo build)
 rem Needs Visual Studio 2022 (C++ workload, Clang compiler and LLVM tools) and ReXGlue SDK 0.10.1 in sdk\, or set REXSDK.
 setlocal
 set "ROOT=%~dp0.."

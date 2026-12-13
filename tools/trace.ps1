@@ -1,6 +1,6 @@
 # Crash trace for the test scripts: every line is written straight through to disk (write-through, flushed), so after a hard crash or
 # reboot the last lines say what the scripts were doing. Log: work\crash_trace.log. Use:  . tools\trace.ps1;  Trace "text"
-$script:TraceFile = "C:\Users\GW2\Downloads\X360 decomp\work\crash_trace.log"
+$script:TraceFile = "$(Split-Path $PSScriptRoot -Parent)\work\crash_trace.log"
 function Trace([string]$msg) {
     try {
         $fs = New-Object IO.FileStream($script:TraceFile, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite, 4096, [IO.FileOptions]::WriteThrough)

@@ -63,7 +63,7 @@ public static class Stk {
 "@
 
 $p = Get-Process ac4 -ErrorAction Stop | Select-Object -First 1
-$sym = "C:\Users\GW2\Downloads\X360 decomp\ac4\out\build\win-amd64-relwithdebinfo"
+$sym = "$PSScriptRoot\..\ac4\out\build\win-amd64-relwithdebinfo"
 foreach ($t in $p.Threads) {
     if ($Tid -and $t.Id -ne $Tid) { continue }
     "thread $($t.Id)  state=$($t.ThreadState) wait=$($t.WaitReason) cpu=$($t.TotalProcessorTime)"

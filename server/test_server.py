@@ -1,4 +1,4 @@
-"""Tests for ac4_server.py: python -I -m unittest server/test_server.py (starts a server on a free port)."""
+"""Tests for ac4_server.py: python -I server/test_server.py (starts a server on a free port)."""
 import json, os, sqlite3, sys, tempfile, threading, unittest, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(__file__))
 import ac4_server

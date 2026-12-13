@@ -1,6 +1,6 @@
 """Search the unpacked game image for text (ASCII and UTF-16BE).
 
-Usage: python strs.py [--fa] <regex> [...]     prints address and string
+Usage: python strs.py <regex> [...]     prints address and string
 """
 import re
 import sys
