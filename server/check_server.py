@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks a running matchmaking server end to end, through the address players use:
     python -I check_server.py https://your.domain.example
-    python -I check_server.py http://192.168.1.29:8080
+    python -I check_server.py http://192.168.1.20:8080
 An https:// address is checked with the system's trusted authorities, as the game does (--cafile adds another, for tests).
 It signs up two test pilots (CheckHost, CheckJoin), lists, joins and reports a match for each game, and reads the leaderboard
 and a pilot page. Their results stay in the server's rankings: run it against a test database, or expect the two names there.

@@ -26,7 +26,7 @@ Plans, version numbering and progress: [ROADMAP.md](ROADMAP.md).
 | `ac4/CMakeLists.txt`, `CMakePresets.json`, `generated/rexglue.cmake` | Build files |
 | `ac4/ac4.example.toml` | Settings template; copy to `Saved Games\Armored Core 4\ac4.toml` |
 | `tools/` | Scripts for extracting the ISO, unpacking the XEX, disassembling and boot-testing |
-| `server/` | The matchmaking and leaderboard server, for this port and the For Answer port ([guide](server/README.md)) |
+| `server/` | The matchmaking and leaderboard server, for this port and the [For Answer port](https://github.com/gw2/armored-core-for-answer-recomp) ([guide](server/README.md)) |
 | `tests/` | Cases for the menu suite, and tests of ONLINE's protocol |
 | `run_ac4.bat` | Launcher |
 
