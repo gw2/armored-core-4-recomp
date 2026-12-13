@@ -15,15 +15,19 @@ API (JSON):
   POST   /v1/matches      (X-Key)    {port, name, rules, max_players, version, game, rematch} -> {id, ttl}
   PUT    /v1/matches/<id> (X-Key)    {players, open}             heartbeat (host), keeps the listing alive; open: false hides it
   DELETE /v1/matches/<id> (X-Key)                                host removes the listing
-  GET    /v1/matches?version=V&game=G                            -> [{id, host, port, name, rules, players, max_players, host_name}]
+  GET    /v1/matches?version=V&game=G (X-Key)                    -> [{id, host, port, name, rules, players, max_players, host_name}]
   POST   /v1/matches/<id>/join (X-Key)                           a joining player registers (needed to report a result)
   POST   /v1/matches/<id>/result (X-Key) {outcome: "win"|"loss"|"draw", kills, deaths, seconds, ap, players} each player reports;
                                                                  counted when the reports agree (players: how many were in the round)
   GET    /v1/leaderboard?limit=N&game=G                          -> [{rank, name, rating, wins, losses}]
   GET    /v1/pilots/<name>?limit=N&game=G                        -> one pilot's totals and recent matches
   GET    /v1/health
+
+It is meant to stand on the open internet, so it takes nothing on trust. Hosts' addresses are shown to registered players only;
+requests, connections, listings and registrations are limited for each address; a connection that dawdles is cut off; and a
+report that says more than its match allows is refused.
 """
-import argparse, os, hashlib, json, re, secrets, sqlite3, threading, time
+import argparse, collections, os, hashlib, ipaddress, json, re, secrets, socket, sqlite3, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -31,11 +35,18 @@ MATCH_TTL = 60          # seconds a listing lives without a heartbeat
 RESULT_TTL = 3600       # seconds a finished match accepts reports
 ROUND_TTL = 180         # seconds a rematch room waits for the rest of a round's reports
 MAX_BODY = 4096
+QUIET_TIMEOUT = 10      # seconds a connection may send nothing
+CONNECTION_LIFE = 30    # seconds a connection may last in all
+MAX_CONNECTIONS = 256
+MAX_CONNECTIONS_PER_IP = 16
+REQUESTS_PER_IP_MINUTE = 240
+MAX_LISTINGS = 2000
 GAMES = ("ac4", "acfa")
 MAX_PLAYERS = 8
 MAX_ROOM_VISITORS = 64  # pilots a rematch room remembers
-STATS = ("kills", "deaths", "seconds", "ap")
-NAME_RE = re.compile(r"^[\w .\-]{1,24}$")
+STATS = {"kills": 99, "deaths": 99, "seconds": 86400, "ap": 99999}     # the most a report may say
+CLOCK_SLACK = 60        # seconds a match may claim beyond the time since it was listed
+NAME_RE = re.compile(r"[\w .\-]{1,24}")
 TEXT_RE = re.compile(r"[^\w .\-]")
 
 
@@ -50,6 +61,40 @@ def whole(value, low, high, default):
 
 MAX_LISTINGS_PER_IP = 3
 REGISTER_PER_IP_HOUR = 20
+
+
+def who(ip):
+    """What the limits count as one address: an IPv6 customer has a whole /64."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if a.version == 6:
+        return str(a.ipv4_mapped or ipaddress.ip_network((a, 64), strict=False))
+    return str(a)
+
+
+class Limiter:
+    """At most `most` calls to allow() for each key in `seconds`."""
+    def __init__(self, most, seconds):
+        self.most, self.seconds = most, seconds
+        self.lock = threading.Lock()
+        self.calls = {}        # key -> times, the oldest first
+        self.swept = time.monotonic()
+
+    def allow(self, key):
+        now = time.monotonic()
+        with self.lock:
+            if now - self.swept > self.seconds:                 # (addresses that are no longer heard of are forgotten)
+                self.calls = {k: t for k, t in self.calls.items() if now - t[-1] < self.seconds}
+                self.swept = now
+            times = self.calls.setdefault(key, collections.deque())
+            while times and now - times[0] >= self.seconds:
+                times.popleft()
+            if len(times) >= self.most:
+                return False
+            times.append(now)
+            return True
 
 
 WAITING = "waiting for the other player"
@@ -74,7 +119,7 @@ class Store:
         self._upgrade()
         self.matches = {}      # id -> dict (in memory: listings are short-lived)
         self.reports = {}      # round id -> {player_id: (outcome, {kills, deaths, seconds, ap})}
-        self.registered = {}   # ip -> [timestamps]
+        self.registrations = Limiter(REGISTER_PER_IP_HOUR, 3600)
 
     def _upgrade(self):
         """Databases from before the server knew two games kept Armored Core 4's totals in the players table."""
@@ -91,23 +136,21 @@ class Store:
 
     # -- players --
     def register(self, name, ip):
-        now = time.time()
+        if not self.registrations.allow(who(ip)):
+            raise ApiError(429, "too many registrations from this address")
         with self.lock:
-            hist = [t for t in self.registered.get(ip, []) if now - t < 3600]
-            if len(hist) >= REGISTER_PER_IP_HOUR:
-                raise ApiError(429, "too many registrations from this address")
-            self.registered[ip] = hist + [now]
             pid, key = secrets.token_hex(8), secrets.token_urlsafe(24)
             self.db.execute("INSERT INTO players(id,name,key_hash,created) VALUES(?,?,?,?)",
-                            (pid, name, hashlib.sha256(key.encode()).hexdigest(), now))
+                            (pid, name, hashlib.sha256(key.encode()).hexdigest(), time.time()))
             self.db.commit()
             return pid, key
 
     def auth(self, key):
         if not key:
             raise ApiError(401, "missing X-Key")
-        row = self.db.execute("SELECT id,name FROM players WHERE key_hash=?",
-                              (hashlib.sha256(key.encode()).hexdigest(),)).fetchone()
+        with self.lock:
+            row = self.db.execute("SELECT id,name FROM players WHERE key_hash=?",
+                                  (hashlib.sha256(key.encode()).hexdigest(),)).fetchone()
         if not row:
             raise ApiError(401, "unknown key")
         return row
@@ -127,29 +170,50 @@ class Store:
 
     def create_match(self, pid, pname, ip, body):
         port = body.get("port")
-        if not isinstance(port, int) or not 1 <= port <= 65535:
+        if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
             raise ApiError(400, "port must be 1..65535")
         game = game_of(body.get("game"))
         with self.lock:
             self.expire()
-            if sum(1 for v in self.matches.values() if v["ip"] == ip and not v["closed"]) >= MAX_LISTINGS_PER_IP:
+            if sum(1 for v in self.matches.values() if who(v["ip"]) == who(ip) and not v["closed"]) >= MAX_LISTINGS_PER_IP:
                 raise ApiError(429, "too many listings from this address")
+            if len(self.matches) >= MAX_LISTINGS:
+                raise ApiError(503, "the list is full, try again later")
             mid = secrets.token_hex(6)
             self.matches[mid] = dict(
                 id=mid, host_id=pid, host_name=pname, ip=ip, port=port,
                 name=plain(body.get("name", ""), 32), rules=plain(body.get("rules", ""), 32),
                 version=plain(body.get("version", ""), 16), max_players=whole(body.get("max_players"), 2, MAX_PLAYERS, 2),
-                players=1, participants={pid}, expires=time.time() + MATCH_TTL, closed=0, finished=0,
+                players=1, participants={pid}, listed=time.time(), expires=time.time() + MATCH_TTL, closed=0, finished=0,
                 game=game, rematch=body.get("rematch") is True, open=True, round=0, round_at=0)
             return mid
 
     def host_match(self, mid, pid):
+        """The match, for its host only. (Called with the lock held.)"""
         v = self.matches.get(mid)
         if not v:
             raise ApiError(404, "no such match")
         if v["host_id"] != pid:
             raise ApiError(403, "not your match")
         return v
+
+    def heartbeat(self, mid, pid, body):
+        with self.lock:
+            self.expire()
+            v = self.host_match(mid, pid)
+            if v["closed"]:
+                raise ApiError(410, "listing closed")
+            v["expires"] = time.time() + MATCH_TTL
+            v["players"] = whole(body.get("players"), 1, v["max_players"], v["players"])
+            if isinstance(body.get("open"), bool):
+                v["open"] = body["open"]
+
+    def remove(self, mid, pid):
+        with self.lock:
+            v = self.host_match(mid, pid)
+            v["closed"] = v["closed"] or time.time()
+            v["finished"] = v["finished"] or v["closed"]
+            v["expires"] = 0
 
     def list_matches(self, version, game):
         with self.lock:
@@ -175,12 +239,16 @@ class Store:
         if outcome not in ("win", "loss", "draw"):
             raise ApiError(400, "outcome must be win, loss or draw")
         body = body or {}
-        stats = {k: whole(body.get(k), 0, 999999, 0) for k in STATS}
+        stats = {k: whole(body.get(k), 0, 10 ** 9, 0) for k in STATS}
+        if any(stats[k] > most for k, most in STATS.items()):
+            raise ApiError(400, "no match ends like that")
         with self.lock:
             self.expire()
             v = self.matches.get(mid)
             if not v or pid not in v["participants"]:
                 raise ApiError(404, "no such match for this player")
+            if stats["seconds"] > time.time() - v["listed"] + CLOCK_SLACK:
+                raise ApiError(400, "the match was not listed for that long")
             if v["rematch"]:
                 return self._report_round(v, pid, outcome, stats, whole(body.get("players"), 2, MAX_PLAYERS, 2))
             if self.db.execute("SELECT 1 FROM counted WHERE match_id=?", (mid,)).fetchone():
@@ -250,6 +318,10 @@ class Store:
         return change
 
     def profile(self, name, limit, game):
+        with self.lock:
+            return self._profile(name, limit, game)
+
+    def _profile(self, name, limit, game):
         r = self.db.execute("SELECT id,name,s.rating,s.wins,s.losses,s.draws,s.kills,s.deaths,s.seconds,s.best_ap FROM players "
                             "JOIN scores s ON s.player_id=id AND s.game=? WHERE name=? COLLATE NOCASE AND s.wins+s.losses+s.draws>0 "
                             "ORDER BY s.rating DESC LIMIT 1", (game, name)).fetchone()
@@ -262,9 +334,10 @@ class Store:
                     recent=[dict(opponent=o, outcome=oc, kills=ki, deaths=dt, seconds=s, ap=a, at=int(t)) for o, oc, ki, dt, s, a, t in hist])
 
     def leaderboard(self, limit, game):
-        rows = self.db.execute("SELECT name,s.rating,s.wins,s.losses,s.draws,s.kills,s.deaths,s.seconds,s.best_ap FROM scores s "
-                               "JOIN players ON id=s.player_id WHERE s.game=? AND s.wins+s.losses+s.draws>0 "
-                               "ORDER BY s.rating DESC, s.wins DESC LIMIT ?", (game, limit)).fetchall()
+        with self.lock:
+            rows = self.db.execute("SELECT name,s.rating,s.wins,s.losses,s.draws,s.kills,s.deaths,s.seconds,s.best_ap FROM scores s "
+                                   "JOIN players ON id=s.player_id WHERE s.game=? AND s.wins+s.losses+s.draws>0 "
+                                   "ORDER BY s.rating DESC, s.wins DESC LIMIT ?", (game, limit)).fetchall()
         return [dict(rank=i + 1, name=n, rating=r, wins=w, losses=l, draws=d, battles=w + l + d, kills=k, deaths=de,
                      seconds=sec, best_ap=ap) for i, (n, r, w, l, d, k, de, sec, ap) in enumerate(rows)]
 
@@ -283,9 +356,23 @@ def game_of(value):
     return value
 
 
+def asked(query, name, most, default):
+    """How many rows a request asks for."""
+    text = (query.get(name) or [""])[0]
+    if not text:
+        return default
+    if not re.fullmatch(r"[0-9]{1,6}", text):
+        raise ApiError(400, name + " must be a number")
+    return max(1, min(most, int(text)))
+
+
 def make_handler(store, trust_proxy):
+    requests = Limiter(REQUESTS_PER_IP_MINUTE, 60)
+
     class H(BaseHTTPRequestHandler):
         server_version = "ac4-server"
+        sys_version = ""
+        timeout = QUIET_TIMEOUT
 
         def log_message(self, *a):
             pass
@@ -304,14 +391,19 @@ def make_handler(store, trust_proxy):
             self.wfile.write(data)
 
         def body(self):
-            n = int(self.headers.get("Content-Length") or 0)
+            if self.headers.get("Transfer-Encoding"):
+                raise ApiError(411, "send a Content-Length")
+            lengths = self.headers.get_all("Content-Length") or ["0"]
+            if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,9}", lengths[0].strip()):
+                raise ApiError(400, "bad Content-Length")
+            n = int(lengths[0])
             if n > MAX_BODY:
                 raise ApiError(413, "body too large")
             if not n:
                 return {}
             try:
                 b = json.loads(self.rfile.read(n))
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise ApiError(400, "bad JSON")
             if not isinstance(b, dict):
                 raise ApiError(400, "body must be an object")
@@ -319,6 +411,8 @@ def make_handler(store, trust_proxy):
 
         def handle_any(self, method):
             try:
+                if not requests.allow(who(self.ip())):
+                    raise ApiError(429, "too many requests from this address")
                 u = urlparse(self.path)
                 parts = [p for p in u.path.split("/") if p]
                 q = parse_qs(u.query)
@@ -330,39 +424,27 @@ def make_handler(store, trust_proxy):
                 if method == "GET" and parts == ["health"]:
                     return self.send(200, {"ok": True})
                 if method == "GET" and parts == ["leaderboard"]:
-                    return self.send(200, store.leaderboard(max(1, min(100, int((q.get("limit") or ["50"])[0]))), game))
+                    return self.send(200, store.leaderboard(asked(q, "limit", 100, 50), game))
                 if method == "GET" and len(parts) == 2 and parts[0] == "pilots":
-                    return self.send(200, store.profile(parts[1], max(1, min(50, int((q.get("limit") or ["10"])[0]))), game))
-                if method == "GET" and parts == ["matches"]:
-                    return self.send(200, store.list_matches((q.get("version") or [""])[0], game))
+                    return self.send(200, store.profile(parts[1], asked(q, "limit", 50, 10), game))
                 if method == "POST" and parts == ["players"]:
                     name = str(self.body().get("name", "")).strip()
-                    if not NAME_RE.match(name):
+                    if not NAME_RE.fullmatch(name):
                         raise ApiError(400, "name: 1-24 letters, digits, space . _ -")
                     pid, k = store.register(name, self.ip())
                     return self.send(201, {"player_id": pid, "key": k})
                 pid, pname = store.auth(key)
+                if method == "GET" and parts == ["matches"]:         # (hosts' addresses: for players only)
+                    return self.send(200, store.list_matches((q.get("version") or [""])[0], game))
                 if method == "POST" and parts == ["matches"]:
                     return self.send(201, {"id": store.create_match(pid, pname, self.ip(), self.body()), "ttl": MATCH_TTL})
                 if len(parts) >= 2 and parts[0] == "matches":
                     mid = parts[1]
                     if len(parts) == 2 and method == "PUT":
-                        v = store.host_match(mid, pid)
-                        b = self.body()
-                        with store.lock:
-                            if v["closed"]:
-                                raise ApiError(410, "listing closed")
-                            v["expires"] = time.time() + MATCH_TTL
-                            v["players"] = whole(b.get("players"), 1, v["max_players"], v["players"])
-                            if isinstance(b.get("open"), bool):
-                                v["open"] = b["open"]
+                        store.heartbeat(mid, pid, self.body())
                         return self.send(200, {"ttl": MATCH_TTL})
                     if len(parts) == 2 and method == "DELETE":
-                        v = store.host_match(mid, pid)
-                        with store.lock:
-                            v["closed"] = v["closed"] or time.time()
-                            v["finished"] = v["finished"] or v["closed"]
-                            v["expires"] = 0
+                        store.remove(mid, pid)
                         return self.send(200, {"ok": True})
                     if len(parts) == 3 and parts[2] == "join" and method == "POST":
                         store.join(mid, pid)
@@ -372,9 +454,11 @@ def make_handler(store, trust_proxy):
                 raise ApiError(404, "not found")
             except ApiError as e:
                 self.send(e.code, {"error": e.msg})
+            except (TimeoutError, ConnectionError):
+                self.close_connection = True                         # (gone or too slow: nobody to answer)
             except Exception as e:  # never leak internals
+                print("error:", repr(e), flush=True)
                 self.send(500, {"error": "server error"})
-                print("error:", repr(e))
 
         do_GET = lambda self: self.handle_any("GET")
         do_POST = lambda self: self.handle_any("POST")
@@ -384,9 +468,53 @@ def make_handler(store, trust_proxy):
     return H
 
 
+class Server(ThreadingHTTPServer):
+    """Keeps the number and the life of connections within limits."""
+    daemon_threads = True
+    request_queue_size = 64
+    per_ip = MAX_CONNECTIONS_PER_IP    # (None behind a proxy: every connection is the proxy's)
+
+    def __init__(self, *args):
+        self.open_lock = threading.Lock()
+        self.open = {}         # socket -> (address, when it came)
+        super().__init__(*args)
+
+    def process_request(self, request, client_address):
+        ip = who(client_address[0])
+        with self.open_lock:
+            full = len(self.open) >= MAX_CONNECTIONS or (
+                self.per_ip is not None and sum(1 for a, _ in self.open.values() if a == ip) >= self.per_ip)
+            if not full:
+                self.open[request] = (ip, time.monotonic())
+        if full:
+            return self.shutdown_request(request)
+        super().process_request(request, client_address)
+
+    def shutdown_request(self, request):
+        with self.open_lock:
+            self.open.pop(request, None)
+        super().shutdown_request(request)
+
+    def service_actions(self):
+        """(Called about twice a second.) Cuts off connections that have lasted too long, however busy they look."""
+        now = time.monotonic()
+        with self.open_lock:
+            for request, (_, since) in self.open.items():
+                if now - since > CONNECTION_LIFE:
+                    try:
+                        request.shutdown(socket.SHUT_RDWR)         # (its thread wakes up and closes it)
+                    except OSError:
+                        pass
+
+    def handle_error(self, request, client_address):
+        pass                   # (a connection that broke off; what goes wrong in a request is printed by the handler)
+
+
 def serve(port=8080, db="leaderboard.db", trust_proxy=False, host="0.0.0.0"):
     store = Store(db)
-    srv = ThreadingHTTPServer((host, port), make_handler(store, trust_proxy))
+    srv = Server((host, port), make_handler(store, trust_proxy))
+    if trust_proxy:
+        srv.per_ip = None
     return srv, store
 
 

@@ -337,6 +337,24 @@ std::string PlayerKey(const std::string& server, std::string* error) {
   return key;
 }
 
+// A request with this player's key, which is left in *key. A key the server does not know any more (its data was reset) is
+// replaced and the request made once more. Status 0 and *error set: there is no key to be had.
+HttpReply HttpWithKey(const std::string& method, const std::string& server, const std::string& path, const std::string& body,
+                      std::string* key, std::string* error) {
+  *key = PlayerKey(server, error);
+  if (key->empty()) return {};
+  HttpReply r = Http(method, server, path, *key, body);
+  if (r.status != 401) return r;
+  REXLOG_INFO("[ac4] online: {} does not know this player any more: registering again", server);
+  {
+    std::lock_guard<std::mutex> lock(g_key_mutex);
+    std::error_code ec;
+    if (const auto root = OnlineDir(); !root.empty()) std::filesystem::remove(root / "online_key.txt", ec);
+  }
+  *key = PlayerKey(server, error);
+  return key->empty() ? HttpReply{} : Http(method, server, path, *key, body);
+}
+
 void AskConnect(bool host, const std::string& error);
 void SearchDone(uint32_t ip, int port);
 
@@ -372,11 +390,9 @@ void SearchServer(Ac4ConnectResult c) {
   const bool quick = g_quick.load();
   std::thread([c, quick]() {
     const std::string server = ServerBase(c.server);
-    std::string err;
-    const std::string key = PlayerKey(server, &err);
-    HttpReply r;
+    std::string key, err;
+    const HttpReply r = HttpWithKey("GET", server, std::string("/v1/matches?version=") + kProtocol, "", &key, &err);
     if (!key.empty()) {
-      r = Http("GET", server, std::string("/v1/matches?version=") + kProtocol, key, "");
       if (r.status != 200) err = r.status == 0 ? "The server did not answer" : "The server answered " + std::to_string(r.status);
     }
     std::vector<std::string> ids;
@@ -508,11 +524,10 @@ void ListOnServer(Ac4ConnectResult c) {
   const int gen = ++g_list_gen;
   std::thread([c, gen]() {
     const std::string server = ServerBase(c.server);
-    std::string err;
-    const std::string key = PlayerKey(server, &err);
+    std::string key, err;
+    const HttpReply r = HttpWithKey("POST", server, "/v1/matches",
+                                    "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + kProtocol + "\", \"max_players\": 2}", &key, &err);
     if (key.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", err); return; }
-    const HttpReply r = Http("POST", server, "/v1/matches", key,
-                             "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + kProtocol + "\", \"max_players\": 2}");
     const std::string id = JsonValue(r.body, "id");
     if (r.status != 201 || id.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed (status {})", r.status); return; }
     REXLOG_INFO("[ac4] online: matchmaking: listed as {} on {}", id, server);

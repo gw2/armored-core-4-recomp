@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.36
+
+The matchmaking server is made for the open internet.
+
+- The match list, which has the hosts' addresses, is for registered players only.
+- Limits for each address (an IPv6 /64 counts as one): 240 requests a minute, 16 connections, 3 listings, 20 registrations an hour. At most 256 connections and 2000 listings in all.
+- A connection that sends nothing for 10 seconds, or lasts longer than 30, is cut off. A bad, doubled or missing Content-Length is refused.
+- A report that no match allows is refused: more than 99 kills or deaths, more than 99999 AP, or a longer match than the time since it was listed.
+- Every reading of the database is under the same lock as the writing.
+- The game registers again by itself when the server no longer knows its key.
+- 22 tests (`python -I server/test_server.py`). Not on the test server yet.
+
 ## 0.5.35
 
 ONLINE reports the result the game decided.

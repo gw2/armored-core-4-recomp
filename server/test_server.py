@@ -1,5 +1,5 @@
 """Tests for ac4_server.py: python -I server/test_server.py (starts a server on a free port)."""
-import json, os, sqlite3, sys, tempfile, threading, unittest, urllib.request, urllib.error
+import json, os, socket, sqlite3, sys, tempfile, threading, time, unittest, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(__file__))
 import ac4_server
 
@@ -26,6 +26,12 @@ class ServerTest(unittest.TestCase):
     def tearDown(self):
         self.srv.shutdown(); self.srv.server_close(); self.store.db.close(); self.tmp.cleanup()
 
+    def listed(self, query=""):
+        """The match list, as a registered player sees it."""
+        if not getattr(self, "looker", None):
+            self.looker = self.player("Looker")[1]
+        return call(self.base, "GET", "/v1/matches" + query, None, self.looker)
+
     def player(self, name):
         c, r = call(self.base, "POST", "/v1/players", {"name": name})
         self.assertEqual(c, 201)
@@ -35,36 +41,36 @@ class ServerTest(unittest.TestCase):
         _, k = self.player("Host")
         c, m = call(self.base, "POST", "/v1/matches", {"port": 5003, "name": "m", "version": "1"}, k)
         self.assertEqual(c, 201)
-        c, lst = call(self.base, "GET", "/v1/matches")
+        c, lst = self.listed()
         self.assertEqual([x["id"] for x in lst], [m["id"]])
         self.assertEqual(lst[0]["host"], "127.0.0.1"); self.assertEqual(lst[0]["port"], 5003)
-        self.assertEqual(call(self.base, "GET", "/v1/matches?version=2")[1], [])
+        self.assertEqual(self.listed("?version=2")[1], [])
         self.assertEqual(call(self.base, "PUT", "/v1/matches/" + m["id"], {"players": 2}, k)[0], 200)
-        self.assertEqual(call(self.base, "GET", "/v1/matches")[1], [])          # full (2 of 2)
+        self.assertEqual(self.listed()[1], [])          # full (2 of 2)
         self.assertEqual(call(self.base, "DELETE", "/v1/matches/" + m["id"], None, k)[0], 200)
-        self.assertEqual(call(self.base, "GET", "/v1/matches")[1], [])
+        self.assertEqual(self.listed()[1], [])
 
     def test_join_fills_the_match(self):
         _, kh = self.player("Host")
         _, kj = self.player("Joiner")
         m = call(self.base, "POST", "/v1/matches", {"port": 5003, "version": "1"}, kh)[1]
-        self.assertEqual(call(self.base, "GET", "/v1/matches")[1][0]["players"], 1)
+        self.assertEqual(self.listed()[1][0]["players"], 1)
         self.assertEqual(call(self.base, "POST", "/v1/matches/" + m["id"] + "/join", None, kj)[0], 200)
-        self.assertEqual(call(self.base, "GET", "/v1/matches")[1], [])          # full: off the list
+        self.assertEqual(self.listed()[1], [])          # full: off the list
         self.assertEqual(call(self.base, "PUT", "/v1/matches/" + m["id"], {}, kh)[0], 200)  # (a plain heartbeat keeps it full)
-        self.assertEqual(call(self.base, "GET", "/v1/matches")[1], [])
+        self.assertEqual(self.listed()[1], [])
 
     def test_free_text_is_plain(self):
         _, k = self.player("Host")
         call(self.base, "POST", "/v1/matches", {"port": 5003, "name": 'a"}{b\\ c', "rules": "<x>"}, k)
-        m = call(self.base, "GET", "/v1/matches")[1][0]
+        m = self.listed()[1][0]
         self.assertEqual((m["name"], m["rules"]), ("ab c", "x"))
 
     def test_listing_expires(self):
         _, k = self.player("Host")
         _, m = call(self.base, "POST", "/v1/matches", {"port": 5003}, k)
         self.store.matches[m["id"]]["expires"] = 0
-        self.assertEqual(call(self.base, "GET", "/v1/matches")[1], [])
+        self.assertEqual(self.listed()[1], [])
 
     def test_auth_and_validation(self):
         self.assertEqual(call(self.base, "POST", "/v1/matches", {"port": 1})[0], 401)
@@ -98,6 +104,7 @@ class ServerTest(unittest.TestCase):
         for round_, (oa, ob) in enumerate([("win", "loss"), ("draw", "draw")]):
             m = call(self.base, "POST", "/v1/matches", {"port": 5003 + round_}, ka)[1]["id"]
             call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+            self.store.matches[m]["listed"] -= 300                                    # (long enough ago for the match to have been played)
             call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": oa, "kills": 1, "deaths": 0, "seconds": 90, "ap": 12000}, ka)
             r = call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": ob, "kills": 0, "deaths": 1, "seconds": 90, "ap": "x"}, kb)[1]
             self.assertEqual(r["status"], "counted")
@@ -110,6 +117,7 @@ class ServerTest(unittest.TestCase):
         _, ka = self.player("Alpha"); _, kb = self.player("Bravo")
         m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
         call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+        self.store.matches[m]["listed"] -= 300
         call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": "win", "kills": 1, "seconds": 74, "ap": 45670}, ka)
         call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": "loss", "deaths": 1, "seconds": 74, "ap": 0}, kb)
         c, p = call(self.base, "GET", "/v1/pilots/alpha")
@@ -140,9 +148,9 @@ class ServerTest(unittest.TestCase):
         _, ka = self.player("Alpha"); _, kb = self.player("Bravo")
         four = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
         answer = call(self.base, "POST", "/v1/matches", {"port": 5004, "game": "acfa"}, ka)[1]["id"]
-        self.assertEqual([m["id"] for m in call(self.base, "GET", "/v1/matches")[1]], [four])      # (no game named: Armored Core 4)
-        self.assertEqual([m["id"] for m in call(self.base, "GET", "/v1/matches?game=acfa")[1]], [answer])
-        self.assertEqual(call(self.base, "GET", "/v1/matches?game=other")[0], 400)
+        self.assertEqual([m["id"] for m in self.listed()[1]], [four])      # (no game named: Armored Core 4)
+        self.assertEqual([m["id"] for m in self.listed("?game=acfa")[1]], [answer])
+        self.assertEqual(self.listed("?game=other")[0], 400)
         self.assertEqual(call(self.base, "POST", "/v1/matches", {"port": 5003, "game": "other"}, ka)[0], 400)
         call(self.base, "POST", f"/v1/matches/{answer}/join", None, kb)
         self.result(answer, ka, "win"); self.assertEqual(self.result(answer, kb, "loss"), "counted")
@@ -154,7 +162,7 @@ class ServerTest(unittest.TestCase):
     def test_rematch_room(self):
         _, ka = self.player("Alpha"); _, kb = self.player("Bravo"); _, kc = self.player("Charlie")
         m = call(self.base, "POST", "/v1/matches", {"port": 5003, "game": "acfa", "rematch": True, "max_players": 2}, ka)[1]["id"]
-        listed = lambda: [x["players"] for x in call(self.base, "GET", "/v1/matches?game=acfa")[1]]
+        listed = lambda: [x["players"] for x in self.listed("?game=acfa")[1]]
         put = lambda **b: call(self.base, "PUT", "/v1/matches/" + m, b, ka)[0]
         call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
         self.assertEqual(listed(), [1])                                    # (its host says how many are there)
@@ -211,6 +219,99 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(store.profile("Alpha", 5, "ac4")["recent"][0]["opponent"], "Bravo")
             self.assertEqual(store.leaderboard(10, "acfa"), [])
             store.db.close()
+
+    # -- what a stranger on the internet can do --
+    def raw(self, data, wait=5):
+        """Sends bytes as they are; the answer's status (None: the connection was closed without one)."""
+        with socket.create_connection(self.srv.server_address, timeout=wait) as s:
+            s.sendall(data)
+            got = b""
+            try:
+                while b"\r\n" not in got:
+                    part = s.recv(4096)
+                    if not part:
+                        return None
+                    got += part
+            except ConnectionError:
+                return None
+            return int(got.split()[1])
+
+    def test_addresses_are_for_players_only(self):
+        _, k = self.player("Host")
+        call(self.base, "POST", "/v1/matches", {"port": 5003}, k)
+        for key in (None, "nope"):
+            c, r = call(self.base, "GET", "/v1/matches", None, key)
+            self.assertEqual(c, 401); self.assertNotIn("host", json.dumps(r))
+        self.assertEqual(len(self.listed()[1]), 1)
+
+    def test_bad_bodies(self):
+        _, k = self.player("Host")
+        head = ("POST /v1/matches HTTP/1.1\r\nHost: x\r\nX-Key: %s\r\n" % k).encode()
+        for length in (b"-1", b"abc", b"1e3", b"5, 5", b"+5", b"99999999999999999999"):
+            self.assertEqual(self.raw(head + b"Content-Length: " + length + b"\r\n\r\n{}"), 400, length)
+        self.assertEqual(self.raw(head + b"Content-Length: 2\r\nContent-Length: 4\r\n\r\n{}  "), 400)
+        self.assertEqual(self.raw(head + b"Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n"), 411)
+        self.assertEqual(self.raw(head + b"Content-Length: 5000\r\n\r\n"), 413)
+        for body in (b"[1]", b"{", b"\xff\xfe", b"[" * 4000):
+            self.assertEqual(self.raw(head + b"Content-Length: %d\r\n\r\n" % len(body) + body), 400, body[:10])
+        for query in ("limit=x", "limit=-5", "limit=1e9"):
+            self.assertEqual(call(self.base, "GET", "/v1/leaderboard?" + query)[0], 400)
+        self.assertEqual(call(self.base, "GET", "/v1/health")[0], 200)
+
+    def test_slow_connections_are_cut_off(self):
+        old = ac4_server.CONNECTION_LIFE
+        ac4_server.CONNECTION_LIFE = 1
+        try:
+            with socket.create_connection(self.srv.server_address, timeout=10) as s:
+                start = time.monotonic()
+                with self.assertRaises(OSError):                # (a byte now and then, for ever)
+                    while time.monotonic() - start < 8:
+                        s.sendall(b"G")
+                        time.sleep(0.2)
+                self.assertLess(time.monotonic() - start, 5)
+        finally:
+            ac4_server.CONNECTION_LIFE = old
+
+    def test_connections_per_address(self):
+        idle = [socket.create_connection(self.srv.server_address, timeout=5) for _ in range(ac4_server.MAX_CONNECTIONS_PER_IP)]
+        try:
+            deadline = time.monotonic() + 5
+            while len(self.srv.open) < len(idle) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertIsNone(self.raw(b"GET /v1/health HTTP/1.0\r\n\r\n"))
+        finally:
+            for s in idle:
+                s.close()
+        deadline = time.monotonic() + 5
+        while self.srv.open and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(self.raw(b"GET /v1/health HTTP/1.0\r\n\r\n"), 200)
+
+    def test_requests_per_address(self):
+        codes = {call(self.base, "GET", "/v1/health")[0] for _ in range(ac4_server.REQUESTS_PER_IP_MINUTE)}
+        self.assertEqual(codes, {200})
+        self.assertEqual(call(self.base, "GET", "/v1/health")[0], 429)
+
+    def test_limiter_forgets(self):
+        lim = ac4_server.Limiter(1, 0.05)
+        self.assertTrue(lim.allow("a")); self.assertFalse(lim.allow("a"))
+        time.sleep(0.06)
+        self.assertTrue(lim.allow("b")); self.assertEqual(list(lim.calls), ["b"])
+
+    def test_one_address(self):
+        self.assertEqual(ac4_server.who("2001:db8:1:2:3::4"), ac4_server.who("2001:db8:1:2::9"))
+        self.assertNotEqual(ac4_server.who("2001:db8:1:2::9"), ac4_server.who("2001:db8:1:3::9"))
+        self.assertEqual(ac4_server.who("::ffff:192.0.2.1"), "192.0.2.1")
+
+    def test_impossible_results(self):
+        _, ka = self.player("Alpha"); _, kb = self.player("Bravo")
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
+        call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+        path = f"/v1/matches/{m}/result"
+        for lie in ({"kills": 100}, {"deaths": 5000}, {"ap": 100000}, {"seconds": 86401}, {"seconds": 600}):
+            self.assertEqual(call(self.base, "POST", path, dict(lie, outcome="win"), ka)[0], 400, lie)
+        self.assertEqual(self.result(m, ka, "win", kills=1, seconds=30, ap=45670), "waiting for the other player")
+        self.assertEqual(self.result(m, kb, "loss", deaths=1, seconds=30), "counted")
 
 
 if __name__ == "__main__":
