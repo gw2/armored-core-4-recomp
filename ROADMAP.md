@@ -202,6 +202,16 @@ Plan (decided 2026-11-14):
 - [ ] Stand in for the Live services the lobby depends on if they turn out to be needed (profile sign-in, "latest regulations" gate)
 - [ ] Two real PCs: a full match (a real LAN broadcast is untested; ac4_net_ip / ac4_net_peers are for two copies on one PC, with nothing set the PC's LAN address is used). Also not watched on one PC: the other AC on screen during a fight
 
+Open, added 2026-12-14. Connection and its tests:
+
+- [ ] Both ports: run the strangers connection test (`tests/tunnel/strangers.py`) again; there is no result for the current code
+- [ ] The two-copy test script (`tools/mp2.ps1`): CUSTOM MATCH through a server still stops at the match list
+- [ ] Windows Firewall has two Block rules on the AC4 test build, which will likely stop another PC from joining a match: settle this before the test with two PCs
+
+The server:
+
+- [ ] A guide for whoever runs a server, for the choice between DuckDNS and the public IP address
+
 Feasibility: the riskiest milestone. The game's netcode was written for Xbox
 Live peer-to-peer sessions, and none of that is tested in this port. Treat it
 as a research project first; it may turn out to be impractical.
@@ -215,6 +225,7 @@ Goal: players can change the game without touching the original files.
 - [ ] Document the formats worth modding (regulation archives, part parameters, text)
 - [ ] Custom regulation files selectable from the Regulations menu
 - [ ] Possibly: script or code hooks for mods
+- [ ] Both ports: one mods folder that serves both games
 
 Feasibility: the file-override part is realistic and shares its mechanism with
 the regulation redirect in 0.2. Anything beyond that is open-ended.
@@ -231,6 +242,17 @@ Besides the milestones above, 1.0 needs:
 - [x] Player-facing instructions (PLAYING.md; the online router step is untested)
 - [ ] Flip the default of `ac4_skip_logos` to false for the release (it is on for now while testing; the logos are part of the
       original game, so a release should play them unless the player turns the skip on)
+
+Added 2026-12-14. Testing:
+
+- [ ] Both ports: automated test runs on the PC the ports are made on
+- [ ] Both ports: testing with controllers other than Xbox pads, and with AMD or Intel graphics
+
+Release:
+
+- [ ] Licensing: AC4 downloads a regulation file from archive.org by default, from an upload by a third party; not decided yet
+- [ ] Four lines in the changelog and this roadmap still contain a personal folder path
+- [ ] Both ports: finish the Facebook post
 
 ## Minor backlog
 
@@ -270,6 +292,12 @@ Small items that become 0.x.y releases as they are done.
 - [ ] On-screen keyboard (ac4_keyboard.cpp): checked with the pad, mouse and PC keyboard (SHIFT, Esc cancel, Enter accept, mouse OK); the game has one call site for it (sub_821A23D8), so AC NAME is the only caller seen. Not checked: a second pad typing for player 2.
 - [ ] Investigate enemies disappearing at a distance (shelved, see "Notes: distant enemies disappearing" below)
 - [ ] Re-test the entries removed from `ac4_functions.toml` if a "missing function" crash appears
+
+Added 2026-12-14. Shared code and tools:
+
+- [ ] Both ports: one shared core (input, performance overlay, relaunch, user data, crash log and notices)
+- [ ] Bring For Answer's frame profiler, and maybe its settings page, to AC4
+- [ ] Both ports: decide whether the nightly job fixes clashes that are only in the changelog
 
 ## Notes: distant enemies disappearing
 
