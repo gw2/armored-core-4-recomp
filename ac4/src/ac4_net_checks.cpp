@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include <rex/hook.h>
+#include <rex/logging.h>
 #include <rex/ppc.h>
 
 #ifdef AC4_NET_FUZZ
@@ -12,6 +13,8 @@
 #endif
 
 REX_EXTERN(__imp__sub_821A4FF0);  // NRSession::Receive(player, type, to, size*, when*): the size is the room there is
+REX_EXTERN(__imp__sub_824B4160);  // Match::Receive(player, type, to, room)
+REX_EXTERN(__imp__sub_824B4120);  // Match::PlayerAt(place)
 REX_EXTERN(__imp__sub_821D8028);  // NRSocket::Receive(player, message**, size*): a whole message in memory of its own
 REX_EXTERN(__imp__sub_821DFB38);  // NRVDPSocket::Receive, the same
 
@@ -19,6 +22,9 @@ namespace {
 
 uint32_t Be16(const uint8_t* base, uint32_t a) { return (uint32_t(base[a]) << 8) | base[a + 1]; }
 uint32_t Be32(const uint8_t* base, uint32_t a) { return (Be16(base, a) << 16) | Be16(base, a + 2); }
+void Put32(uint8_t* base, uint32_t a, uint32_t v) {
+  for (int i = 0; i < 4; ++i) base[a + i] = uint8_t(v >> (24 - 8 * i));
+}
 
 template <typename Receive>
 void ReceiveOne(PPCContext& ctx, uint8_t* base, Receive receive) {
@@ -50,6 +56,29 @@ REX_HOOK_RAW(sub_821A4FF0) {
   // In the lobby, type 0 is a player's record. It starts with the name, 24 letters that are copied as far as the 0 at their end.
   const bool lobby = reader == 0x824C36C4 || reader == 0x824C371C || reader == 0x824C3970 || reader == 0x824C3A04;
   if (lobby && type == 0) base[to + 0x2E] = base[to + 0x2F] = 0;
+}
+
+// In a match, the message with room for 168 bytes is the result one player worked out: how many players, and 20 bytes for each with the place
+// of another at +12. The reader has room for 8 and believes both numbers.
+REX_HOOK_RAW(sub_824B4160) {
+  constexpr uint32_t kResult = 0x402, kResultSize = 0xA8, kPlayers = 8;
+  const uint32_t type = ctx.r5.u32, to = ctx.r6.u32, room = ctx.r7.u32;
+  __imp__sub_824B4160(ctx, base);
+  if (ctx.r3.u32 == 0 || type != kResult || room != kResultSize) return;
+  const uint32_t players = Be32(base, to);
+  if (players > kPlayers) {
+    REXLOG_WARN("[ac4] net: a result for {} players dropped", players);
+    std::memset(base + to, 0, 4);  // (none yet)
+    ctx.r3.u64 = 0;
+    return;
+  }
+  for (uint32_t i = 0; i < players; ++i)
+    if (const uint32_t place = to + 4 + i * 20 + 12; Be32(base, place) >= kPlayers) Put32(base, place, i);
+}
+
+REX_HOOK_RAW(sub_824B4120) {
+  if (ctx.r4.u32 >= 8) ctx.r4.u64 = 0;
+  __imp__sub_824B4120(ctx, base);
 }
 
 // The answer to a search, from anybody whose address is searched at: 1, the search's number 8, the host 0x44, the size of what follows 4,
