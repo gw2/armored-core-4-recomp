@@ -290,7 +290,11 @@ REX_HOOK_RAW(sub_82960658) {
   if (On()) REXLOG_INFO("[ac4] net: sendto({}, {} bytes to {}) = {}{} (host error {}) : {}", s, len, Addr(base, to), ctx.r3.s32, proxied ? " via proxy socket" : "", err, Hex(base, buf, len));
 }
 
-REX_HOOK_RAW(sub_82960638) {
+// What a search gets back is looked at before the game sees it (ac4_net_checks.cpp).
+bool Ac4SearchAnswerMakesSense(const uint8_t* p, uint32_t size);
+constexpr uint32_t kSearchReads = 0x821D9DA4;  // where the game's search fetches an answer
+
+static void ReceiveDatagram(PPCContext& ctx, uint8_t* base) {
   const uint32_t s = ctx.r3.u32, buf = ctx.r4.u32, size = ctx.r5.u32, from = ctx.r7.u32;
   if (tunnel::IsOpen()) {  // ONLINE
     uint32_t ip = 0;
@@ -317,12 +321,28 @@ REX_HOOK_RAW(sub_82960638) {
     ctx.r3.s64 = -1;
     return;
   }
-  __imp__sub_82960638(ctx, base);
+  // An empty datagram is dropped: the game sends none, and takes one for a connection that ended. From an address it does not know, that is a
+  // fatal error ("Got completion from unknown destination").
+  const PPCContext asked = ctx;
+  do {
+    ctx = asked;
+    __imp__sub_82960638(ctx, base);
+  } while (ctx.r3.s32 == 0 && size != 0);
   const int32_t r = ctx.r3.s32;
   // The SDK stores the sender's port already in network order into a big-endian field, so the game would read it byte-swapped
   // (5003 as 35603). Swap it back.
   if (r > 0 && from) std::swap(base[from + 2], base[from + 3]);
   if (On() && r > 0) REXLOG_INFO("[ac4] net: recvfrom({}) = {} bytes from {} : {}", s, r, Addr(base, from), Hex(base, buf, uint32_t(r)));
+}
+
+REX_HOOK_RAW(sub_82960638) {
+  const PPCContext asked = ctx;
+  for (;;) {
+    ReceiveDatagram(ctx, base);
+    if (ctx.r3.s32 <= 0 || uint32_t(asked.lr) != kSearchReads || Ac4SearchAnswerMakesSense(base + asked.r4.u32, ctx.r3.u32)) return;
+    REXLOG_WARN("[ac4] net: the answer to a search makes no sense, {} bytes dropped", ctx.r3.s32);
+    ctx = asked;
+  }
 }
 
 REX_HOOK_RAW(sub_827B7E18) {
