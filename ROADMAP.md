@@ -37,6 +37,20 @@ Status values: Not started · Researching · In progress · Done · Dropped.
 
 ---
 
+## To do (2026-12-14)
+
+1. **HTTPS:** hosts choose either DuckDNS (set up once with a name and token, automatic after that) or their public IP. Both games use HTTPS either way, followed by a real HTTPS test against the NAS.
+2. **Retest online features over HTTPS:** every online and server feature in both games, against the NAS.
+3. **Tests for everything:** list every feature in both games, write the missing tests including every menu option, run them all on the current versions, and re-fuzz For Answer's final build.
+4. **Open bug:** AC4 PAINT layer rows can ignore the mouse.
+5. **Anti-cheat:** stop players stealing wins, make same-IP matches unrated, give fewer points for replaying the same opponent, require unique names, and cross-check match length and AP.
+6. **Server admin tools:** ban a pilot, remove a result, reset a lost key.
+7. **Wider testing:** two separate PCs, and more than two players online.
+8. **Release rule:** nothing goes public until it passes all tests, so AC4 0.5.40 and For Answer 0.5.28 are held.
+9. **Known gaps:** traffic between players isn't encrypted, and there's no in-match cheat detection.
+
+---
+
 ## 0.1 – Playable base port (done)
 
 - [x] Recompile `default.xex`, boot, intro, title, save and load
