@@ -1,0 +1,35 @@
+# Going through the menus with a virtual pad, reading where the highlight is from the game's log instead of guessing (on top of nav.ps1).
+# The game must run with --ac4_log_state=true. NAV_PID and NAV_LOG name one of two copies, NAV_PAD its pad (tools\pads.ps1).
+#
+#   Ac4-Focus                    the id (hex) of the highlighted button of the dialog in front
+#   Ac4-WaitFocus <ids> [sec]    $true once it is one of these
+#   Ac4-FocusTo <id> [key]       press <key> (default down) until it is
+#   Ac4-WaitLog <regex> [sec]    $true once the log has such a line
+. "$PSScriptRoot\nav.ps1"
+$script:Ac4Log = if ($env:NAV_LOG) { $env:NAV_LOG } else { "$script:Root\ac4\run.log" }
+function Ac4-Focus {
+    $line = Select-String -Path $script:Ac4Log -Pattern 'state: top=.* focus=([0-9A-F]+)' -ErrorAction SilentlyContinue | Select-Object -Last 1
+    if ($line) { return $line.Matches[0].Groups[1].Value }
+    return ''
+}
+function Ac4-WaitFocus([string[]]$Ids, [int]$Seconds = 20) {
+    $end = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $end) { if ($Ids -contains (Ac4-Focus)) { return $true }; Start-Sleep -Milliseconds 250 }
+    return $false
+}
+function Ac4-FocusTo([string]$Id, [string]$Key = 'down', [int]$Max = 16) {
+    for ($i = 0; $i -lt $Max; $i++) {
+        if ((Ac4-Focus) -eq $Id) { return $true }
+        Nav-Keys $Key
+        Start-Sleep -Milliseconds 350
+    }
+    return ((Ac4-Focus) -eq $Id)
+}
+function Ac4-WaitLog([string]$Pattern, [int]$Seconds = 30) {
+    $end = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $end) {
+        if (Select-String -Path $script:Ac4Log -Pattern $Pattern -Quiet -ErrorAction SilentlyContinue) { return $true }
+        Start-Sleep -Milliseconds 250
+    }
+    return $false
+}
