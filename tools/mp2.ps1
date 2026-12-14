@@ -3,7 +3,11 @@
 #   mp2.ps1            launch both and drive A to the lobby and B to ENTER MATCH
 #   mp2.ps1 -Online    the same through the ONLINE button: no peer list; A presses ONLINE with no address (host), B presses ONLINE with
 #                      A's address (127.0.0.1) and ENTER MATCH.
-# Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1280x720 and share the mouse, so do not touch it meanwhile.
+#   ... -NoForm        without the connect form (-Server http://... : through that server instead of by address)
+#   ... -Ready         then READY on both and START: the match
+#   ... -Mouse         the old way, with the mouse, for tests of the mouse: do not touch it meanwhile
+# Each copy has a virtual controller of its own.
+# Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1280x720, side by side, and need not be in front.
 param([switch]$NoEnter, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive)
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
@@ -33,6 +37,7 @@ if ($DefaultA) { $extraA += "--user_data_root=$user/ac4_prof_a", "--log_file=$us
 . "$PSScriptRoot\ac4_pad.ps1"
 $slots = if ($Mouse) { @(-1, -1) } else { Nav-PadsStart 2 }
 $extraA += "--ac4_test_pad=$($slots[0])"; $extraB += "--ac4_test_pad=$($slots[1])"
+if (-not $DefaultA) { $extraA += "--log_file=`"$($root -replace '\\','/')/ac4/run.log`"", '--log_level=debug' }   # (on the player's own settings the log would be with the saves)
 $a = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + '--ac4_net_ip=127.0.0.1' + $extraA)
 Start-Sleep -Seconds 12
 $b = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + "--user_data_root=$user/ac4_prof_b", "--log_file=$user/ac4_prof_b/b.log", '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', '--ac4_net_ip=127.0.0.2', '--ac4_xuid_offset=1' + $extraB)
@@ -51,11 +56,13 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
     function Go([string]$Id, [string[]]$Then = @(), [int]$Seconds = 20, [string]$Key = 'down') {
         if ($Id -and -not (Ac4-FocusTo $Id $Key)) { Nav-Shot "mp2_stuck_$which" | Out-Null; throw "${which}: could not reach $Id (highlight on $(Ac4-Focus), work\mp2_stuck_$which.png)" }
         Nav-Keys 'space'
+        # (a page that has just come up does not listen yet: press again if the highlight stays where it was)
+        if ($Id -and $Then -and -not (Ac4-WaitFocus $Then 6) -and (Ac4-Focus) -eq $Id) { Nav-Keys 'space' }
         if ($Then -and -not (Ac4-WaitFocus $Then $Seconds)) { Nav-Shot "mp2_stuck_$which" | Out-Null; throw "${which}: after $Id the highlight is on $(Ac4-Focus), not on $Then (work\mp2_stuck_$which.png)" }
         Start-Sleep -Milliseconds 700
     }
     # Buttons: MULTIPLAYER 1B58 ONLINE, 1B59 SYSTEM LINK. ONLINE 1B6D PLAYER MATCH; its page 1B7A QUICK MATCH, 1B76 CUSTOM MATCH, 1B77 CREATE MATCH.
-    # The form's OK 1B84. Lobby 1B8A READY, then START.
+    # The form's OK 1B84. SYSTEM LINK 1B78 ENTER MATCH, 1B79 CREATE MATCH. Lobby 1B8A READY, then START.
     foreach ($which in 'A', 'B') {
         . Use-Pad $which
         # START goes past the logos and the opening, and then past PRESS START BUTTON.
@@ -69,14 +76,14 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         if ((Ac4-Focus) -ne '1B58') { "${which}: MULTIPLAYER did not come up (highlight on $(Ac4-Focus))"; return }
         Start-Sleep -Seconds 1
         "${which}: at MULTIPLAYER"
-        if ($Online) { Go '1B58' @('1B6C', '1B6D'); Go '1B6D' @('1B7A', '1B76', '1B77') } else { Go '1B59' @('1B76', '1B77', '1B7A') }
+        if ($Online) { Go '1B58' @('1B6C', '1B6D'); Go '1B6D' @('1B7A', '1B76', '1B77') } else { Go '1B59' @('1B78', '1B79') }
         if ($which -eq 'A') {
-            Go '1B77' @('1B81', '1B84') 30
+            Go $(if ($Online) { '1B77' } else { '1B79' }) @('1B81', '1B84') 30
             Go '1B84' @('1B8A') 30
             "A: in the lobby"
             Nav-Shot 'mp2_a' | Out-Null
         } elseif (-not $NoEnter) {
-            Go $(if ($Online -and $Quick) { '1B7A' } else { '1B76' })
+            if (-not $Online) { Start-Sleep -Seconds 2; Go '1B78' @('1B8A') 45 } else { Go $(if ($Quick) { '1B7A' } else { '1B76' }) }
             if (-not (Ac4-WaitFocus @('1B8A') 30)) { Nav-Shot 'mp2_stuck_B' | Out-Null; "B: not in the lobby (highlight on $(Ac4-Focus), work\mp2_stuck_B.png)"; return }
             "B: in the lobby"
             Start-Sleep -Seconds 2

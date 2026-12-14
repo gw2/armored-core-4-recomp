@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.40
+
+What other players send is checked before the game uses it. The game's own network code was written for friends in one room and believed the
+lengths, numbers and texts it was sent. It plays with 0.5.39: nothing that a game sends has changed.
+
+- A host could close the game of everybody who searched for a match, with an answer that claims more than it has. Answers to a search are
+  looked through first, and one that makes no sense is dropped.
+- Also gone: an empty datagram and a match result for more than 8 players, which closed another player's game, and a movement state that does
+  not exist for the other player's AC (found in For Answer, which shares the code).
+- A pilot's name ends where its room does, and what a short message leaves out is 0 instead of what the last one said.
+- Any crash now writes where it happened to the log, not only one kind.
+- `tests/tunnel/fuzz_proxy.py` corrects the game's checksum after damaging a message: before, the game threw nearly all of the damage away.
+  A build configured with `AC4_NET_FUZZ` (never one for playing) damages messages after they were put together and makes up new ones.
+- Tests with two copies use virtual controllers, one for each copy (`ac4_test_pad`), instead of the mouse, and put the two windows side by
+  side. `-Mouse` is the old way.
+- Watched, two copies on one PC: a match to its results through a local server (WON and LOST agree, counted) and a SYSTEM LINK lobby.
+  With damaged messages: 9 runs in a night without a crash, before the movement state's check, which For Answer's runs tried. Not tried:
+  two PCs, and more than two players.
+
 ## 0.5.39
 
 Small things around ONLINE and the server.

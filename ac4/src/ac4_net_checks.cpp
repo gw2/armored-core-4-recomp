@@ -1,6 +1,7 @@
 // Armored Core 4 - checks the game's own network code lacks. It was written for a living room: it believes the lengths, numbers and texts in
 // what other players send. Found with tests/tunnel/fuzz_proxy.py, with ac4_net_fuzz.cpp, and by reading the code that takes messages apart.
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 
@@ -12,6 +13,7 @@
 #include "ac4_net_fuzz.h"
 #endif
 
+REX_EXTERN(__imp__sub_824B8330);  // SetMotion(machine, player, state): what another player's AC is doing
 REX_EXTERN(__imp__sub_821A4FF0);  // NRSession::Receive(player, type, to, size*, when*): the size is the room there is
 REX_EXTERN(__imp__sub_824B4160);  // Match::Receive(player, type, to, room)
 REX_EXTERN(__imp__sub_824B4120);  // Match::PlayerAt(place)
@@ -107,4 +109,16 @@ bool Ac4SearchAnswerMakesSense(const uint8_t* p, uint32_t size) {
     at += value + 5;
   }
   return true;
+}
+
+// What another player's AC is doing (walking, boosting, falling, ...) comes as a number, and the game takes it for a place in its table of
+// 27 states (at +0x2C of the machine, as far as +0x98). With one that is not there, the AC goes on with what it does.
+REX_HOOK_RAW(sub_824B8330) {
+  constexpr uint32_t kStates = 27;
+  if (ctx.r5.u32 >= kStates) {
+    static std::atomic<int> told{0};
+    if (told.fetch_add(1) < 5) REXLOG_WARN("[ac4] net: there is no state {} for an AC", ctx.r5.u32);
+    return;
+  }
+  __imp__sub_824B8330(ctx, base);
 }

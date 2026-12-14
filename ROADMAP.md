@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.5.39** · Last updated: 2026-12-13
+**Current version: 0.5.40** · Last updated: 2026-12-14
 
 ## Version numbers
 
