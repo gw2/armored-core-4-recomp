@@ -69,11 +69,14 @@ players directly.
 - **By address:** one player chooses CREATE MATCH, the other CUSTOM MATCH and
   types the host's address. Both must use the same PORT (5003 by default).
 - **By matchmaking server:** set CONNECT BY to MATCHMAKING and enter the server's
-  address: a name (play.example.com) is asked over HTTPS, an IP address over
-  HTTP. Only HTTP has been tested; HTTPS has never been tried with this server.
-  Someone has to run the server ([how](server/README.md)); one server also
-  does for the Armored Core: For Answer port.
-- The host's router has to pass one UDP port on to the host's PC: the PORT of the
+  address, a name (mygame.duckdns.org) or an IP address. **Nobody who plays has to forward
+  a port:** the server brings the players together, and passes the match on itself where
+  their routers do not let them reach each other. Someone has to run the
+  server ([how](server/README.md)); one server also
+  does for the Armored Core: For Answer port. The game speaks HTTPS with it and
+  nothing else. A server that made its own certificate shows its fingerprint the
+  first time: compare it with the one its host gives you, and choose TRUST.
+- By address only: the host's router has to pass one UDP port on to the host's PC, the PORT of the
   form, 5003 by default. Players who join do not have to set up anything.
 - All players need the same version of the port.
 

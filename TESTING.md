@@ -30,18 +30,20 @@ server. Do not attach files of the game.
 ## Most wanted
 
 - **ONLINE between two PCs over the internet.** By address, and through a
-  matchmaking server. The host's router has to forward one UDP port (the
+  matchmaking server. Through a server nobody forwards a port: please say what kind
+  of internet connection each player has (home router, mobile, company), and what the log's `[tunnel]` lines say ("reached
+  directly" or only "through the server"). By address the host's router has to forward one UDP port (the
   PORT, 5003 by default), or both players
   can use a virtual LAN such as ZeroTier, Tailscale or Radmin VPN. So far
   ONLINE has only run between two copies on one PC. To run a server of your
   own, see [server/README.md](server/README.md).
-- **The matchmaking server over HTTPS.** Never tested: neither the server's HTTPS setup (`docker-compose.https.yml`) nor the game talking
-  to it. All tests so far used plain HTTP.
+- **Running a server of your own**, with each of the three kinds of certificate ([server/README.md](server/README.md)), on other
+  machines and networks than the one it was tried on.
 - **SYSTEM LINK between two PCs on the same local network.** Finding the
   match, the lobby and a full match.
 - **Three or more players in one room.** What two players who joined have for
   each other goes through the host. This has only been tested without the game.
-- Everybody in an ONLINE match needs the same version, 0.5.39 or later: earlier
+- Everybody in an ONLINE match needs the same version, 0.5.41 or later: earlier
   ones do not find it.
 
 ## Also wanted
@@ -71,7 +73,10 @@ server. Do not attach files of the game.
 
 | What | How | Needs |
 |---|---|---|
-| The server (over plain HTTP, on the same PC) | `python -I server/test_server.py` | Python |
+| The server itself, on the same PC (directly, without HTTPS) | `python -I server/test_server.py`, `server/test_relay.py`, `server/test_https_keeper.py` | Python, openssl |
+| The three kinds of certificate, on the same PC | `python -I server/test_https_live.py <folder>` | [Caddy](https://caddyserver.com/) and [Pebble](https://github.com/letsencrypt/pebble) in that folder |
+| The game's HTTPS | `tools\test_https.bat` | Visual Studio with Clang, Python, openssl |
+| A running server against a hostile client | `python -I tests/https/hostile.py <address>` | a server for tests |
 | ONLINE's protocol | `tools\test_tunnel.bat` | Visual Studio with Clang |
 | The menus | `tools\menu_suite.ps1` | the game, and nobody at the mouse |
 | Two copies on one PC | `tools\mp2.ps1 -Online -NoForm -Ready` | the game, and the [ViGEmBus](https://github.com/nefarius/ViGEmBus) driver for its virtual controllers (the mouse stays yours) |

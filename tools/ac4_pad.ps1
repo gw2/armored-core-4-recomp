@@ -6,6 +6,14 @@
 #   Ac4-FocusTo <id> [key]       press <key> (default down) until it is
 #   Ac4-WaitLog <regex> [sec]    $true once the log has such a line
 . "$PSScriptRoot\nav.ps1"
+# A Windows Security question (the firewall's, say) is the user's to answer, never a test's: while one is open nothing is sent at all.
+function Ac4-Guard {
+    if (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Windows Security' }) { throw 'A Windows Security question is open. It is the user''s to answer; no input is sent while it is there.' }
+}
+foreach ($name in 'Nav-Keys', 'Nav-PadPress', 'Nav-PadConnect') {
+    $original = (Get-Item "function:$name").ScriptBlock
+    Set-Item "function:$name" ([scriptblock]::Create("Ac4-Guard; & { $original } @args"))
+}
 $script:Ac4Log = if ($env:NAV_LOG) { $env:NAV_LOG } else { "$script:Root\ac4\run.log" }
 function Ac4-Focus {
     $line = Select-String -Path $script:Ac4Log -Pattern 'state: top=.* focus=([0-9A-F]+)' -ErrorAction SilentlyContinue | Select-Object -Last 1

@@ -12,6 +12,25 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## 0.5.41
+
+- **HTTPS only.** Every server address is asked over HTTPS, IP addresses included; an address with `http://` in front is refused, and there is no
+  way back to plain HTTP. The certificate is checked before anything is sent. One that Windows trusts is fine; of a server that made its own, the game
+  shows the fingerprint and asks (NEW SERVER: TRUST / CANCEL), remembers it in `online_servers.txt`, and does not connect if it ever changes. The
+  fingerprint can also be typed behind the address (`address:port#fingerprint`), which is not asked about.
+- **No port forwarding through a server.** The server brings the two players together (`relay_core.h`, `server/ac4_relay.py`): their games
+  send to each other at the same moment, which home routers let through, and where they do not, the server passes the match on. The log's
+  `[tunnel]` lines say which. By address, the host's port still has to be forwarded.
+- It finds only matches of its own version, and needs a server of this version.
+- The server's setup asks for one of three certificates and keeps it working: a DuckDNS name (which follows the host's address by itself),
+  the public IP address (Let's Encrypt, about six days at a time, anew when the address changes), or a self-signed one. It needs the
+  router's port 443, TCP and UDP. `docker-compose.https.yml` and the plain HTTP setup are gone.
+- The match list no longer gives anybody the hosts' addresses.
+- Tested without the game: the HTTPS client against servers on this PC (8 tests), the three certificates on this PC with Let's Encrypt's test
+  authority (3), the connection on simulated routers of every kind, and a hostile client against a server on the NAS (33 checks).
+  On the NAS all three kinds of certificate worked, with real ones from Let's Encrypt for the name and for the address.
+- Not tried yet: the new way of bringing players together in the game itself, and two separate internet connections.
+
 ## 0.5.40
 
 What other players send is checked before the game uses it. The game's own network code was written for friends in one room and believed the

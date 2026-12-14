@@ -95,7 +95,7 @@ F10 quit · F11 fullscreen · F4 settings · F3 debug overlay · `` ` `` log con
 - Online play (ONLINE, by address or matchmaking server) has only been tested
   between two copies on one PC: never between two PCs, never over the
   internet, and never with three or more players.
-- HTTPS to the matchmaking server has never been tested. Every test with the
-  server used plain HTTP, and the server's HTTPS setup has never been run.
+- The matchmaking server runs over HTTPS since 0.5.41, and its own tests pass
+  that way. This game has not played a match through it yet.
 - Not tested: missions past the first, and videos shown inside a menu window.
 - "Resolve region is empty" draw errors were seen in the log now and then.

@@ -24,7 +24,7 @@ class ServerTest(unittest.TestCase):
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
     def tearDown(self):
-        self.srv.shutdown(); self.srv.server_close(); self.store.db.close(); self.tmp.cleanup()
+        self.srv.shutdown(); self.srv.server_close(); self.srv.relay.close(); self.store.db.close(); self.tmp.cleanup()
 
     def listed(self, query=""):
         """The match list, as a registered player sees it."""

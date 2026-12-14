@@ -3,12 +3,13 @@
 #   mp2.ps1            launch both and drive A to the lobby and B to ENTER MATCH
 #   mp2.ps1 -Online    the same through the ONLINE button: no peer list; A presses ONLINE with no address (host), B presses ONLINE with
 #                      A's address (127.0.0.1) and ENTER MATCH.
-#   ... -NoForm        without the connect form (-Server http://... : through that server instead of by address)
+#   ... -NoForm        without the connect form (-Server 127.0.0.1:8443#<fingerprint>: through that server instead of by address; tests\https\local_server.py)
+#   ... -Trust         -Server without the fingerprint: each copy answers the question about it
 #   ... -Ready         then READY on both and START: the match
 #   ... -Mouse         the old way, with the mouse, for tests of the mouse: do not touch it meanwhile
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1280x720, side by side, and need not be in front.
-param([switch]$NoEnter, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive)
+param([switch]$NoEnter, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust)
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
 $dir = Split-Path $exe
@@ -21,16 +22,16 @@ Start-Sleep -Seconds 1
 Remove-Item "$root\ac4\run.log", "$env:USERPROFILE\ac4_prof_b\b.log", "$env:USERPROFILE\ac4_prof_a\a.log" -ErrorAction SilentlyContinue
 $common = '--fullscreen=false', '--window_width=1280', '--window_height=720', '--ac4_log_net=true', '--ac4_log_mouse_menu=true', '--ac4_log_state=true'
 $common += $GameArgs
-if ($Online) { $common += '--ac4_online_bind=127.0.0.1' } else { $common += '--ac4_net_peers=127.0.0.1,127.0.0.2' }
+if ($Online) { if (-not $Server) { $common += '--ac4_online_bind=127.0.0.1' } } else { $common += '--ac4_net_peers=127.0.0.1,127.0.0.2' }
 $extraA = @(); $extraB = @()
 # (the connect form is used: B's form starts with the last address, 127.0.0.1 in online.txt; add -NoForm to skip it with the test settings)
 if ($Online -and $Port) { $extraA += "--ac4_online_port=$Port"; $extraB += "--ac4_online_port=$Port" }   # (the form's PORT starts with it)
 if ($Online -and $JoinPort) { $extraB = @($extraB | Where-Object { $_ -notlike '--ac4_online_port=*' }) + "--ac4_online_port=$JoinPort" }   # (B searches at another port: tests\tunnel\fuzz_proxy.py in between)
 if ($Online) { $extraB += "--ac4_online_host=$BHost", "--ac4_online_dir=$user/ac4_prof_b" }   # (the form's address starts with it)
 if ($Online -and $NoForm) { $extraA += '--ac4_online_ask=false'; $extraB += '--ac4_online_ask=false' }
-# -Server http://host:port: MATCHMAKING. A lists its match on the server (CREATE MATCH), B's QUICK / CUSTOM MATCH takes the server's first match
-# (B reaches A at 127.0.0.1 instead of the listed LAN address). With -NoForm the server setting is used at once, otherwise the form is used.
-if ($Online -and $Server) { $extraA += "--ac4_online_server=$Server", '--ac4_online_name=PilotA'; $extraB += "--ac4_online_server=$Server", '--ac4_online_name=PilotB', '--ac4_online_mm_host=127.0.0.1' }
+# -Server host:port#fingerprint: MATCHMAKING. A lists its match on the server (CREATE MATCH), B's QUICK / CUSTOM MATCH takes the server's first match
+# (the server brings the two together, so they listen on every address of this PC). With -NoForm the server setting is used at once, otherwise the form is used.
+if ($Online -and $Server) { $extraA += "--ac4_online_server=$Server", '--ac4_online_name=PilotA'; $extraB += "--ac4_online_server=$Server", '--ac4_online_name=PilotB' }
 # -DefaultA: copy A also runs on a default profile (%USERPROFILE%\ac4_prof_a, a copy of B's), so both start with the same preset AC (a draw test needs equal AP)
 if ($DefaultA) { $extraA += "--user_data_root=$user/ac4_prof_a", "--log_file=$user/ac4_prof_a/a.log", '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', "--ac4_online_dir=$user/ac4_prof_a" }
 # Each copy has a virtual pad of its own and listens to no other controller (-Mouse: the old way, for tests of the mouse).
@@ -61,6 +62,14 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         if ($Then -and -not (Ac4-WaitFocus $Then $Seconds)) { Nav-Shot "mp2_stuck_$which" | Out-Null; throw "${which}: after $Id the highlight is on $(Ac4-Focus), not on $Then (work\mp2_stuck_$which.png)" }
         Start-Sleep -Milliseconds 700
     }
+    # -Trust: the server has a certificate of its own and -Server names no fingerprint. Looks at the question, and answers TRUST.
+    function Answer-Trust {
+        if (-not (Ac4-WaitLog 'has a certificate of its own: asking' 20)) { throw "${which}: the question about the server did not come up" }
+        Start-Sleep -Seconds 1
+        Nav-Shot "mp2_trust_$which" | Out-Null
+        Nav-Keys 'left'; Start-Sleep -Milliseconds 500; Nav-Keys 'space'    # (it starts on CANCEL)
+        "${which}: TRUST pressed"
+    }
     # Buttons: MULTIPLAYER 1B58 ONLINE, 1B59 SYSTEM LINK. ONLINE 1B6D PLAYER MATCH; its page 1B7A QUICK MATCH, 1B76 CUSTOM MATCH, 1B77 CREATE MATCH.
     # The form's OK 1B84. SYSTEM LINK 1B78 ENTER MATCH, 1B79 CREATE MATCH. Lobby 1B8A READY, then START.
     foreach ($which in 'A', 'B') {
@@ -79,11 +88,18 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         if ($Online) { Go '1B58' @('1B6C', '1B6D'); Go '1B6D' @('1B7A', '1B76', '1B77') } else { Go '1B59' @('1B78', '1B79') }
         if ($which -eq 'A') {
             Go $(if ($Online) { '1B77' } else { '1B79' }) @('1B81', '1B84') 30
-            Go '1B84' @('1B8A') 30
+            if ($Trust) { Go '1B84'; Answer-Trust; if (-not (Ac4-WaitFocus @('1B8A') 30)) { throw 'A: not in the lobby after TRUST' } }
+            else { Go '1B84' @('1B8A') 30 }
             "A: in the lobby"
             Nav-Shot 'mp2_a' | Out-Null
         } elseif (-not $NoEnter) {
-            if (-not $Online) { Start-Sleep -Seconds 2; Go '1B78' @('1B8A') 45 } else { Go $(if ($Quick) { '1B7A' } else { '1B76' }) }
+            if (-not $Online) { Start-Sleep -Seconds 2; Go '1B78' @('1B8A') 45 } else { Go $(if ($Quick) { '1B7A' } else { '1B76' }); if ($Trust) { Answer-Trust } }
+            if ($Server -and -not $Quick) {   # the port's list of matches: the first one
+                if (-not (Ac4-WaitLog 'matchmaking: \d+ matches listed' 20)) { Nav-Shot 'mp2_stuck_B' | Out-Null; 'B: no list of matches (work\mp2_stuck_B.png)'; return }
+                Start-Sleep -Seconds 1
+                Nav-Shot 'mp2_list' | Out-Null
+                Nav-Keys 'space'
+            }
             if (-not (Ac4-WaitFocus @('1B8A') 30)) { Nav-Shot 'mp2_stuck_B' | Out-Null; "B: not in the lobby (highlight on $(Ac4-Focus), work\mp2_stuck_B.png)"; return }
             "B: in the lobby"
             Start-Sleep -Seconds 2

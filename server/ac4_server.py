@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
 """Matchmaking and leaderboard server for Armored Core 4 and Armored Core: For Answer (Python standard library only).
 
-Matchmaking: a host lists its match, searchers fetch the list. The server never carries game
-traffic; it only introduces players (the game then connects directly, as ONLINE does by address).
+Matchmaking: a host lists its match, searchers fetch the list. The server then brings the two together over UDP, so that
+no player has to forward a port, and passes the match's datagrams on where the players cannot reach each other (ac4_relay.py).
 Leaderboards: win/loss results, counted only when the players of a match report outcomes that agree.
 
 Each listing, ranking and pilot page belongs to one game: "ac4" (what a client that names none gets)
 or "acfa". A listing made with rematch: true is a room that stays for several matches: its results are
 counted round after round, each once every player of the round has reported.
 
-Run:  python ac4_server.py [--port 8080] [--db leaderboard.db] [--trust-proxy]
+Run:  python ac4_server.py [--port 8080] [--relay-port 8080] [--db leaderboard.db] [--trust-proxy]
 API (JSON):
   POST   /v1/players                 {name}                      -> {player_id, key}
-  POST   /v1/matches      (X-Key)    {port, name, rules, max_players, version, game, rematch} -> {id, ttl}
+  POST   /v1/matches      (X-Key)    {port, name, rules, max_players, version, game, rematch, relay} -> {id, ttl, relay}
   PUT    /v1/matches/<id> (X-Key)    {players, open}             heartbeat (host), keeps the listing alive; open: false hides it
   DELETE /v1/matches/<id> (X-Key)                                host removes the listing
   GET    /v1/matches?version=V&game=G (X-Key)                    -> [{id, host, port, name, rules, players, max_players, host_name}]
+                                                                 (relay: true: the match is joined through ac4_relay.py only; the reply
+                                                                 has the host's token for it, and the list does not show the address)
+  POST   /v1/relay        (X-Key)                                -> {token}: a searching player's, for ac4_relay.py
   POST   /v1/matches/<id>/join (X-Key)                           a joining player registers (needed to report a result)
   POST   /v1/matches/<id>/result (X-Key) {outcome: "win"|"loss"|"draw", kills, deaths, seconds, ap, players} each player reports;
                                                                  counted when the reports agree (players: how many were in the round)
@@ -27,9 +30,11 @@ It is meant to stand on the open internet, so it takes nothing on trust. Hosts' 
 requests, connections, listings and registrations are limited for each address; a connection that dawdles is cut off; and a
 report that says more than its match allows is refused.
 """
-import argparse, collections, os, hashlib, ipaddress, json, re, secrets, socket, sqlite3, threading, time
+import argparse, collections, os, hashlib, ipaddress, json, re, secrets, socket, sqlite3, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (python -I leaves it out)
+from ac4_relay import Relay
 
 MATCH_TTL = 60          # seconds a listing lives without a heartbeat
 RESULT_TTL = 3600       # seconds a finished match accepts reports
@@ -193,7 +198,7 @@ class Store:
                 name=plain(body.get("name", ""), 32), rules=plain(body.get("rules", ""), 32),
                 version=plain(body.get("version", ""), 16), max_players=whole(body.get("max_players"), 2, MAX_PLAYERS, 2),
                 players=1, participants={pid}, listed=time.time(), expires=time.time() + MATCH_TTL, closed=0, finished=0,
-                game=game, rematch=body.get("rematch") is True, open=True, round=0, round_at=0)
+                game=game, rematch=body.get("rematch") is True, relay=body.get("relay") is True, open=True, round=0, round_at=0)
             return mid
 
     def host_match(self, mid, pid):
@@ -226,7 +231,7 @@ class Store:
     def list_matches(self, version, game):
         with self.lock:
             self.expire()
-            return [dict(id=v["id"], host=v["ip"], port=v["port"], name=v["name"], rules=v["rules"],
+            return [dict(id=v["id"], host="" if v["relay"] else v["ip"], port=0 if v["relay"] else v["port"], name=v["name"], rules=v["rules"],
                          players=v["players"], max_players=v["max_players"], host_name=v["host_name"], version=v["version"])
                     for v in self.matches.values()
                     if v["game"] == game and v["open"] and not v["closed"] and v["players"] < v["max_players"] and (not version or v["version"] == version)]
@@ -378,7 +383,7 @@ def asked(query, name, most, default):
     return max(1, min(most, int(text)))
 
 
-def make_handler(store, trust_proxy):
+def make_handler(store, trust_proxy, relay):
     requests = Limiter(REQUESTS_PER_IP_MINUTE, 60)
 
     class H(BaseHTTPRequestHandler):
@@ -456,7 +461,20 @@ def make_handler(store, trust_proxy):
                 if method == "GET" and parts == ["matches"]:         # (hosts' addresses: for players only)
                     return self.send(200, store.list_matches((q.get("version") or [""])[0], game))
                 if method == "POST" and parts == ["matches"]:
-                    return self.send(201, {"id": store.create_match(pid, pname, self.ip(), self.body()), "ttl": MATCH_TTL})
+                    body = self.body()
+                    mid = store.create_match(pid, pname, self.ip(), body)
+                    reply = {"id": mid, "ttl": MATCH_TTL}
+                    if body.get("relay") is True:
+                        reply["relay"] = relay.token(pid, mid)
+                        if not reply["relay"]:
+                            store.remove(mid, pid)
+                            raise ApiError(503, "too many players online, try again later")
+                    return self.send(201, reply)
+                if method == "POST" and parts == ["relay"]:
+                    token = relay.token(pid)
+                    if not token:
+                        raise ApiError(503, "too many players online, try again later")
+                    return self.send(200, {"token": token})
                 if len(parts) >= 2 and parts[0] == "matches":
                     mid = parts[1]
                     if len(parts) == 2 and method == "PUT":
@@ -529,9 +547,11 @@ class Server(ThreadingHTTPServer):
         pass                   # (a connection that broke off; what goes wrong in a request is printed by the handler)
 
 
-def serve(port=8080, db="leaderboard.db", trust_proxy=False, host="0.0.0.0"):
+def serve(port=8080, db="leaderboard.db", trust_proxy=False, host="0.0.0.0", relay_port=None):
     store = Store(db)
-    srv = Server((host, port), make_handler(store, trust_proxy))
+    relay = Relay(port if relay_port is None else relay_port, host)
+    srv = Server((host, port), make_handler(store, trust_proxy, relay))
+    srv.relay = relay
     if trust_proxy:
         srv.per_ip = None
     return srv, store
@@ -540,9 +560,11 @@ def serve(port=8080, db="leaderboard.db", trust_proxy=False, host="0.0.0.0"):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=int(os.environ.get("AC4_PORT", "8080")))
+    ap.add_argument("--relay-port", type=int, default=int(os.environ.get("AC4_RELAY_PORT") or os.environ.get("AC4_PORT", "8080")),
+                    help="the UDP port players are brought together on; from outside it must have the number players type (443 if none)")
     ap.add_argument("--db", default=os.environ.get("AC4_DB", "leaderboard.db"))
     ap.add_argument("--trust-proxy", action="store_true", default=os.environ.get("AC4_TRUST_PROXY") == "1", help="take the client's address from the last entry of X-Forwarded-For (only behind your own proxy, and only if nothing else can reach this port)")
     a = ap.parse_args()
-    srv, _ = serve(a.port, a.db, a.trust_proxy)
-    print(f"ac4 server on port {a.port}, database {a.db}", flush=True)
+    srv, _ = serve(a.port, a.db, a.trust_proxy, relay_port=a.relay_port)
+    print(f"ac4 server on port {a.port}, UDP {srv.relay.port}, database {a.db}", flush=True)
     srv.serve_forever()
