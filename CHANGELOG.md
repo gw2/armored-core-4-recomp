@@ -1,5 +1,17 @@
 # Changelog
 
+## About the test claims in this file (checked 2026-12-14)
+
+The claims below were compared with what is kept on the PC the port is made on: test logs, the test servers' databases, screenshots and
+scripts. Wrong or unproven ones were corrected in place; those lines say "Correction".
+
+- Never tested, in any version: two separate PCs, play over the internet, and this project's server over HTTPS.
+- "Local server" means a copy of the server on the same PC (127.0.0.1), over plain HTTP.
+- Three or more players have never been tried in this game.
+- The menu suite: the latest full run passed 669 of 669, on 0.5.33 before its last fix. It has not been run whole on any later version.
+- Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
+  were not compared with each line. Read these lines as what was written at the time, not as proof.
+
 ## 0.5.40
 
 What other players send is checked before the game uses it. The game's own network code was written for friends in one room and believed the
@@ -15,9 +27,10 @@ lengths, numbers and texts it was sent. It plays with 0.5.39: nothing that a gam
   A build configured with `AC4_NET_FUZZ` (never one for playing) damages messages after they were put together and makes up new ones.
 - Tests with two copies use virtual controllers, one for each copy (`ac4_test_pad`), instead of the mouse, and put the two windows side by
   side. `-Mouse` is the old way.
-- Watched, two copies on one PC: a match to its results through a local server (WON and LOST agree, counted) and a SYSTEM LINK lobby.
-  With damaged messages: 9 runs in a night without a crash, before the movement state's check, which For Answer's runs tried. Not tried:
-  two PCs, and more than two players.
+- Watched, two copies on one PC: a match to its results through a local server over plain HTTP (WON and LOST agree, counted) and a
+  SYSTEM LINK lobby. With damaged messages: 9 runs on this version without a crash. One more, with damaged answers to a
+  search, saw only 6 messages: too few to count as a test. The movement state's check never came up in this game's
+  runs; it was only seen working in For Answer. Not tried: two PCs, more than two players, and a server over HTTPS.
 
 ## 0.5.39
 
@@ -32,12 +45,13 @@ Small things around ONLINE and the server.
 - `server/check_server.py` tries a running server from the outside. `.env.example` has the settings of the HTTPS setup: its ports can be
   moved, and it serves the local network over HTTP on 8080 as well.
 - `tests/tunnel/strangers.py` sends a running host what a stranger could; `fuzz_proxy.py` damages the game's data between two players.
-- Watched: two copies on one PC through a local server, a match to its end; WON and LOST on the screens, the reports and the ranking agree.
-  Not run yet: the two tools of the line above.
+- Watched: two copies on one PC through a local server over plain HTTP, a match to its end; WON and LOST on the screens, the reports and the
+  ranking agree. Not run for this version: the two tools of the line above. `fuzz_proxy.py` was run for 0.5.40; no result of `strangers.py`
+  is kept. `check_server.py` has no recorded run over HTTPS.
 
 ## 0.5.38
 
-The matchmaking server over HTTPS.
+Code for reaching the matchmaking server over HTTPS. Not tested: see the correction at the end of this entry.
 
 - A server's name typed in the form (play.example.com) is asked over HTTPS. An IP address or a name without a dot is a server on the
   player's own network and is asked over HTTP, as before. https:// or http:// in front decides it.
@@ -49,8 +63,11 @@ The matchmaking server over HTTPS.
 - Fixed: behind a proxy the server believed the first address in X-Forwarded-For, which anybody can write there. It takes the last one,
   which the proxy wrote.
 - A match listed over IPv6, which nobody could join, is refused with a word about it.
-- 23 server tests. The client was tried against the server, and against servers with good and bad certificates. Not tried: the Caddy setup
-  with a real name.
+- 23 server tests (`python -I server/test_server.py`; none of them uses HTTPS).
+- Correction, 2026-12-14: this entry said the client "was tried against the server, and against servers with good and bad certificates", as if
+  HTTPS were done. It is not. No test ever reached this project's server over HTTPS, and the Caddy setup was never started, with a real name
+  or without. All there is: on 2026-12-14 a small test program with this code, not the game, asked public websites. It refused five bad
+  certificates and accepted two good ones. That proves nothing about this project's server.
 
 ## 0.5.37
 
@@ -71,12 +88,13 @@ ONLINE goes through one UDP port, and takes nothing that comes to it on trust.
 - Fixed: "... has left the session." showed the help text of the ONLINE button: the port replaced text 10120 in the messages too, not
   only in the menus.
 - Both players need this version: 0.5.36 and earlier do not find it.
-- Watched: two copies on one PC, a whole match on PARABOLIC GROVE with the result on the server, the joiner leaving. Not tried: two
-  PCs, three players.
+- Watched: two copies on one PC, a match on PARABOLIC GROVE, the joiner leaving (screenshots kept). Correction, 2026-12-14: it also said the
+  result reached the server, but no record of that is kept for this version. The first one kept is of 0.5.39 (local server, plain HTTP). Not
+  tried: two PCs, and three players, so the way through the host described above has only run in the protocol's tests, without the game.
 
 ## 0.5.36
 
-The matchmaking server is made for the open internet.
+The matchmaking server gets limits meant for the open internet. It has never been run there.
 
 - The match list, which has the hosts' addresses, is for registered players only.
 - Limits for each address (an IPv6 /64 counts as one): 240 requests a minute, 16 connections, 3 listings, 20 registrations an hour. At most 256 connections and 2000 listings in all.
@@ -93,7 +111,7 @@ ONLINE reports the result the game decided.
 - Fixed: the win, loss or draw sent to the matchmaking server was worked out from two words of the pilots' emblems, which the old code took for a "lost" flag: it read the result screen's records 220 bytes off. Pilots with other emblems would have had wrong results.
 - The report now comes from the results the game hands to the result screen when a match ends, for this copy's own slot: the same WIN, LOSE or DRAW the screen shows and the game counts for its statistics, with the AP left, the pilots destroyed and the match time.
 - A match that ends because the connection or the other pilot is lost is not reported: the game calls those neither a win nor a loss.
-- Watched: two copies through a local server, both with the same emblem and AC, the joiner destroyed after 2:17. Both result screens and both reports agree (27182 AP and 0), and the server counted it.
+- Watched: two copies through a local server, both with the same emblem and AC, the joiner destroyed after 2:17. Both result screens and both reports agree (27182 AP and 0), and the server counted it. Correction, 2026-12-14: no log, picture or database of this match is kept. Later matches with the same code are on record (0.5.39 and 0.5.40, local server).
 
 ## 0.5.34
 
@@ -118,7 +136,7 @@ The mouse no longer fakes controller buttons in the menus.
 - A click on PRESS START runs the same steps a real START press does.
 - Fixed: a menu that had closed without being noticed could be taken for the open one, so clicks or screen checks went to the wrong menu (seen in SIMULATOR, PAINT's color screens and TUTORIAL).
 - Fixed: the mouse could not confirm a pattern on PAINT's PATTERN screen. Only its two arrows step now; a click anywhere else on the row presses A ("Confirm Pattern").
-- Full menu test suite: 669 of 669. Playing with the keyboard still reads keys as controller buttons.
+- Full menu test suite: 669 of 669, run before the PATTERN fix above. After that fix only part of the suite was run (125 of 125). Playing with the keyboard still reads keys as controller buttons.
 
 ## 0.5.32
 
@@ -192,7 +210,9 @@ The three bugs that 0.5.23 had written down as Known are fixed, and the mouse re
 
 ## 0.5.23
 
-Every menu option now has a case that checks its result, and the bugs that turned up are fixed.
+Many more menu options have a case that checks their result, and the bugs that turned up are fixed.
+
+Correction, 2026-12-14: this said "every menu option". That was not true, and it still is not: changing a key, placing a decal, the emblem editor's canvas and the mouse on the game's own LEADERBOARDS screen, for example, have no case that checks the result.
 
 "A test for every menu option" had been read as "the screens on my list". This pass went through the game screen by screen instead, and a case now says what the option must DO (a page changes, a row takes the focus, a value or bar changes, a question appears), not only that the click found a target.
 
@@ -481,7 +501,7 @@ SYSTEM LINK: two copies of the game on one PC find each other, join and share a 
 
 ## 0.4.99
 
-- Mouse-navigable menus: every menu screen works with the mouse (hover, click, wheel, arrows, slider drags, right click back), with no simulated pad presses except START on the title screen and in movies. See the entries below (0.4.98x to 0.4.98zk) for the screens. What was not re-tested after the last change (0.4.98zk) and the screens still pad / keyboard only are in the ROADMAP backlog.
+- Mouse-navigable menus: most menu screens work with the mouse (hover, click, wheel, arrows, slider drags, right click back), with no simulated pad presses except START on the title screen and in movies. Correction, 2026-12-14: this said "every menu screen". The mouse still does nothing on the game's own LEADERBOARDS screen, and placing a decal (APPLY DECAL) needs the pad or keyboard. See the entries below (0.4.98x to 0.4.98zk) for the screens. What was not re-tested after the last change (0.4.98zk) and the screens still pad / keyboard only are in the ROADMAP backlog.
 
 - Mouse menus, no more simulated pad presses (0.4.98zk): every key the mouse sends (Left / Right / Up / Down / A / B, the wheel's steps, row hover on STABILIZER and COPY / SETTINGS, slider steps, the X and Y mouse buttons) now goes to the game as the message {0x180, key} to the menu root (sub_82386490), the route the pad's own keys take, with no virtual pad state or button hold. Only START (the title screen, movies) is still a pad press. Slider dragging sends a step message every 12 ms instead of holding a direction, and the drag now follows the bar being moved (GAME OPTIONS draws four bars, the value of the last one drawn was read before: MUSIC now drags to 5 %, 59 % and 91 %). The STABILIZER group arrows also work while a row's part window is open (Up steps back to the selector first). Watched: ACSIS part picker arrows, slot hover, STABILIZER rows and arrows and AUTO / MANUAL prompt, SETTINGS rows / arrows / OK / CANCEL, GAME OPTIONS arrows and drag.
 

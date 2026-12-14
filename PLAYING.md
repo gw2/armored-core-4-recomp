@@ -70,7 +70,8 @@ players directly.
   types the host's address. Both must use the same PORT (5003 by default).
 - **By matchmaking server:** set CONNECT BY to MATCHMAKING and enter the server's
   address: a name (play.example.com) is asked over HTTPS, an IP address over
-  HTTP. Someone has to run the server ([how](server/README.md)); one server also
+  HTTP. Only HTTP has been tested; HTTPS has never been tried with this server.
+  Someone has to run the server ([how](server/README.md)); one server also
   does for the Armored Core: For Answer port.
 - The host's router has to pass one UDP port on to the host's PC: the PORT of the
   form, 5003 by default. Players who join do not have to set up anything.
@@ -80,7 +81,8 @@ ONLINE has been tested between two copies on one PC only. Play between two PCs
 over the internet has not been tested yet, so treat the router step as a
 starting point.
 
-SYSTEM LINK (same local network) and SPLIT-SCREEN are also available.
+SYSTEM LINK (same local network) and SPLIT-SCREEN are also available. SYSTEM LINK
+too has only been tested between two copies on one PC.
 
 ## Where your files are
 

@@ -9,15 +9,19 @@ One server is meant to serve both ports, Armored Core 4 and
 [Armored Core: For Answer](https://github.com/gw2/armored-core-for-answer-recomp),
 each with its own listings and rankings.
 
+**What has been tested (2026-12-14).** The server has run on one PC and in Docker on a home network, always over plain HTTP. The
+HTTPS setup below has never been started: not with a real name, not with a certificate, not with the game. Nor has the server ever been
+open to the internet. Read the HTTPS parts of this guide as a plan that still has to be proven.
+
 It is a single Python file (`ac4_server.py`, standard library only) that
 stores its data in one SQLite file.
 
-## Running it with Docker, with HTTPS (for the internet)
+## Running it with Docker, with HTTPS (for the internet): not tested yet
 
-`docker-compose.https.yml` runs the server behind [Caddy](https://caddyserver.com/),
-which gets a certificate from [Let's Encrypt](https://letsencrypt.org/) and
-renews it on its own. Players' keys and results then travel encrypted, and the
-game checks that it is talking to your server.
+`docker-compose.https.yml` is meant to run the server behind [Caddy](https://caddyserver.com/),
+which should get a certificate from [Let's Encrypt](https://letsencrypt.org/) and
+renew it on its own. Players' keys and results would then travel encrypted, and the
+game would check that it is talking to your server.
 
 What it needs:
 
@@ -77,8 +81,8 @@ Python 3.10 or later (the Docker image uses 3.13), nothing to install:
 python ac4_server.py --port 8080 --db leaderboard.db
 ```
 
-For HTTPS without Docker, run Caddy in front of it, which gets and renews the
-certificate the same way (ports 80 and 443 as above):
+For HTTPS without Docker, Caddy can run in front of it and should get and renew the
+certificate the same way (ports 80 and 443 as above; not tested either):
 
 ```
 python ac4_server.py --port 8080 --db leaderboard.db --trust-proxy
@@ -148,7 +152,7 @@ The numbers are at the top of `ac4_server.py`.
 
 In MULTIPLAYER, ONLINE, choose the matchmaking server and type its address:
 
-- `your.domain.example` for the HTTPS setup. An address typed without
+- `your.domain.example` for the HTTPS setup (not tested yet). An address typed without
   `http://` or `https://` gets `https://`.
 - `192.168.1.20:8080` (an IP address and port) for a server on your own
   network, or one run with the plain `docker-compose.yml`. IP addresses and local
@@ -156,9 +160,11 @@ In MULTIPLAYER, ONLINE, choose the matchmaking server and type its address:
   `.internal`) get `http://`.
 - Type `http://` or `https://` yourself to choose.
 
-The game checks an HTTPS server's certificate with Windows' list of trusted
-authorities, and says what is wrong when it is not valid (expired, for another
-name, or not from a trusted authority). It does not follow redirects, so its
+The game is written to check an HTTPS server's certificate with Windows' list of
+trusted authorities, and to say what is wrong when it is not valid (expired, for
+another name, or not from a trusted authority). So far only a small test
+program with this code has tried that, with public websites. The game has never been
+tried with this server over HTTPS. It does not follow redirects, so its
 key only ever goes to the address that was typed; an `http://` address of an
 HTTPS server says which address to use instead. The game remembers the
 address; `ac4_online_server` in `ac4.toml` (`acfa_online_server` in
@@ -184,7 +190,7 @@ which is harmless.
 - To upgrade, copy the new files over the old ones and start it again with the
   same command. For Answer lists its rooms again by itself; an Armored Core 4
   host makes the match again.
-- Moving a server from plain HTTP to the HTTPS setup: back up, run
+- Moving a server from plain HTTP to the HTTPS setup (never tried): back up, run
   `docker compose down`, create `.env` as above, and start it with
   `docker-compose.https.yml` in the same folder. The `ac4-data` volume,
   and with it every pilot and ranking, stays. Remove any router forward of port
@@ -203,8 +209,9 @@ which is harmless.
 python -I test_server.py
 ```
 
-To check a running server end to end, through the address players use
-(HTTPS included, with the certificate checked as the game checks it):
+These tests use plain HTTP only. To check a running server end to end, through the
+address players use (it can use HTTPS, but no such run is on record, and it checks
+certificates with Python, not with the code the game uses):
 
 ```
 python -I check_server.py https://your.domain.example
