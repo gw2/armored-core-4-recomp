@@ -28,6 +28,13 @@ public class Drv {
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   // Windows refuses this to a program in the background (a click then goes nowhere), except to one that shares the front window's input.
   public static bool SetForegroundWindow(IntPtr h) {
+    for (int i = 0; i < 5; ++i) {
+      if (Try(h)) return true;
+      System.Threading.Thread.Sleep(100);
+    }
+    return false;
+  }
+  static bool Try(IntPtr h) {
     if (ToFront(h) && GetForegroundWindow() == h) return true;
     uint front = ThreadOf(GetForegroundWindow(), IntPtr.Zero), me = GetCurrentThreadId();
     if (front == 0 || front == me) return false;
