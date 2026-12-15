@@ -5,13 +5,59 @@
 #                      A's address (127.0.0.1) and ENTER MATCH.
 #   ... -NoForm        without the connect form (-Server 127.0.0.1:8443#<fingerprint>: through that server instead of by address; tests\https\local_server.py)
 #   ... -Trust         -Server without the fingerprint: each copy answers the question about it
-#   ... -Ready         then READY on both and START: the match
+#   ... -Ready         then READY on both and START: the match (-Fight: both pads forward and firing once it starts, so that it ends sooner)
 #   ... -Mouse         the old way, with the mouse, for tests of the mouse: do not touch it meanwhile
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1280x720, side by side, and need not be in front.
-param([switch]$NoEnter, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust)
+param([switch]$NoEnter, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
+if ($Phase) {
+    $a = [pscustomobject]@{ Id = $(if ($Copy -eq 'A') { $CopyPid } else { 0 }) }; $b = [pscustomobject]@{ Id = $(if ($Copy -eq 'B') { $CopyPid } else { 0 }) }
+# What both copies do alike runs for both at the same time, each copy in a PowerShell of its own (-Phase, called by this script).
+    function Use-Pad([string]$which) {
+        if ($which -eq 'A') { $env:NAV_PID = "$($a.Id)"; $env:NAV_PAD = 1; $env:NAV_LOG = $(if ($DefaultA) { "$env:USERPROFILE\ac4_prof_a\a.log" } else { "$root\ac4\run.log" }) }
+        else { $env:NAV_PID = "$($b.Id)"; $env:NAV_PAD = 2; $env:NAV_LOG = "$env:USERPROFILE\ac4_prof_b\b.log" }
+        . "$PSScriptRoot\ac4_pad.ps1"
+        Nav-PadConnect
+    }
+    # Moves the highlight to a button, presses A, and waits for the highlight to be on one of $Then. Says what went wrong and ends the script.
+    function Go([string]$Id, [string[]]$Then = @(), [int]$Seconds = 20, [string]$Key = 'down') {
+        if ($Id -and -not (Ac4-FocusTo $Id $Key)) { Nav-Shot "mp2_stuck_$which" | Out-Null; throw "${which}: could not reach $Id (highlight on $(Ac4-Focus), work\mp2_stuck_$which.png)" }
+        Nav-Keys 'space'
+        # (a page that has just come up does not listen yet: press again if the highlight stays where it was)
+        if ($Id -and $Then -and -not (Ac4-WaitFocus $Then 6) -and (Ac4-Focus) -eq $Id) { Nav-Keys 'space' }
+        if ($Then -and -not (Ac4-WaitFocus $Then $Seconds)) { Nav-Shot "mp2_stuck_$which" | Out-Null; throw "${which}: after $Id the highlight is on $(Ac4-Focus), not on $Then (work\mp2_stuck_$which.png)" }
+        Start-Sleep -Milliseconds 700
+    }
+    # -Trust: the server has a certificate of its own and -Server names no fingerprint. Looks at the question, and answers TRUST.
+    function Answer-Trust {
+        if (-not (Ac4-WaitLog 'has a certificate of its own: asking' 20)) { throw "${which}: the question about the server did not come up" }
+        Start-Sleep -Seconds 1
+        Nav-Shot "mp2_trust_$which" | Out-Null
+        Nav-Keys 'left'; Start-Sleep -Milliseconds 500; Nav-Keys 'space'    # (it starts on CANCEL)
+        "${which}: TRUST pressed"
+    }
+    $which = $Copy
+    . Use-Pad $which
+    try {
+        if ($Phase -eq 'boot') {
+            # START goes past the logos and the opening, and then past PRESS START BUTTON.
+            $up = $false
+            for ($i = 0; $i -lt 90 -and -not $up; $i++) { Nav-Keys 'enter'; $up = Ac4-WaitLog 'skipping the Xbox Live regulation check' 1 }
+            if (-not $up) { throw "${which}: the title menu did not come up" }
+            Start-Sleep -Seconds 3
+            Nav-Keys 'down'; Start-Sleep -Milliseconds 500; Nav-Keys 'space'; Start-Sleep -Seconds 5    # MULTIPLAYER, "Load game progress data?"
+            Go '' @('23F0') 15                                                                          # YES: the saves, the newest first
+            for ($i = 0; $i -lt 8 -and (Ac4-Focus) -ne '1B58'; $i++) { Nav-Keys 'space'; Start-Sleep -Milliseconds 2500 }   # it, OK, OK
+            if ((Ac4-Focus) -ne '1B58') { throw "${which}: MULTIPLAYER did not come up (highlight on $(Ac4-Focus))" }
+            Start-Sleep -Seconds 1
+            "${which}: at MULTIPLAYER"
+            if ($Online) { Go '1B58' @('1B6C', '1B6D'); Go '1B6D' @('1B7A', '1B76', '1B77') } else { Go '1B59' @('1B78', '1B79') }
+        } elseif ($Phase -eq 'ready') { Go '1B8A' }
+        exit 0
+    } catch { "$_"; exit 1 }
+}
 $dir = Split-Path $exe
 $user = $env:USERPROFILE -replace '\\', '/'
 # Only the copies this script started last time are stopped, never a game the player has open.
@@ -40,13 +86,13 @@ $slots = if ($Mouse) { @(-1, -1) } else { Nav-PadsStart 2 }
 $extraA += "--ac4_test_pad=$($slots[0])"; $extraB += "--ac4_test_pad=$($slots[1])"
 if (-not $DefaultA) { $extraA += "--log_file=`"$($root -replace '\\','/')/ac4/run.log`"", '--log_level=debug' }   # (on the player's own settings the log would be with the saves)
 $a = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + '--ac4_net_ip=127.0.0.1' + $extraA)
-Start-Sleep -Seconds 12
 $b = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + "--user_data_root=$user/ac4_prof_b", "--log_file=$user/ac4_prof_b/b.log", '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', '--ac4_net_ip=127.0.0.2', '--ac4_xuid_offset=1' + $extraB)
 "A pid $($a.Id), B pid $($b.Id)"
 Set-Content "$root\work\mp2_pids.txt" $a.Id, $b.Id
 Nav-SideBySide $a.Id, $b.Id   # (A on the left, B on the right)
 if ($NoDrive) { return }
 if (-not $Mouse) {   # --- with the pads -------------------------------------------------------------------------------------------
+# What both copies do alike runs for both at the same time, each copy in a PowerShell of its own (-Phase, called by this script).
     function Use-Pad([string]$which) {
         if ($which -eq 'A') { $env:NAV_PID = "$($a.Id)"; $env:NAV_PAD = 1; $env:NAV_LOG = $(if ($DefaultA) { "$env:USERPROFILE\ac4_prof_a\a.log" } else { "$root\ac4\run.log" }) }
         else { $env:NAV_PID = "$($b.Id)"; $env:NAV_PAD = 2; $env:NAV_LOG = "$env:USERPROFILE\ac4_prof_b\b.log" }
@@ -70,22 +116,21 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         Nav-Keys 'left'; Start-Sleep -Milliseconds 500; Nav-Keys 'space'    # (it starts on CANCEL)
         "${which}: TRUST pressed"
     }
+    # Runs a phase in both copies at once, and says how it went; false if either failed.
+    function Both([string]$Name) {
+        $run = foreach ($c in @(@('A', $a.Id), @('B', $b.Id))) {
+            Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput "$root\work\mp2_$($c[0]).txt" -ArgumentList (
+                @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Phase', $Name, '-Copy', $c[0], '-CopyPid', $c[1]) + $(if ($Online) { '-Online' }) + $(if ($DefaultA) { '-DefaultA' }))
+        }
+        $run | Wait-Process
+        foreach ($c in 'A', 'B') { Get-Content "$root\work\mp2_$c.txt" -ErrorAction SilentlyContinue | Write-Host }
+        return -not ($run | Where-Object { $_.ExitCode -ne 0 })
+    }
     # Buttons: MULTIPLAYER 1B58 ONLINE, 1B59 SYSTEM LINK. ONLINE 1B6D PLAYER MATCH; its page 1B7A QUICK MATCH, 1B76 CUSTOM MATCH, 1B77 CREATE MATCH.
     # The form's OK 1B84. SYSTEM LINK 1B78 ENTER MATCH, 1B79 CREATE MATCH. Lobby 1B8A READY, then START.
-    foreach ($which in 'A', 'B') {
+    if (-not (Both 'boot')) { return }
+    foreach ($which in 'A', 'B') {   # (the host's match first: the other copy searches for it)
         . Use-Pad $which
-        # START goes past the logos and the opening, and then past PRESS START BUTTON.
-        $up = $false
-        for ($i = 0; $i -lt 90 -and -not $up; $i++) { Nav-Keys 'enter'; $up = Ac4-WaitLog 'skipping the Xbox Live regulation check' 1 }
-        if (-not $up) { "${which}: the title menu did not come up"; return }
-        Start-Sleep -Seconds 3
-        Nav-Keys 'down'; Start-Sleep -Milliseconds 500; Nav-Keys 'space'; Start-Sleep -Seconds 5    # MULTIPLAYER, "Load game progress data?"
-        Go '' @('23F0') 15                                                                          # YES: the saves, the newest first
-        for ($i = 0; $i -lt 8 -and (Ac4-Focus) -ne '1B58'; $i++) { Nav-Keys 'space'; Start-Sleep -Milliseconds 2500 }   # it, OK, OK
-        if ((Ac4-Focus) -ne '1B58') { "${which}: MULTIPLAYER did not come up (highlight on $(Ac4-Focus))"; return }
-        Start-Sleep -Seconds 1
-        "${which}: at MULTIPLAYER"
-        if ($Online) { Go '1B58' @('1B6C', '1B6D'); Go '1B6D' @('1B7A', '1B76', '1B77') } else { Go '1B59' @('1B78', '1B79') }
         if ($which -eq 'A') {
             Go $(if ($Online) { '1B77' } else { '1B79' }) @('1B81', '1B84') 30
             if ($Trust) { Go '1B84'; Answer-Trust; if (-not (Ac4-WaitFocus @('1B8A') 30)) { throw 'A: not in the lobby after TRUST' } }
@@ -107,12 +152,20 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         }
     }
     if ($Ready -and -not $NoEnter) {
-        $which = 'B'; . Use-Pad 'B'; Go '1B8A'; Start-Sleep -Seconds 2
-        $which = 'A'; . Use-Pad 'A'; Go '1B8A'; Start-Sleep -Seconds 2
+        if (-not (Both 'ready')) { return }
+        $which = 'A'; . Use-Pad 'A'; Start-Sleep -Seconds 2
         "A after READY: highlight on $(Ac4-Focus)"
         Nav-Keys 'space'     # START
         Start-Sleep -Seconds 3
         "both ready, START pressed"
+        if ($Fight) {
+            Start-Sleep -Seconds 12
+            foreach ($n in 1, 2) { Nav-PadHold $n '0 32767 6000 0 255 255' }
+            "both pads forward and firing"
+            # (let go once the match is over, or after three minutes: held in a menu, the stick and triggers would go through it on their own)
+            $logs = @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log")
+            Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\pads_letgo.ps1`"", '-Logs', (($logs | ForEach-Object { "`"$_`"" }) -join ','), '-Pattern', "`"online: (result|match of)`"", '-PadsDir', "`"$script:PadsDir`"" | Out-Null
+        }
     }
     return
 }
