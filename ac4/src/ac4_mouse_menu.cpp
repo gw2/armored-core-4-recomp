@@ -1000,7 +1000,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (REXCVAR_GET(ac4_log_state)) {
     // For the menu test suite (tools\menu_suite.ps1): one line whenever the screen's state changes, so a test can read where the
     // game is (the top dialog, and on the garage screen the page and the page's focused button) instead of guessing from pixels.
-    static uint32_t s_top = 1, s_page = 99, s_focus = 1, s_top_focus = 1;
+    static uint32_t s_top = 1, s_page = 99, s_focus = 1, s_top_focus = 1, s_title = 1;
     const uint32_t top = Ac4TopDialog(base);
     uint32_t page_no = 99, focus_id = 0;
     const uint32_t scene_obj = g_garage_scene.load();
@@ -1016,13 +1016,36 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     // (and the top dialog's own highlighted button, for the tests that go through the menus with a controller)
     const uint32_t tf = PlausibleGuestPointer(top) ? Load32(base, top + 0x68) : 0;
     const uint32_t top_focus = PlausibleGuestPointer(tf) ? Load32(base, tf + 4) : 0;
-    if (top != s_top || page_no != s_page || focus_id != s_focus || top_focus != s_top_focus) {
+    // (the title menu's highlight: NEW GAME 1F4, LOAD GAME 1F5, MULTIPLAYER 1F6 and the rest. Its dialog is not the top one while a
+    // prompt sits over it, and its buttons keep no rectangle: it is the dialog that has a button 1F4)
+    uint32_t title_focus = 0;
+    std::vector<uint32_t> candidates;
+    for (auto [list, d] : Ac4AllDialogs()) candidates.push_back(d);
+    {
+      std::lock_guard<std::mutex> focus_lock(g_focus_mutex);  // (the title menu is never in a list: the game's focus calls name it)
+      for (uint32_t d : g_focus_dialogs) if (d) candidates.push_back(d);
+    }
+    for (uint32_t d : candidates) {
+      if (!PlausibleGuestPointer(d)) continue;
+      const uint32_t arr = Load32(base, d + 0x18), cnt = Load32(base, d + 0x1C);
+      bool is_title = false;
+      for (uint32_t i = 0; i < cnt && i < 40 && PlausibleGuestPointer(arr) && !is_title; ++i) {
+        const uint32_t c = Load32(base, arr + i * 4);
+        is_title = PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x1F4;
+      }
+      if (!is_title) continue;
+      const uint32_t f = Load32(base, d + 0x68);
+      if (PlausibleGuestPointer(f)) title_focus = Load32(base, f + 4);
+      break;
+    }
+    if (top != s_top || page_no != s_page || focus_id != s_focus || top_focus != s_top_focus || title_focus != s_title) {
+      s_title = title_focus;
       s_top = top;
       s_top_focus = top_focus;
       s_page = page_no;
       s_focus = focus_id;
-      REXLOG_INFO("[ac4] state: top={:08X} top_vtable={:08X} garage_page={} garage_focus={:X} focus={:X}", top, top ? Load32(base, top) : 0,
-                  page_no == 99 ? -1 : int(page_no), focus_id, top_focus);
+      REXLOG_INFO("[ac4] state: top={:08X} top_vtable={:08X} garage_page={} garage_focus={:X} title={:X} focus={:X}", top, top ? Load32(base, top) : 0,
+                  page_no == 99 ? -1 : int(page_no), focus_id, title_focus, top_focus);
     }
   }
   {
