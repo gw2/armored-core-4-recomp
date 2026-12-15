@@ -337,7 +337,7 @@ class ServerTest(unittest.TestCase):
         k = call(self.base, "POST", "/v1/players", {"name": "Old"})[1]["key"]
         for path, body in (("/v1/matches", {"port": 5003}), ("/v1/matches", {"port": 5003, "relay": True, "sealed": 1}), ("/v1/relay", {})):
             c, r = call(self.base, "POST", path, dict(body, sealed=body.get("sealed")), k)
-            self.assertEqual(c, 426, path); self.assertIn("newer version", r["error"])
+            self.assertEqual(c, 426, path); self.assertIn("update the game", r["error"])
         self.assertEqual(call(self.base, "GET", "/v1/matches", None, k), (200, []))
 
     def test_limiter_forgets(self):
