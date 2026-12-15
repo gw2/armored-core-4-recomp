@@ -165,8 +165,7 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         Nav-Keys 'space'     # START
         Start-Sleep -Seconds 3
         "both ready, START pressed"
-        if ($Fight) {
-            Start-Sleep -Seconds 12
+        if ($Fight) {   # (held from now: Nav-PadHold -InMatch starts the hold itself the moment both copies are in the match)
             foreach ($n in 1, 2) { Nav-PadHold $n '0 32767 6000 0 255 255' @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'online: (result|match of)' -InMatch }
             "both pads forward and firing"
         }
