@@ -48,6 +48,7 @@ Status values: Not started · Researching · In progress · Done · Dropped.
 7. **Wider testing:** two separate PCs, and more than two players online.
 8. **Release rule:** each day's work is uploaded every night; a version is a release only once it passes all tests. AC4 0.5.40 and For Answer 0.5.28 have not passed all of them yet.
 9. **Known gaps:** traffic between players isn't encrypted, and there's no in-match cheat detection.
+10. **Server directory (2026-12-15):** every matchmaking server registers with a master server, so players get an in-game list of servers without looking any address up. The list shows each server's ping from the player, so they can pick a server with a good connection for them and find matches there.
 
 ---
 
