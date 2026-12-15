@@ -2,113 +2,89 @@
 
 An optional server for ONLINE play. It lists matches so players can find
 each other without typing addresses, and it keeps the leaderboards and
-pilot pages. The game traffic itself never goes through it: once players have
-found a match, the game connects them directly, as ONLINE by address does.
+pilot pages. It also brings the players of a match together, so that none of them has to
+forward a port: only whoever runs the server does. The match then goes directly from player to player; where their routers
+do not allow that, the server passes it on.
 
 One server is meant to serve both ports, Armored Core 4 and
 [Armored Core: For Answer](https://github.com/gw2/armored-core-for-answer-recomp),
 each with its own listings and rankings.
 
-**What has been tested (2026-12-14).** The server has run on one PC and in Docker on a home network, always over plain HTTP. The
-HTTPS setup below has never been started: not with a real name, not with a certificate, not with the game. Nor has the server ever been
-open to the internet. Read the HTTPS parts of this guide as a plan that still has to be proven.
+**What has been tested (2026-12-14).** On the project's own NAS (Docker, behind a home router) all three kinds of certificate have
+run, the first two with real certificates from Let's Encrypt, and `tests/https/hostile.py` found nothing open. Renewal and a change of address have only been seen with Let's
+Encrypt's test authority on one PC. Whole matches of both games, between two copies on one PC, went through it without a forwarded
+port, directly and passed on by the server. Not tried yet: players on two different internet connections.
 
-It is a single Python file (`ac4_server.py`, standard library only) that
-stores its data in one SQLite file.
+It is written in Python (standard library only) and stores its data in one SQLite file.
 
-## Running it with Docker, with HTTPS (for the internet): not tested yet
+Players always reach it over HTTPS: the games do not use plain HTTP. [Caddy](https://caddyserver.com/) does the
+HTTPS in front of it, and `https_keeper.py` sets Caddy up and keeps the certificate right.
 
-`docker-compose.https.yml` is meant to run the server behind [Caddy](https://caddyserver.com/),
-which should get a certificate from [Let's Encrypt](https://letsencrypt.org/) and
-renew it on its own. Players' keys and results would then travel encrypted, and the
-game would check that it is talking to your server.
+## Setting it up
 
-What it needs:
+1. In this folder: `docker compose run --rm setup`. It asks which kind of certificate the server should have and writes the
+   answers to `.env`.
+2. `docker compose up -d --build`
+3. `docker compose logs https` says what players type.
 
-- **A domain name** that points at your public IPv4 address (an A record; no
-  AAAA record: the game connects over IPv4, and a match listed over IPv6 is
-  refused). A free dynamic DNS
-  name works (DuckDNS, No-IP and the like; most routers and NAS systems can
-  keep one up to date when your address changes). Let's Encrypt does not
-  certify a bare IP address in this setup, nor a name only your own network
-  knows.
-- **Ports 80 and 443 on your router** forwarded to this machine, both TCP.
-  Let's Encrypt checks the name through them, players connect on 443, and
-  plain `http://` on 80 is sent on to `https://`.
+| | DuckDNS name | Public IP address | Self-signed |
+|---|---|---|---|
+| Sign up for | a free name at [duckdns.org](https://www.duckdns.org) | nothing | nothing |
+| Players type | `mygame.duckdns.org` | `203.0.113.7` | any address of this machine, with its port |
+| First time | nothing to do | nothing to do | compare the fingerprint |
+| When your address changes | the name follows by itself | a new certificate by itself; players type the new address and are new pilots there | players type the new address and are new pilots there |
+| Certificate | Let's Encrypt, renewed by itself | Let's Encrypt, for about six days, renewed by itself | made here, for ten years |
+| Router | outside port 443, TCP and UDP | outside port 443, TCP and UDP | any port, TCP and UDP, or none on a home network |
 
-Then, in this folder:
+**The router (DuckDNS and public IP).** Pass the outside port 443, **TCP and UDP**, on to this machine, to the port chosen in the setup
+(443, or another if something else on the machine has it). Outside it has to be 443: Let's Encrypt checks the server
+there (TCP); over UDP the same port brings players together. No other port is needed, and port 80 can stay closed. Let's Encrypt and the games use IPv4 here; a name must not have an
+AAAA record. By using these two you agree to [Let's Encrypt's terms](https://letsencrypt.org/repository/).
 
-1. Copy `.env.example` to `.env` and set `AC4_DOMAIN` to your name.
-2. `docker compose -f docker-compose.https.yml up -d --build`
+**Players on the same network as the server** use the same address as everybody else. That needs a router that lets its own
+public address be used from inside ("hairpin NAT" or "NAT loopback"); most do. The self-signed kind works with the local address.
 
-The first start takes a few seconds longer while the certificate is issued;
-`docker compose -f docker-compose.https.yml logs caddy` shows it. Check it with
-`https://<your name>/v1/health` in a browser. Certificates are kept in the
-`caddy-data` volume and renewed long before they expire, with nothing to do.
+**Self-signed.** No authority vouches for such a certificate, so players compare its fingerprint:
+`docker compose exec https python -I https_keeper.py fingerprint` shows it. Give it to your players, best over something other
+than the server itself. A game that meets the server for the first time shows the fingerprint and asks; after that it accepts
+this certificate and no other. Or they type it behind the address, as `address:port#fingerprint`, and are not asked. Keep the `https` volume: a new
+certificate has a new fingerprint, and every player has to type that behind the address once.
 
-If something else on the machine already uses ports 80 and 443 (a NAS's own
-web page often does), set `AC4_HTTP_PORT` and `AC4_HTTPS_PORT` in `.env` to free
-ports, and forward the router's ports 80 and 443 to those. The outside ports
-must stay 80 and 443: those are the ones Let's Encrypt and players use.
+The server itself is not reachable from outside the containers: everything goes through Caddy, which tells it each player's
+address (`AC4_TRUST_PROXY=1`).
 
-Players on your own network can use `http://<this machine's local address>:8080`
-(`AC4_LAN_PORT`), which skips the certificate and works even where the router
-cannot reach its own public address from inside. Do not forward that port on
-your router: it is not encrypted.
+## Running it without Docker
 
-The server itself is not reachable from outside the containers: everything
-goes through Caddy, which tells it each player's address
-(`AC4_TRUST_PROXY=1`).
-
-## Running it with Docker on a local network only
-
-With no domain name, for players on the same network or on a virtual LAN
-(ZeroTier, Tailscale, Radmin VPN):
+Python 3.10 or later, [Caddy](https://caddyserver.com/) 2.11 or later and, for a self-signed certificate, openssl. Three programs, each in a
+terminal of its own, with the settings below as environment variables (`AC4_HTTPS_DIR` is a folder of your choice):
 
 ```
-docker compose up -d --build
+python -I ac4_server.py --port 8080 --relay-port 443 --db leaderboard.db --trust-proxy
+python -I https_keeper.py run
+caddy run --watch --config <AC4_HTTPS_DIR>/Caddyfile --adapter caddyfile
 ```
 
-That serves plain HTTP on port 8080, with the database in the same `ac4-data`
-volume. Check it with <http://localhost:8080/v1/health>. Do not forward this
-port for players on the internet: use the HTTPS setup above for that.
-
-## Running it with Python
-
-Python 3.10 or later (the Docker image uses 3.13), nothing to install:
-
-```
-python ac4_server.py --port 8080 --db leaderboard.db
-```
-
-For HTTPS without Docker, Caddy can run in front of it and should get and renew the
-certificate the same way (ports 80 and 443 as above; not tested either):
-
-```
-python ac4_server.py --port 8080 --db leaderboard.db --trust-proxy
-caddy reverse-proxy --from your.domain.example --to localhost:8080
-```
-
-With `--trust-proxy`, nothing but the proxy may reach port 8080: start the
-server with its port closed to the network (a firewall rule, or a machine
-where only Caddy's ports are forwarded).
+Set `AC4_UPSTREAM=127.0.0.1:8080` and `AC4_LISTEN_PORT` to the port Caddy should listen on. Nothing but Caddy may reach TCP port 8080: close it to
+the network. The UDP port (`--relay-port`) is for the players: outside it needs the same number as the HTTPS port.
 
 ## Settings
 
 | Command line | Environment (Docker) | Default | What it does |
 |---|---|---|---|
 | `--port` | `AC4_PORT` | `8080` | The TCP port it listens on |
+| `--relay-port` | `AC4_RELAY_PORT` | the same as `--port` | The UDP port that brings players together |
 | `--db` | `AC4_DB` | `leaderboard.db` (Docker: `/data/leaderboard.db`) | The database file |
-| `--trust-proxy` | `AC4_TRUST_PROXY=1` | off (on in `docker-compose.https.yml`) | Take each player's address from the last entry of `X-Forwarded-For`, the one the proxy adds. Only behind your own reverse proxy, with the server's port reachable by nothing else |
+| `--trust-proxy` | `AC4_TRUST_PROXY=1` | off (on in `docker-compose.yml`) | Take each player's address from the last entry of `X-Forwarded-For`, the one the proxy adds. Only behind your own reverse proxy, with the server's port reachable by nothing else |
 
-`.env` for `docker-compose.https.yml`:
+`.env` (written by the setup; for `https_keeper.py` without Docker, environment variables):
 
 | Setting | Default | What it does |
 |---|---|---|
-| `AC4_DOMAIN` | (none: required) | The server's domain name, for its certificate |
-| `AC4_HTTP_PORT` | `80` | This machine's port for plain HTTP (certificate checks, sent on to HTTPS) |
-| `AC4_HTTPS_PORT` | `443` | This machine's port for HTTPS |
-| `AC4_LAN_PORT` | `8080` | Plain HTTP for your own network |
+| `AC4_HTTPS` | (none: required) | `duckdns`, `ip` or `selfsigned` |
+| `AC4_DUCKDNS_NAME`, `AC4_DUCKDNS_TOKEN` | (none) | The name and token from duckdns.org. Anybody with the token can point the name elsewhere: `.env` is readable by its owner only |
+| `AC4_HTTPS_PORT` | `443` | This machine's port for HTTPS (Docker) |
+| `AC4_PUBLIC_IP` | (found out by itself) | The public IPv4 address, if it cannot be found out |
+| `AC4_HTTPS_DIR`, `AC4_UPSTREAM`, `AC4_LISTEN_PORT` | `/https`, `ac4-server:8080`, `8443` | Without Docker: the folder for Caddy's configuration and the self-signed certificate, where the server is, where Caddy listens |
 
 ## Making it reachable
 
@@ -134,11 +110,12 @@ The server protects itself and its players with a few fixed limits:
 - One address may register 20 pilots an hour and keep 3 listings; the whole
   server takes 500 registrations an hour and 2000 listings. An IPv6 user
   counts as one address for their whole /64 network.
-- The match list, which holds each host's IP address and port, is only shown
-  to registered players. A search has to reach every
-  listed host, so hosts' addresses cannot be held back further: hosting a
-  listed room shows your IP address to players who look for one. Players who
-  join a room see the host's address, never each other's (For Answer).
+- Over UDP only who has a token gets an answer, tokens are for registered players, and an address is believed only once a cookie sent
+  there has come back. Datagrams are passed on only between the two players of a match, at most 600 a second and 150 KB a second each.
+  A match that is passed on costs the server's connection about what one player's game uses, in and out.
+- The match list is only shown to registered players, and without the hosts' addresses. Players who search for rooms are told each
+  host's address by the server, to connect directly, and the host theirs: whoever plays directly with somebody sees their IP address.
+  Players who join one room never see each other's.
 - A result is refused if it claims a longer battle than the time since the
   match was listed, more than 99 kills or deaths, or more than 99999 AP, and a
   round whose pilots report more kills than deaths between them is not
@@ -152,26 +129,16 @@ The numbers are at the top of `ac4_server.py`.
 
 In MULTIPLAYER, ONLINE, choose the matchmaking server and type its address:
 
-- `your.domain.example` for the HTTPS setup (not tested yet). An address typed without
-  `http://` or `https://` gets `https://`.
-- `192.168.1.20:8080` (an IP address and port) for a server on your own
-  network, or one run with the plain `docker-compose.yml`. IP addresses and local
-  names (no dot, or ending in `.local`, `.lan`, `.home`, `.home.arpa` or
-  `.internal`) get `http://`.
-- Type `http://` or `https://` yourself to choose.
+- `mygame.duckdns.org`, or the server's public IP address. `https://` and port 443 need not be typed.
+- `192.168.1.20:8444#<fingerprint>` for a self-signed certificate, or without the `#` part to be shown the fingerprint and asked.
 
-The game is written to check an HTTPS server's certificate with Windows' list of
-trusted authorities, and to say what is wrong when it is not valid (expired, for
-another name, or not from a trusted authority). So far only a small test
-program with this code has tried that, with public websites. The game has never been
-tried with this server over HTTPS. It does not follow redirects, so its
-key only ever goes to the address that was typed; an `http://` address of an
-HTTPS server says which address to use instead. The game remembers the
-address; `ac4_online_server` in `ac4.toml` (`acfa_online_server` in
-`acfa.toml`) sets the one the form starts with.
+The game checks the certificate before it sends anything: Windows has to trust it for this address, or it has to be the self-signed one the
+player accepted. It says what is wrong when it is neither. An address with `http://` in front is refused. Redirections are not followed, so
+the player's key only ever goes to the address that was typed. The game remembers the address; `ac4_online_server` in `ac4.toml`
+(`acfa_online_server` in `acfa.toml`) sets the one the form starts with. Accepted servers are in `online_servers.txt` next to the saves.
 
 Each game keeps its key for one server address. Changing the address, even
-from `http://` to `https://` for the same server, signs the player up again
+to another one of the same server, signs the player up again
 as a new pilot with the same name.
 
 ## Backups and upgrades
@@ -180,8 +147,7 @@ Everything that lasts is in the database file: pilots, their keys, totals and
 match history. Match listings are only kept in memory and vanish on a restart,
 which is harmless.
 
-- A copy can be made while the server runs (with `-f docker-compose.https.yml`
-  after `compose` for the HTTPS setup):
+- A copy can be made while the server runs:
 
   ```
   docker compose exec ac4-server python -c "import sqlite3; sqlite3.connect('/data/leaderboard.db').backup(sqlite3.connect('/data/backup.db'))"
@@ -190,12 +156,10 @@ which is harmless.
 - To upgrade, copy the new files over the old ones and start it again with the
   same command. For Answer lists its rooms again by itself; an Armored Core 4
   host makes the match again.
-- Moving a server from plain HTTP to the HTTPS setup (never tried): back up, run
-  `docker compose down`, create `.env` as above, and start it with
-  `docker-compose.https.yml` in the same folder. The `ac4-data` volume,
-  and with it every pilot and ranking, stays. Remove any router forward of port
-  8080, and tell players the new address. (A game that knew the old address
-  signs up again at the new one, as a new pilot: see above.)
+- Moving a server from plain HTTP (before 2026-12-15): back up, copy the new files over the old ones, and set it up as above in the same folder.
+  The `ac4-data` volume, and with it every pilot and ranking, stays. Remove any router forward of port 8080, and tell players the new
+  address. (A game signs up again there, as a new pilot: see above.) Versions of the games that used plain HTTP for an IP address no
+  longer reach it there.
 - Back up before upgrading to a newer server. The server that serves both
   games upgrades an older database the first time it starts (its totals and
   history become Armored Core 4's), and an older server would not see results
@@ -205,17 +169,13 @@ which is harmless.
 
 ## Tests
 
-```
-python -I test_server.py
-```
+| What | How |
+|---|---|
+| The server itself (directly, without Caddy) | `python -I test_server.py` |
+| Bringing players together | `python -I test_relay.py`; with the games' own code: `tools\test_tunnel.bat` |
+| The three kinds of certificate: settings and what is written for Caddy | `python -I test_https_keeper.py` |
+| The three kinds run for real on one PC, with Caddy and Let's Encrypt's test authority [Pebble](https://github.com/letsencrypt/pebble) | `python -I test_https_live.py <folder with both>` |
+| A running server, through the address players use | `python -I check_server.py https://mygame.duckdns.org` (`--fingerprint` for a self-signed one) |
 
-These tests use plain HTTP only. To check a running server end to end, through the
-address players use (it can use HTTPS, but no such run is on record, and it checks
-certificates with Python, not with the code the game uses):
-
-```
-python -I check_server.py https://your.domain.example
-```
-
-It signs up two test pilots, CheckHost and CheckJoin, and plays a match for
+The last one signs up two test pilots, CheckHost and CheckJoin, and plays a match for
 each game, so they stay in that server's rankings.

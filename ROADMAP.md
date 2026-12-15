@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.5.40** · Last updated: 2026-12-14
+**Current version: 0.5.41** · Last updated: 2026-12-14
 
 ## Version numbers
 
@@ -176,7 +176,7 @@ Plan (decided 2026-11-14):
 - [x] 0.5.1: the "Xbox Live" button of the MULTIPLAYER menu is ONLINE: lit, with its own help text; it asks for the host's address with the on-screen keyboard (empty = host) and goes on to the SYSTEM LINK screen; the search is sent to that address, the host answers whoever searched, and the lobby calls the match ONLINE MATCH (two copies on one PC, mouse and pad, also with a host that announces a private address; tools\mp2.ps1 -Online [-Announce])
 - [x] 0.5.37: ONLINE through one UDP port (`tunnel.h`), tried with two copies on one PC
 - [ ] 0.5.37: players who joined reach each other through the host: written, but in this game never tried with three players; and the host's one forwarded port was never tried on a router
-- [ ] 0.5.38: the matchmaking server over HTTPS: the code and the Caddy setup are written; neither has been tested against the project's server
+- [x] 0.5.41: the matchmaking server over HTTPS, with three kinds of certificate: runs on the project's NAS; a whole match through it (two copies on one PC)
 - [ ] ONLINE over a real network: two PCs with a router between them (the host forwards UDP 5003, or both use a VPN such as Radmin / ZeroTier / Tailscale), and three or more players
 - [x] 0.5.4: the ONLINE menu's title strip reads ONLINE (the picture in match.xpr is rebuilt at install time); RANKED MATCH, TRADE and LEADERBOARDS say they are not available
 - [ ] 0.5.4: the SYSTEM LINK title picture (shown while ONLINE searches or hosts) still says SYSTEM LINK; same texture atlas (texture 1)
@@ -197,7 +197,9 @@ Plan (decided 2026-11-14):
 - [x] 0.5.20 to 0.5.29: menu test suite (tools\menu_suite.ps1, cases in tests\menu_cases.ps1; -Only, -Split, -NoRetry): run it between builds. 669 cases; what it cannot check is listed at the end of the minor backlog
 - [ ] backlog (testing): watch a draw COUNTED on the server: copy B must join through the server (set mode=2 in C:\Users\GW2\ac4_prof_b\online.txt before launching; mode=0 joins by IP and B reports "not a listed match"), and A needs list=1 in C:\Users\GW2\ac4_prof_a\online.txt; then check the leaderboard's draws column and the pilot page (a DRAW row)
 - [ ] backlog (testing): team matches (kills above 1); a rematch in the same lobby is not reported; the game's own RankingBoard / vsresult layouts fed by the server's data (stats enumerators)
-- [ ] Matchmaking: NAT traversal (a host behind a router still forwards its port); where the server runs
+- [x] 0.5.41: matchmaking without port forwarding (`relay_core.h`, `server/ac4_relay.py`): tests pass on simulated routers; whole matches through the NAS, direct and passed on by the server (two copies on one PC)
+- [ ] The same between two internet connections
+- [ ] Decide where a server for everybody runs
 - [ ] 0.5.1: possibly peer-to-peer matchmaking (finding matches over the internet, NAT traversal)
 - [ ] Stand in for the Live services the lobby depends on if they turn out to be needed (profile sign-in, "latest regulations" gate)
 - [ ] Two real PCs: a full match (a real LAN broadcast is untested; ac4_net_ip / ac4_net_peers are for two copies on one PC, with nothing set the PC's LAN address is used). Also not watched on one PC: the other AC on screen during a fight
@@ -210,7 +212,7 @@ Open, added 2026-12-14. Connection and its tests:
 
 The server:
 
-- [ ] A guide for whoever runs a server, for the choice between DuckDNS and the public IP address
+- [x] A guide for whoever runs a server, for the choice between DuckDNS, the public IP address and a self-signed certificate (server/README.md)
 
 Feasibility: the riskiest milestone. The game's netcode was written for Xbox
 Live peer-to-peer sessions, and none of that is tested in this port. Treat it

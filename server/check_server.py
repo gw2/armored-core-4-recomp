@@ -1,22 +1,48 @@
 #!/usr/bin/env python3
 """Checks a running matchmaking server end to end, through the address players use:
-    python -I check_server.py https://your.domain.example
-    python -I check_server.py http://192.168.1.20:8080
-An https:// address is checked with the system's trusted authorities, as the game does (--cafile adds another, for tests).
+    python -I check_server.py https://mygame.duckdns.org
+    python -I check_server.py https://192.168.1.20 --fingerprint "AB12 CD34 ..."      (a server with a self-signed certificate)
+The certificate is checked with the system's trusted authorities, as the game does (--cafile adds another, for tests). There is no
+check over plain HTTP: the games do not use it.
 It signs up two test pilots (CheckHost, CheckJoin), lists, joins and reports a match for each game, and reads the leaderboard
 and a pilot page. Their results stay in the server's rankings: run it against a test database, or expect the two names there.
 """
-import argparse, json, ssl, sys, urllib.error, urllib.request
+import argparse, hashlib, http.client, json, ssl, sys, urllib.error, urllib.request
+
+
+def pinned(expected):
+    """HTTPS to a server with this fingerprint and no other: checked before anything is sent."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+
+    class Connection(http.client.HTTPSConnection):
+        def connect(self):
+            super().connect()
+            seen = hashlib.sha256(self.sock.getpeercert(True)).hexdigest()
+            if seen != expected:
+                self.close()
+                raise OSError("the server has another certificate: " + seen.upper())
+
+    class Handler(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            return self.do_open(lambda host, **k: Connection(host, context=ctx, timeout=k.get("timeout")), req)
+    return Handler()
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("base", help="the server's address, with http:// or https://")
+    ap.add_argument("base", help="the server's address, with https://")
+    ap.add_argument("--fingerprint", help="the fingerprint of the server's self-signed certificate")
     ap.add_argument("--cafile", help="also trust this certificate authority (a test proxy's own)")
     a = ap.parse_args()
     base = a.base.rstrip("/")
-    ctx = ssl.create_default_context(cafile=a.cafile) if a.cafile else ssl.create_default_context()
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
+    if not base.startswith("https://"):
+        ap.error("the address must begin with https://")
+    if a.fingerprint:
+        https = pinned(a.fingerprint.replace(" ", "").replace(":", "").lower())
+    else:
+        https = urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=a.cafile))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), https)
 
     def call(method, path, body=None, key=None):
         req = urllib.request.Request(base + path, method=method, data=json.dumps(body).encode() if body is not None else None)

@@ -1,11 +1,17 @@
-# The server on a local network, over plain HTTP on port 8080. On the open internet use docker-compose.https.yml: over plain HTTP
-# anybody on the way can read the players' keys.
+# The server over HTTPS. There is no plain HTTP: the server itself can only be reached through Caddy.
+#
+#   1. docker compose run --rm setup        asks which kind of certificate (DuckDNS name, public IP address, self-signed); writes .env
+#   2. docker compose up -d --build
+#   3. docker compose logs https            says what players type
 services:
   ac4-server:
     build: .
     restart: unless-stopped
+    # Only UDP, for bringing players together. HTTP stays inside: only Caddy can reach it, so the address Caddy reports can be believed.
     ports:
-      - "8080:8080"
+      - "${AC4_HTTPS_PORT:-443}:8080/udp"
+    environment:
+      AC4_TRUST_PROXY: "1"
     volumes:
       - ac4-data:/data
     read_only: true
@@ -15,5 +21,58 @@ services:
     mem_limit: 256m
     pids_limit: 400
 
+  # Keeps the certificate's settings right: the DuckDNS name, the public address, or the self-signed certificate.
+  https:
+    build: .
+    command: ["python", "-I", "https_keeper.py", "run"]
+    restart: unless-stopped
+    environment:
+      AC4_HTTPS: ${AC4_HTTPS:-}
+      AC4_DUCKDNS_NAME: ${AC4_DUCKDNS_NAME:-}
+      AC4_DUCKDNS_TOKEN: ${AC4_DUCKDNS_TOKEN:-}
+      AC4_PUBLIC_IP: ${AC4_PUBLIC_IP:-}
+    healthcheck:
+      test: ["CMD", "test", "-s", "/https/Caddyfile"]
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+    volumes:
+      - https:/https
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    command: ["caddy", "run", "--watch", "--config", "/https/Caddyfile", "--adapter", "caddyfile"]
+    restart: unless-stopped
+    user: "10001"          # (the same user as the server's image: it reads the self-signed certificate's key)
+    depends_on:
+      https: {condition: service_healthy}
+    ports:
+      - "${AC4_HTTPS_PORT:-443}:8443"
+    environment:
+      XDG_DATA_HOME: /https/caddy
+      XDG_CONFIG_HOME: /tmp
+    volumes:
+      - https:/https
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]   # (the program in this image does not start without it)
+    security_opt: ["no-new-privileges:true"]
+
+  setup:
+    build: .
+    command: ["python", "-I", "https_keeper.py", "setup", "--env", "/setup/.env"]
+    user: "0"
+    profiles: [setup]
+    volumes:
+      - ./:/setup
+    network_mode: none
+
 volumes:
   ac4-data:
+  https:    # (the certificates. Keep it: players' games remember a self-signed one, and Let's Encrypt gives only a few a week)

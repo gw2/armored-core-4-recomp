@@ -18,6 +18,7 @@ Remove-Item "$root\ac4\run.log" -ErrorAction SilentlyContinue
 $sp = @{ FilePath = "$b\ac4.exe"; WorkingDirectory = $b; PassThru = $true }
 if ($GameArgs.Count) { $sp.ArgumentList = $GameArgs }
 $p = Start-Process @sp
+Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\mute.ps1`"", '-Ids', $p.Id | Out-Null   # (no sound in tests)
 $start = Get-Date
 $n = 0
 foreach ($t in $ShotAt) {

@@ -12,6 +12,36 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## 0.5.41
+
+- **HTTPS only.** Every server address is asked over HTTPS, IP addresses included; an address with `http://` in front is refused, and there is no
+  way back to plain HTTP. The certificate is checked before anything is sent. One that Windows trusts is fine; of a server that made its own, the game
+  shows the fingerprint and asks (NEW SERVER: TRUST / CANCEL), remembers it in `online_servers.txt`, and does not connect if it ever changes. The
+  fingerprint can also be typed behind the address (`address:port#fingerprint`), which is not asked about.
+- **No port forwarding through a server.** The server brings the two players together (`relay_core.h`, `server/ac4_relay.py`): their games
+  send to each other at the same moment, which home routers let through, and where they do not, the server passes the match on. The log's
+  `[tunnel]` lines say which. By address, the host's port still has to be forwarded.
+- It finds only matches of its own version, and needs a server of this version.
+- The server's setup asks for one of three certificates and keeps it working: a DuckDNS name (which follows the host's address by itself),
+  the public IP address (Let's Encrypt, about six days at a time, anew when the address changes), or a self-signed one. It needs the
+  router's port 443, TCP and UDP. `docker-compose.https.yml` and the plain HTTP setup are gone.
+- The match list no longer gives anybody the hosts' addresses.
+- Tested without the game: the HTTPS client against servers on this PC (8 tests), the three certificates on this PC with Let's Encrypt's test
+  authority (3), the connection on simulated routers of every kind, and a hostile client against a server on the NAS (33 checks).
+  On the NAS all three kinds of certificate worked, with real ones from Let's Encrypt for the name and for the address.
+- Watched, two copies on one PC through the project's server at acmp.duckdns.org (over the internet address, back in through the home
+  router): the match list without addresses, the two brought together and connected directly, a whole match, WIN and LOSS counted. During the
+  match `tests/tunnel/strangers.py` sent the host 2.2 million datagrams without a session: it answered only HELLOs, and the match went on.
+- Testing: `ac4_online_direct = false` sends everything of a match through the server.
+- The connection keeps listening after a receive error (one ended it, and with it a For Answer match, as the match started).
+- Security retest, 2026-12-14/15: `tests/https/hostile.py` against a server on the NAS over HTTPS and UDP (33 of 33); 8 damaged-data runs between
+  two copies (`fuzz_proxy.py`), none crashed (in two, the damage kept the joining copy out of the room); `strangers.py` during a match through
+  acmp.duckdns.org. A copy can still show a result its opponent sent it that is not true: the game believes the other copy, and only the
+  server's check (both reports have to agree) stands between that and the ranking.
+- Tests: both copies start together and go through the menus at the same time, the title menu's highlight is logged (no blind presses),
+  a match can end in a fight (`-Fight`), pads are held only while both copies are in a match (`Nav-PadHold`), every copy a test starts is muted.
+- Not tried yet: two separate internet connections.
+
 ## 0.5.40
 
 What other players send is checked before the game uses it. The game's own network code was written for friends in one room and believed the

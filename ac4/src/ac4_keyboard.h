@@ -37,7 +37,7 @@ struct Ac4ConnectResult {
   int mode = 0;            // 0 IP address, 1 DNS name, 2 matchmaking
   std::string address;
   int port = 5003;
-  std::string server;      // the matchmaking server (http://host:port), mode 2
+  std::string server;      // the matchmaking server (a name or an address, :port, and #fingerprint if its host gave one), mode 2
   bool list = true;        // hosting: list the match on the server
   std::string error;       // shown at the top of the form
 };
@@ -67,5 +67,9 @@ struct Ac4PilotStats {
 };
 bool Ac4PilotRequest(Ac4PilotStats stats, const std::string& note, std::function<void(int)> done);
 bool Ac4MatchListRequest(std::vector<Ac4MatchEntry> matches, std::function<void(int)> done);
+
+// A server with a certificate of its own, which no authority knows: shows its fingerprint and asks whether to trust it.
+// `done(0)`: yes; anything else: no. False if a screen is already up.
+bool Ac4TrustRequest(const std::string& server, const std::string& fingerprint, std::function<void(int)> done);
 
 bool Ac4ConnectRequest(bool host, const Ac4ConnectResult& initial, const std::string& error, std::function<void(bool, const Ac4ConnectResult&)> done);

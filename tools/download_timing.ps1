@@ -14,6 +14,7 @@ for ($i = 1; $i -le $Runs; $i++) {
     Remove-Item $reg -Force -ErrorAction SilentlyContinue
     Remove-Item "$root\ac4\run.log" -ErrorAction SilentlyContinue
     $p = Start-Process "$b\ac4.exe" -WorkingDirectory $b -PassThru
+    Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\mute.ps1`"", '-Ids', $p.Id | Out-Null   # (no sound in tests)
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     $lines = @()
     while ((Get-Date) -lt $deadline) {
