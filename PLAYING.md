@@ -80,12 +80,12 @@ ONLINE match goes through a matchmaking server.
   cannot read or change it.
 - All players need the same version of the port.
 
-ONLINE has been tested between two copies on one PC only. Play between two PCs
-over the internet has not been tested yet, so treat the router step as a
-starting point.
+No ONLINE test counts yet: the earlier ones ran with two copies on one PC, not
+as players play (marked invalid on 2026-12-15). Play between two PCs over the
+internet has not been tested.
 
 SYSTEM LINK (same local network) and SPLIT-SCREEN are also available. SYSTEM LINK
-too has only been tested between two copies on one PC.
+too has only been tested between two copies on one PC, which does not count.
 
 ## Where your files are
 

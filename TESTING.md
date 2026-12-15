@@ -20,7 +20,7 @@ Please include:
 
 A report that something works is just as useful as a bug report.
 
-For ONLINE, say who hosted, by address or by server, and whether a router, a VPN or only a switch was in between.
+For ONLINE, say who hosted, which server, and whether a router, a VPN or only a switch was in between.
 `ac4_log_net = true` in `ac4.toml` makes the log say the most.
 
 The log of an ONLINE match has the other player's IP address in it: look for `[tunnel]` and `online:` and
@@ -29,21 +29,17 @@ server. Do not attach files of the game.
 
 ## Most wanted
 
-- **ONLINE between two PCs over the internet.** By address, and through a
-  matchmaking server. Through a server nobody forwards a port: please say what kind
-  of internet connection each player has (home router, mobile, company), and what the log's `[tunnel]` lines say ("reached
-  directly" or only "through the server"). By address the host's router has to forward one UDP port (the
-  PORT, 5003 by default), or both players
-  can use a virtual LAN such as ZeroTier, Tailscale or Radmin VPN. So far
-  ONLINE has only run between two copies on one PC. To run a server of your
-  own, see [server/README.md](server/README.md).
+- **ONLINE between two PCs over the internet**, through a matchmaking server (the only way ONLINE connects). Nobody forwards a
+  port: please say what kind of internet connection each player has (home router, mobile, company), and what the log's
+  `[tunnel]` lines say ("reached directly" or only "through the server"). No earlier ONLINE test counts: they ran on one PC,
+  not as players play (marked invalid on 2026-12-15). To run a server of your own, see [server/README.md](server/README.md).
 - **Running a server of your own**, with each of the three kinds of certificate ([server/README.md](server/README.md)), on other
   machines and networks than the one it was tried on.
 - **SYSTEM LINK between two PCs on the same local network.** Finding the
   match, the lobby and a full match.
 - **Three or more players in one room.** What two players who joined have for
   each other goes through the host. This has only been tested without the game.
-- Everybody in an ONLINE match needs the same version, 0.5.41 or later: earlier
+- Everybody in an ONLINE match needs the same version, 0.5.42 or later: earlier
   ones do not find it.
 
 ## Also wanted
