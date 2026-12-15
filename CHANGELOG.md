@@ -33,6 +33,13 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   router): the match list without addresses, the two brought together and connected directly, a whole match, WIN and LOSS counted. During the
   match `tests/tunnel/strangers.py` sent the host 2.2 million datagrams without a session: it answered only HELLOs, and the match went on.
 - Testing: `ac4_online_direct = false` sends everything of a match through the server.
+- The connection keeps listening after a receive error (one ended it, and with it a For Answer match, as the match started).
+- Security retest, 2026-12-14/15: `tests/https/hostile.py` against a server on the NAS over HTTPS and UDP (33 of 33); 8 damaged-data runs between
+  two copies (`fuzz_proxy.py`), none crashed (in two, the damage kept the joining copy out of the room); `strangers.py` during a match through
+  acmp.duckdns.org. A copy can still show a result its opponent sent it that is not true: the game believes the other copy, and only the
+  server's check (both reports have to agree) stands between that and the ranking.
+- Tests: both copies start together and go through the menus at the same time, the title menu's highlight is logged (no blind presses),
+  a match can end in a fight (`-Fight`), pads are held only while both copies are in a match (`Nav-PadHold`), every copy a test starts is muted.
 - Not tried yet: two separate internet connections.
 
 ## 0.5.40
