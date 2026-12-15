@@ -20,6 +20,24 @@ function Ac4-Focus {
     if ($line) { return $line.Matches[0].Groups[1].Value }
     return ''
 }
+# The title menu's highlight (title=, the test build's state line): 1F4 NEW GAME, 1F5 LOAD GAME, 1F6 MULTIPLAYER; empty before it is up.
+function Ac4-Title {
+    $line = Select-String -Path $script:Ac4Log -Pattern 'state: .* title=(1F[4-9A-F])\b' -ErrorAction SilentlyContinue | Select-Object -Last 1
+    if ($line) { return $line.Matches[0].Groups[1].Value }
+    return ''
+}
+# Waits for the title menu, and moves its highlight to $Id (down, one step at a time, reading it after each). $true once it is there.
+function Ac4-TitleTo([string]$Id, [int]$Seconds = 30) {
+    $end = (Get-Date).AddSeconds($Seconds)
+    while (-not (Ac4-Title) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 250 }
+    for ($i = 0; $i -lt 8 -and (Get-Date) -lt $end; $i++) {
+        if ((Ac4-Title) -eq $Id) { return $true }
+        $was = Ac4-Title
+        Nav-Keys 'down'
+        for ($t = 0; $t -lt 12 -and (Ac4-Title) -eq $was; $t++) { Start-Sleep -Milliseconds 100 }   # (until it has moved)
+    }
+    return ((Ac4-Title) -eq $Id)
+}
 function Ac4-WaitFocus([string[]]$Ids, [int]$Seconds = 20) {
     $end = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $end) { if ($Ids -contains (Ac4-Focus)) { return $true }; Start-Sleep -Milliseconds 250 }

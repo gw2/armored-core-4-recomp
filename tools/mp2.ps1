@@ -46,8 +46,14 @@ if ($Phase) {
             $up = $false
             for ($i = 0; $i -lt 90 -and -not $up; $i++) { Nav-Keys 'enter'; $up = Ac4-WaitLog 'skipping the Xbox Live regulation check' 1 }
             if (-not $up) { throw "${which}: the title menu did not come up" }
-            Start-Sleep -Seconds 3
-            Nav-Keys 'down'; Start-Sleep -Milliseconds 500; Nav-Keys 'space'; Start-Sleep -Seconds 5    # MULTIPLAYER, "Load game progress data?"
+            if (-not (Ac4-TitleTo '1F6')) { throw "${which}: MULTIPLAYER could not be highlighted on the title menu (highlight $(Ac4-Title))" }
+            Nav-Keys 'space'                                                                            # MULTIPLAYER, "Load game progress data?"
+            for ($i = 0; $i -lt 40; $i++) {   # (the question: a prompt on top, vtable 82047908)
+                $last = Select-String -Path $env:NAV_LOG -Pattern 'state: top=' -ErrorAction SilentlyContinue | Select-Object -Last 1
+                if ($last -and $last.Line -match 'top_vtable=82047908') { break }
+                Start-Sleep -Milliseconds 250
+            }
+            Start-Sleep -Milliseconds 500
             Go '' @('23F0') 15                                                                          # YES: the saves, the newest first
             for ($i = 0; $i -lt 8 -and (Ac4-Focus) -ne '1B58'; $i++) { Nav-Keys 'space'; Start-Sleep -Milliseconds 2500 }   # it, OK, OK
             if ((Ac4-Focus) -ne '1B58') { throw "${which}: MULTIPLAYER did not come up (highlight on $(Ac4-Focus))" }
