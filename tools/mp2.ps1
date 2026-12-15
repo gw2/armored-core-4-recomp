@@ -9,7 +9,7 @@
 #   ... -Mouse         the old way, with the mouse, for tests of the mouse: do not touch it meanwhile
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1280x720, side by side, and need not be in front.
-param([switch]$NoEnter, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
+param([switch]$NoEnter, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [int]$JoinWait = 30, [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
 if ($Phase) {
@@ -152,7 +152,7 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
                 Nav-Shot 'mp2_list' | Out-Null
                 Nav-Keys 'space'
             }
-            if (-not (Ac4-WaitFocus @('1B8A') 30)) { Nav-Shot 'mp2_stuck_B' | Out-Null; "B: not in the lobby (highlight on $(Ac4-Focus), work\mp2_stuck_B.png)"; return }
+            if (-not (Ac4-WaitFocus @('1B8A') $JoinWait)) { Nav-Shot 'mp2_stuck_B' | Out-Null; "B: not in the lobby (highlight on $(Ac4-Focus), work\mp2_stuck_B.png)"; return }
             "B: in the lobby"
             Start-Sleep -Seconds 2
             Nav-Shot 'mp2_b' | Out-Null
