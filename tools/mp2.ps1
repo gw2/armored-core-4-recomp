@@ -160,11 +160,8 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         "both ready, START pressed"
         if ($Fight) {
             Start-Sleep -Seconds 12
-            foreach ($n in 1, 2) { Nav-PadHold $n '0 32767 6000 0 255 255' }
+            foreach ($n in 1, 2) { Nav-PadHold $n '0 32767 6000 0 255 255' @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'online: (result|match of)' -InMatch }
             "both pads forward and firing"
-            # (let go once the match is over, or after three minutes: held in a menu, the stick and triggers would go through it on their own)
-            $logs = @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log")
-            Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\pads_letgo.ps1`"", '-Logs', (($logs | ForEach-Object { "`"$_`"" }) -join ','), '-Pattern', "`"online: (result|match of)`"", '-PadsDir', "`"$script:PadsDir`"" | Out-Null
         }
     }
     return
