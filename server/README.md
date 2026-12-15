@@ -11,10 +11,9 @@ One server is meant to serve both ports, Armored Core 4 and
 each with its own listings and rankings.
 
 **What has been tested (2026-12-14).** On the project's own NAS (Docker, behind a home router) all three kinds of certificate have
-run, the first two with real certificates from Let's Encrypt, and `tests/https/hostile.py` found nothing open. One whole match of For Answer,
-between two copies on one PC, went through such a server. Renewal and a change of address have only been seen with Let's
-Encrypt's test authority on one PC. Not tried yet: bringing players together in the games themselves (its tests run without
-them), and players on two different internet connections.
+run, the first two with real certificates from Let's Encrypt, and `tests/https/hostile.py` found nothing open. Renewal and a change of address have only been seen with Let's
+Encrypt's test authority on one PC. Whole matches of both games, between two copies on one PC, went through it without a forwarded
+port, directly and passed on by the server. Not tried yet: players on two different internet connections.
 
 It is written in Python (standard library only) and stores its data in one SQLite file.
 

@@ -60,6 +60,8 @@ REXCVAR_DEFINE_INT32(ac4_online_port, 0, "AC4", "ONLINE: the port the form start
 REXCVAR_DEFINE_STRING(ac4_online_server, "", "AC4", "ONLINE: the matchmaking server the form starts with (a name or an IP address, asked over HTTPS; :port if it is not 443; #fingerprint for a server with a certificate of its own); testing: with ac4_online_ask=false it is used at once");
 REXCVAR_DEFINE_STRING(ac4_online_name, "Pilot", "AC4", "ONLINE: the name the matchmaking server knows this player by");
 REXCVAR_DEFINE_STRING(ac4_online_dir, "", "AC4", "Testing: keep online.txt and online_key.txt in this folder instead of next to the saves (two copies on one PC)");
+REXCVAR_DEFINE_BOOL(ac4_online_direct, true, "AC4",
+                    "Testing: false sends everything of a match through the matchmaking server, as between routers that let nothing through directly");
 REXCVAR_DEFINE_STRING(ac4_online_bind, "", "AC4",
                       "Testing: ONLINE listens on this address only (two copies on one PC use 127.0.0.1, which Windows Firewall does not ask about)");
 REXCVAR_DEFINE_BOOL(ac4_online_ask, true, "AC4", "ONLINE: ask for the address with the keyboard (false: use ac4_online_host at once, for tests)");
@@ -543,6 +545,7 @@ void ListOnServer(Ac4ConnectResult c) {
 // and 6001; its host answers a search with a broadcast.
 bool OpenTunnel(int port, std::string* error) {
   static const tunnel::Game game{{'A', 'C', 'T', '3'}, {5001, 5002, 5003, 5020, 6001}, true};
+  tunnel::NeverDirect(!REXCVAR_GET(ac4_online_direct));
   return tunnel::Open(game, uint16_t(port), REXCVAR_GET(ac4_online_bind), error);
 }
 

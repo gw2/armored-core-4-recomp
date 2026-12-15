@@ -29,7 +29,11 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Tested without the game: the HTTPS client against servers on this PC (8 tests), the three certificates on this PC with Let's Encrypt's test
   authority (3), the connection on simulated routers of every kind, and a hostile client against a server on the NAS (33 checks).
   On the NAS all three kinds of certificate worked, with real ones from Let's Encrypt for the name and for the address.
-- Not tried yet: the new way of bringing players together in the game itself, and two separate internet connections.
+- Watched, two copies on one PC through the project's server at acmp.duckdns.org (over the internet address, back in through the home
+  router): the match list without addresses, the two brought together and connected directly, a whole match, WIN and LOSS counted. During the
+  match `tests/tunnel/strangers.py` sent the host 2.2 million datagrams without a session: it answered only HELLOs, and the match went on.
+- Testing: `ac4_online_direct = false` sends everything of a match through the server.
+- Not tried yet: two separate internet connections.
 
 ## 0.5.40
 
