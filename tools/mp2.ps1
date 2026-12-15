@@ -90,6 +90,7 @@ $b = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList
 "A pid $($a.Id), B pid $($b.Id)"
 Set-Content "$root\work\mp2_pids.txt" $a.Id, $b.Id
 Nav-SideBySide $a.Id, $b.Id   # (A on the left, B on the right)
+Nav-Mute $a.Id, $b.Id
 if ($NoDrive) { return }
 if (-not $Mouse) {   # --- with the pads -------------------------------------------------------------------------------------------
 # What both copies do alike runs for both at the same time, each copy in a PowerShell of its own (-Phase, called by this script).
