@@ -952,23 +952,21 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
             @{ Name = 'PLAYER MATCH lists QUICK / CUSTOM / CREATE MATCH'; Steps = 'wait 100'; Show = $true }
             @{ Name = 'PLAYER MATCH: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'CREATE MATCH brings up the host form'; Steps = 'go 210,336 3500'; Shot = 'on_create'; Changes = '440,140,840,400'; AllowMiss = $true }
-            @{ Name = 'host form: the LIST ON SERVER right arrow flips the value'; Steps = 'go 1005,305 1500'; Changes = 'txt:1150,293,90,26'; Settle = 500; Mark = 'hs0'; Shot = 'on_create_yes' }
-            @{ Name = 'host form: the left arrow flips it back'; Steps = 'go 930,305 1500'; Changes = 'txt:1150,293,90,26'; Settle = 500; Back = 'hs0'; Shot = 'on_create_no' }
-            @{ Name = 'host form: a click on PORT opens the numpad'; Steps = 'go 640,241 2000'; Changes = '460,155,300,36'; Shot = 'on_numpad' }
+            @{ Name = 'host form: a click on SERVER opens the keyboard'; Steps = 'go 640,241 2000'; Changes = '460,155,300,36'; Shot = 'on_host_server' }
+            @{ Name = 'keyboard: B closes it and leaves the host form as it was'; Steps = 'pad:backspace,wait:1.8'; Changes = '460,155,300,36'; Shot = 'on_host_server_b' }
+            @{ Name = 'host form: a click on PORT opens the numpad'; Steps = 'go 640,305 2000'; Changes = '460,155,300,36'; Shot = 'on_numpad' }
             @{ Name = 'numpad: DELETE four times empties the port'; Steps = 'go 770,492 500; go 770,492 500; go 770,492 500; go 770,492 800'; Changes = '470,222,500,40'; Settle = 400; Shot = 'on_numpad_del' }
             @{ Name = 'numpad: the keys 5, 0, 0, 3 type the port back'; Steps = 'go 640,376 500; go 640,492 500; go 640,492 500; go 770,318 800'; Changes = '470,222,500,40'; Settle = 400; Shot = 'on_numpad_5003' }
             @{ Name = 'numpad: OK keeps the port and shows it on the form'; Steps = 'go 770,554 2000'; Changes = '460,155,300,36'; Settle = 500; Shot = 'on_port_5003' }
-            @{ Name = 'host form: PORT, DELETE and CANCEL leave the port as it was'; Steps = 'go 640,241 2000; go 770,492 800; go 640,554 2000'; Same = '1150,230,90,26'; Settle = 500; Shot = 'on_numpad_cancel' }
+            @{ Name = 'host form: PORT, DELETE and CANCEL leave the port as it was'; Steps = 'go 640,305 2000; go 770,492 800; go 640,554 2000'; Same = '1150,294,90,26'; Settle = 500; Shot = 'on_numpad_cancel' }
             @{ Name = 'host form: CANCEL closes it'; Steps = 'go 563,398 1800'; Shot = 'on_create_cancel'; Buttons = @('1B76', '1B77', '1B7A') }
             @{ Name = 'CUSTOM MATCH brings up the connect form'; Steps = 'go 210,259 3500'; Shot = 'on_custom'; AllowMiss = $true }
-            @{ Name = 'connect form: the CONNECT BY right arrow changes the mode'; Steps = 'go 1004,241 1500'; Changes = 'txt:1000,230,240,25'; Settle = 500; Mark = 'cm0'; Shot = 'on_mode_r' }
-            @{ Name = 'connect form: the left arrow changes it back'; Steps = 'go 858,241 1500'; Changes = 'txt:1000,230,240,25'; Settle = 500; Shot = 'on_mode_l' }
-            @{ Name = 'connect form: a click on the second row opens the keyboard'; Steps = 'go 640,305 2000'; Changes = '460,155,300,36'; Shot = 'on_keyboard' }
+            @{ Name = 'connect form: a click on SERVER opens the keyboard'; Steps = 'go 640,241 2000'; Changes = '460,155,300,36'; Shot = 'on_keyboard' }
             @{ Name = 'keyboard: a key types into the entry'; Steps = 'go 510,318 1000'; Changes = '470,222,500,40'; Settle = 400; Shot = 'on_kb_typed' }
             @{ Name = 'keyboard: DELETE removes it again'; Steps = 'go 770,492 1000'; Changes = '470,222,500,40'; Settle = 400; Shot = 'on_kb_del' }
             @{ Name = 'keyboard: B closes it and leaves the form as it was'; Steps = 'pad:backspace,wait:1.8'; Changes = '460,155,300,36'; Shot = 'on_keyboard_b' }
-            @{ Name = 'connect form: CONNECT with no address does not leave the form'; Steps = 'go 344,462 2500'; Shot = 'on_connect'; Show = $true }
-            @{ Name = 'connect form: CANCEL closes it'; Steps = 'go 563,462 1800'; Shot = 'on_custom_cancel'; Buttons = @('1B76', '1B77', '1B7A') }
+            @{ Name = 'connect form: CONNECT with no server does not leave the form'; Steps = 'go 344,333 2500'; Shot = 'on_connect'; Show = $true }
+            @{ Name = 'connect form: CANCEL closes it'; Steps = 'go 563,333 1800'; Shot = 'on_custom_cancel'; Buttons = @('1B76', '1B77', '1B7A') }
             @{ Name = 'the PLAYER MATCH menu answers the mouse again'; Steps = 'hover 210,182 600; hover 210,259 600'; LogRx = 'mouse menu: focus 1B' }
         )
     }

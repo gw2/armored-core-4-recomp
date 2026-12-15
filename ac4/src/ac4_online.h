@@ -1,7 +1,7 @@
-// Armored Core 4 - ONLINE: connect to a match by IP address. See ac4_online.cpp.
+// Armored Core 4 - ONLINE: matches over the internet through the matchmaking server. See ac4_online.cpp.
 //
-// The MULTIPLAYER menu's "Xbox Live" button is ONLINE: it asks for the host's address with the on-screen keyboard and goes on to the
-// SYSTEM LINK screen, whose session search then goes to that address instead of a LAN broadcast.
+// The MULTIPLAYER menu's "Xbox Live" button is ONLINE: it asks for the matchmaking server with the connect form and goes on to the
+// SYSTEM LINK screen, whose session search then goes to the host the server brought instead of a LAN broadcast.
 
 #pragma once
 

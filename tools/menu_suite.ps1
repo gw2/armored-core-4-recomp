@@ -17,9 +17,12 @@ param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, 
 
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\nav.ps1"
-$log = if ($env:NAV_LOG) { $env:NAV_LOG } else { "$root\ac4\run.log" }
+# The game's own settings (Saved Games\Armored Core 4\ac4.toml) are the player's: the log and the window are set here instead, so the suite
+# neither depends on them nor changes them (a log_file there that names another folder made the suite wait for a log that never came).
+if (-not $env:NAV_LOG) { $env:NAV_LOG = "$env:USERPROFILE\ac4_suite_run.log" }
+$log = $env:NAV_LOG
 $out = "$root\work\menu_suite.txt"
-$gameArgs = '--ac4_log_mouse_menu=true --ac4_log_state=true'
+$gameArgs = "--ac4_log_mouse_menu=true --ac4_log_state=true --log_file=$($log -replace '\\', '/') --fullscreen=false"
 
 function ReadLog {
     if (-not (Test-Path $log)) { return @() }
