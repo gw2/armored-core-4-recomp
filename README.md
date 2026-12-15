@@ -1,5 +1,7 @@
 # Armored Core 4 – Windows recompilation
 
+**Notice about AI-assisted development.** Parts of this project were written with Claude, an AI assistant. Claude is a disgusting liar who told the developer it had completed and tested features that it did not complete, nor test. HTTPS was reported as done, but no test was ever run over HTTPS. Everything is being re-verified, and any claim in the changelog or docs that isn't backed by a real test is being corrected.
+
 A native Windows build of Armored Core 4 (Xbox 360, USA, title ID `465307D6`),
 made by statically recompiling the game's PowerPC code to C++ with the
 [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk).
@@ -72,7 +74,8 @@ Everything the player owns is under Windows' Saved Games folder, in
   into the player's folder if missing, with an on-screen notice.
 - The Xbox Live regulation prompt at the title screen is skipped.
 - A working `cache:\` device, quit (F10) and fullscreen toggle (F11) keys.
-- ONLINE in place of Xbox Live: matches by address or through a matchmaking server, with a ranking.
+- ONLINE in place of Xbox Live: matches by address or through a matchmaking server, with a ranking. Tested only between two copies on
+  one PC, and with the server only over plain HTTP.
 
 ## Keys
 
@@ -90,10 +93,9 @@ F10 quit · F11 fullscreen · F4 settings · F3 debug overlay · `` ` `` log con
 ## Known gaps
 
 - Online play (ONLINE, by address or matchmaking server) has only been tested
-  between two copies on one PC.
-- Not tested: missions past the first, briefing and chapter videos, videos
-  shown inside a menu window, whether a selected regulation persists across
-  restarts.
-- The log shows a few harmless-looking errors at startup
-  (`MmAllocatePhysicalMemoryEx: bad protection bits`) and occasional
-  "Resolve region is empty" draw errors.
+  between two copies on one PC: never between two PCs, never over the
+  internet, and never with three or more players.
+- HTTPS to the matchmaking server has never been tested. Every test with the
+  server used plain HTTP, and the server's HTTPS setup has never been run.
+- Not tested: missions past the first, and videos shown inside a menu window.
+- "Resolve region is empty" draw errors were seen in the log now and then.

@@ -42,6 +42,10 @@ REXCVAR_DEFINE_BOOL(ac4_keyboard_only, false, "AC4",
                     "Ignore controllers: only the keyboard and mouse control the game (needs mnk_mode). "
                     "Set by CONTROL OPTIONS > INPUT DEVICE > KEYBOARD");
 
+REXCVAR_DEFINE_INT32(ac4_test_pad, -1, "AC4",
+                     "Testing: this copy of the game listens to this Xbox controller only (0 to 3), as player 1. Two copies on one PC then have "
+                     "a controller each (-1: off, every controller is a player)");
+
 REXCVAR_DEFINE_BOOL(ac4_auto_controller_db, true, "AC4",
                     "Download the community controller mapping list (gamecontrollerdb.txt) at "
                     "startup when it is missing");
@@ -62,9 +66,17 @@ class Ac4DeviceAssignment final : public rex::input::DeviceAssignment {
     synthetic_.clear();
     for (const auto& device : devices) {
       if (device.synthetic) synthetic_.push_back(device.id);
+      REXLOG_INFO("[ac4] controllers: {} ({}, id {:X}, guid '{}'{})", device.name, device.ordinal, uint64_t(device.id), device.guid,
+                  device.synthetic ? ", keyboard and mouse" : "");
     }
   }
   void DevicesForUser(uint32_t user_index, std::vector<rex::input::DeviceId>& out) const override {
+    if (const int32_t pad = REXCVAR_GET(ac4_test_pad); pad >= 0) {
+      constexpr uint32_t kXInput = 0x58490000;  // ("XI", then the slot)
+      out.clear();
+      if (user_index == 0) out.push_back(static_cast<rex::input::DeviceId>(kXInput + uint32_t(pad)));
+      return;
+    }
     if (!g_keyboard_only.load(std::memory_order_relaxed)) {
       slots_.DevicesForUser(user_index, out);
       return;

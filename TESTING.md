@@ -35,6 +35,8 @@ server. Do not attach files of the game.
   can use a virtual LAN such as ZeroTier, Tailscale or Radmin VPN. So far
   ONLINE has only run between two copies on one PC. To run a server of your
   own, see [server/README.md](server/README.md).
+- **The matchmaking server over HTTPS.** Never tested: neither the server's HTTPS setup (`docker-compose.https.yml`) nor the game talking
+  to it. All tests so far used plain HTTP.
 - **SYSTEM LINK between two PCs on the same local network.** Finding the
   match, the lobby and a full match.
 - **Three or more players in one room.** What two players who joined have for
@@ -63,13 +65,14 @@ server. Do not attach files of the game.
 
 - RANKED MATCH and TRADE in ONLINE say they need Xbox Live. They do.
 - Pilots without a name in their data are "Unknown" in the lobby.
-- `bad protection bits` and `Resolve region is empty` in the log.
+- `Resolve region is empty` in the log.
 
 ## The tests there are
 
 | What | How | Needs |
 |---|---|---|
-| The server | `python -I server/test_server.py` | Python |
+| The server (over plain HTTP, on the same PC) | `python -I server/test_server.py` | Python |
 | ONLINE's protocol | `tools\test_tunnel.bat` | Visual Studio with Clang |
 | The menus | `tools\menu_suite.ps1` | the game, and nobody at the mouse |
-| Two copies on one PC | `tools\mp2.ps1 -Online` | the game, and nobody at the mouse |
+| Two copies on one PC | `tools\mp2.ps1 -Online -NoForm -Ready` | the game, and the [ViGEmBus](https://github.com/nefarius/ViGEmBus) driver for its virtual controllers (the mouse stays yours) |
+| Damaged data between them | `tests/tunnel/fuzz_proxy.py`, with `-JoinPort` above | the same, and Python |

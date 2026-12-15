@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.5.39** · Last updated: 2026-12-13
+**Current version: 0.5.40** · Last updated: 2026-12-14
 
 ## Version numbers
 
@@ -29,11 +29,25 @@ different order, the next one done simply takes the next MAJOR number.
 | 0.2 | Saves and regulations in the user's Saved Games folder | Done |
 | 0.3 | In-game graphics and video settings (no F-key overlays) | Done, except hiding the overlays (in the minor backlog) |
 | 0.4 | Graphical enhancements | Done |
-| 0.5 | Multiplayer over IP | In progress: SYSTEM LINK, ONLINE by IP, matchmaking and leaderboards work between two copies on one PC; two real PCs untested |
+| 0.5 | Multiplayer over IP | In progress: SYSTEM LINK, ONLINE by IP, matchmaking and leaderboards work between two copies on one PC, the server over plain HTTP only. Untested: two real PCs, the internet, three or more players, the server over HTTPS |
 | 0.6 | Modding framework | Not started (stretch) |
 | 1.0 | First complete release | — |
 
 Status values: Not started · Researching · In progress · Done · Dropped.
+
+---
+
+## To do (2026-12-14)
+
+1. **HTTPS:** hosts choose either DuckDNS (set up once with a name and token, automatic after that) or their public IP. Both games use HTTPS either way, followed by a real HTTPS test against the NAS.
+2. **Retest online features over HTTPS:** every online and server feature in both games, against the NAS.
+3. **Tests for everything:** list every feature in both games, write the missing tests including every menu option, run them all on the current versions, and re-fuzz For Answer's final build.
+4. **Open bug:** AC4 PAINT layer rows can ignore the mouse.
+5. **Anti-cheat:** stop players stealing wins, make same-IP matches unrated, give fewer points for replaying the same opponent, require unique names, and cross-check match length and AP.
+6. **Server admin tools:** ban a pilot, remove a result, reset a lost key.
+7. **Wider testing:** two separate PCs, and more than two players online.
+8. **Release rule:** each day's work is uploaded every night; a version is a release only once it passes all tests. AC4 0.5.40 and For Answer 0.5.28 have not passed all of them yet.
+9. **Known gaps:** traffic between players isn't encrypted, and there's no in-match cheat detection.
 
 ---
 
@@ -160,7 +174,9 @@ Plan (decided 2026-11-14):
 - [x] 0.5.0: join the match and reach the lobby (two copies on one PC, 0.4.99a; tools\mp2.ps1)
 - [x] 0.5.0: READY, START and the mission loads on both copies (0.4.99b)
 - [x] 0.5.1: the "Xbox Live" button of the MULTIPLAYER menu is ONLINE: lit, with its own help text; it asks for the host's address with the on-screen keyboard (empty = host) and goes on to the SYSTEM LINK screen; the search is sent to that address, the host answers whoever searched, and the lobby calls the match ONLINE MATCH (two copies on one PC, mouse and pad, also with a host that announces a private address; tools\mp2.ps1 -Online [-Announce])
-- [x] 0.5.37: ONLINE through one UDP port (`tunnel.h`): the host forwards 5003 only, and players who joined reach each other through the host
+- [x] 0.5.37: ONLINE through one UDP port (`tunnel.h`), tried with two copies on one PC
+- [ ] 0.5.37: players who joined reach each other through the host: written, but in this game never tried with three players; and the host's one forwarded port was never tried on a router
+- [ ] 0.5.38: the matchmaking server over HTTPS: the code and the Caddy setup are written; neither has been tested against the project's server
 - [ ] ONLINE over a real network: two PCs with a router between them (the host forwards UDP 5003, or both use a VPN such as Radmin / ZeroTier / Tailscale), and three or more players
 - [x] 0.5.4: the ONLINE menu's title strip reads ONLINE (the picture in match.xpr is rebuilt at install time); RANKED MATCH, TRADE and LEADERBOARDS say they are not available
 - [ ] 0.5.4: the SYSTEM LINK title picture (shown while ONLINE searches or hosts) still says SYSTEM LINK; same texture atlas (texture 1)
@@ -186,6 +202,16 @@ Plan (decided 2026-11-14):
 - [ ] Stand in for the Live services the lobby depends on if they turn out to be needed (profile sign-in, "latest regulations" gate)
 - [ ] Two real PCs: a full match (a real LAN broadcast is untested; ac4_net_ip / ac4_net_peers are for two copies on one PC, with nothing set the PC's LAN address is used). Also not watched on one PC: the other AC on screen during a fight
 
+Open, added 2026-12-14. Connection and its tests:
+
+- [ ] Both ports: run the strangers connection test (`tests/tunnel/strangers.py`) again; there is no result for the current code
+- [ ] The two-copy test script (`tools/mp2.ps1`): CUSTOM MATCH through a server still stops at the match list
+- [ ] Windows Firewall has two Block rules on the AC4 test build, which will likely stop another PC from joining a match: settle this before the test with two PCs
+
+The server:
+
+- [ ] A guide for whoever runs a server, for the choice between DuckDNS and the public IP address
+
 Feasibility: the riskiest milestone. The game's netcode was written for Xbox
 Live peer-to-peer sessions, and none of that is tested in this port. Treat it
 as a research project first; it may turn out to be impractical.
@@ -199,6 +225,7 @@ Goal: players can change the game without touching the original files.
 - [ ] Document the formats worth modding (regulation archives, part parameters, text)
 - [ ] Custom regulation files selectable from the Regulations menu
 - [ ] Possibly: script or code hooks for mods
+- [ ] Both ports: one mods folder that serves both games
 
 Feasibility: the file-override part is realistic and shares its mechanism with
 the regulation redirect in 0.2. Anything beyond that is open-ended.
@@ -215,6 +242,17 @@ Besides the milestones above, 1.0 needs:
 - [x] Player-facing instructions (PLAYING.md; the online router step is untested)
 - [ ] Flip the default of `ac4_skip_logos` to false for the release (it is on for now while testing; the logos are part of the
       original game, so a release should play them unless the player turns the skip on)
+
+Added 2026-12-14. Testing:
+
+- [ ] Both ports: automated test runs on the PC the ports are made on
+- [ ] Both ports: testing with controllers other than Xbox pads, and with AMD or Intel graphics
+
+Release:
+
+- [ ] Licensing: AC4 downloads a regulation file from archive.org by default, from an upload by a third party; not decided yet
+- [ ] Four lines in the changelog and this roadmap still contain a personal folder path
+- [ ] Both ports: finish the Facebook post
 
 ## Minor backlog
 
@@ -246,7 +284,7 @@ Small items that become 0.x.y releases as they are done.
 - [x] Mouse menus, ACSIS part picker arrows no longer send a pad press (0.4.98zj): the pad's Left / Right reach the menu root as {0x180, key} through sub_82386490(root, msg, 0, 0x10, 0x20). Method for the other pad-press items: log every function entry in the menu code during a real pad press (hook them all, compare with a quiet window) and read the call chain.
 - [ ] Mouse menus, not re-tested after 0.4.98zk (menu keys now sent as {0x180, key} to the menu root): mission list tile click, PAINT COLOR SET grid, EDIT COLOR sliders, the X-menu part window arrows, the X / Y / middle / X1 mouse buttons, split-screen menus (all watched working before the change, or only partly since).
 - [x] Mouse menus: START is no longer a simulated pad press (0.5.33): title screen, movies and side button 2.
-- [ ] Mouse menus, left over (all menus work with the mouse as of 0.4.98ze plus the notes in CHANGELOG): the DECAL placement screens (APPLY DECAL: move / scale / rotate, OK / Remove) are dialog-less and still pad / keyboard only; MOVE, LEVEL UP / DOWN and REMOVE on a filled decal slot were clicked but their effect was not confirmed on screen; decal placement (MOVE, LEVEL UP / DOWN on a real decal) and FINISH's YES / NO were only opened; clicking a COPY dialog row while its "name is identical" message is up re-opens the message (close it with a right click first).
+- [ ] Mouse menus, left over: the DECAL placement screens (APPLY DECAL: move / scale / rotate, OK / Remove) are dialog-less and still pad / keyboard only; MOVE, LEVEL UP / DOWN and REMOVE on a filled decal slot were clicked but their effect was not confirmed on screen; decal placement (MOVE, LEVEL UP / DOWN on a real decal) and FINISH's YES / NO were only opened; clicking a COPY dialog row while its "name is identical" message is up re-opens the message (close it with a right click first).
 - [x] 0.5.17: the on-screen keyboard, the connect and host forms, the match list, the leaderboard list and the pilot page (our overlay) are drawn with the game's own font: ac4_e1 from bind\us\app.000/.001 (tools/app_extract.py lists / extracts those files; the glyph table is the .ccm, the atlas a DXT5 texture), read from the game folder at run time (nothing of it in the repository), made a texture through the SDK's immediate drawer. If the font cannot be loaded the overlay falls back to ImGui's font
 - [x] 0.5.16: the game's own LEADERBOARDS screen shows the server's ranking (--ac4_native_board=true, off by default): the game's RankingBoard opens through its container scene, and the Xbox Live statistics calls are taken over: the board's queued requests are run by our tick (the request NODE's update, not the request), the stats enumerators by rank / by player (sub_8258B160 / sub_8258B1C0) and XamEnumerate (sub_829B2C78) answer from /v1/leaderboard in the XUSER_STATS_READ_RESULTS layout, the reader is told each request finished (message 0x20 to sub_824CAFB8), and the first page is asked for with sub_824C8910. Watched: PilotB 1052, Raven 1024, Stinger 1000, Nightfall 976, PilotA 948 in the game's font
 - [x] native board tested: pad up/down moves the highlight, scrolling works past five rows (30 fake rows: the up arrow shows, ranks run to 21, scroll bar moves), B returns to MULTIPLAYER; A on a row does nothing (no pilot page)
@@ -254,6 +292,12 @@ Small items that become 0.x.y releases as they are done.
 - [ ] On-screen keyboard (ac4_keyboard.cpp): checked with the pad, mouse and PC keyboard (SHIFT, Esc cancel, Enter accept, mouse OK); the game has one call site for it (sub_821A23D8), so AC NAME is the only caller seen. Not checked: a second pad typing for player 2.
 - [ ] Investigate enemies disappearing at a distance (shelved, see "Notes: distant enemies disappearing" below)
 - [ ] Re-test the entries removed from `ac4_functions.toml` if a "missing function" crash appears
+
+Added 2026-12-14. Shared code and tools:
+
+- [ ] Both ports: one shared core (input, performance overlay, relaunch, user data, crash log and notices)
+- [ ] Bring For Answer's frame profiler, and maybe its settings page, to AC4
+- [ ] Both ports: decide whether the nightly job fixes clashes that are only in the changelog
 
 ## Notes: distant enemies disappearing
 

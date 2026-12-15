@@ -1,4 +1,5 @@
-# The server on the open internet, over HTTPS. Caddy gets and renews a certificate from Let's Encrypt by itself.
+# The server on the open internet, over HTTPS. Caddy should get and renew a certificate from Let's Encrypt by itself.
+# NOT TESTED YET (2026-12-14): this setup has never been started.
 #
 #   1. Point a name at this machine (an A record), and let ports 80 and 443 through to it.
 #   2. Copy .env.example to .env and put the name in it.

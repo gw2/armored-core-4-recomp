@@ -31,6 +31,7 @@ set(AC4_SOURCES
     src/ac4_menu_patch.cpp
     src/ac4_mouse_look.cpp
     src/ac4_mouse_menu.cpp
+    src/ac4_net_checks.cpp
     src/ac4_netlog.cpp
     src/ac4_online.cpp
     src/ac4_perf_overlay.cpp
@@ -52,6 +53,13 @@ endif()
 rexglue_setup_target(ac4 GPU_PLUGINS xenos)
 
 target_compile_definitions(ac4 PRIVATE AC4_RECOMP_VERSION="${AC4_RECOMP_VERSION}")
+
+# Testing: a copy that damages what other players send it (src/ac4_net_fuzz.cpp). Not for playing.
+option(AC4_NET_FUZZ "Build the test of the game's network code in" OFF)
+if(AC4_NET_FUZZ)
+    target_sources(ac4 PRIVATE src/ac4_net_fuzz.cpp)
+    set_property(SOURCE src/ac4_net_checks.cpp APPEND PROPERTY COMPILE_DEFINITIONS AC4_NET_FUZZ)
+endif()
 
 if(WIN32)
     # Regulation bootstrap: WinINet download and the CNG MD5 provider.
