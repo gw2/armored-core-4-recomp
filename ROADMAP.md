@@ -135,13 +135,12 @@ Armored Core 4 behind For Answer:
 - [ ] To check: pilots' names in SYSTEM LINK lobbies, as For Answer shows them since branch `system-link-broadcast`
 
 Both, so that the two stay alike from then on:
-- [ ] One shared core for both ports (input, performance overlay, relaunch, user data, crash log and notices), like the network
-      code, which is already the same files in both
-- [ ] One mods folder that serves both games
+- [ ] An idea, not a required step: one shared core for both ports (input, performance overlay, relaunch, user data, crash log
+      and notices), like the network code, which is already the same files in both
 - [ ] Hide the F-key overlays; decide the default of the logo/intro skip for the release
 
-How to get there: first the shared core (each later fix then lands in both at once), then the gaps above, For Answer's mouse and
-SPLIT-SCREEN first (the most player-visible), each closed with a test in both games, as a player.
+How to get there: the gaps above, For Answer's mouse and SPLIT-SCREEN first (the most player-visible), each closed with a test
+in both games, as a player.
 
 **Version numbers once parity is reached (proposal):** today main has AC4 0.5.41 and For Answer 0.5.29 (the branches have
 0.5.42 and 0.5.30). At parity, both ports take the same version, 0.6.0, on the same day, and from then on every release bumps both
@@ -325,7 +324,6 @@ Goal: players can change the game without touching the original files.
 - [ ] Document the formats worth modding (regulation archives, part parameters, text)
 - [ ] Custom regulation files selectable from the Regulations menu
 - [ ] Possibly: script or code hooks for mods
-- [ ] Both ports: one mods folder that serves both games
 
 Feasibility: the file-override part is realistic and shares its mechanism with
 the regulation redirect in 0.2. Anything beyond that is open-ended.
