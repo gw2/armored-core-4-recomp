@@ -45,6 +45,8 @@ def main():
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), https)
 
     def call(method, path, body=None, key=None):
+        if method == "POST" and path in ("/v1/matches", "/v1/relay") and isinstance(body, dict):
+            body = dict(body, sealed=2)
         req = urllib.request.Request(base + path, method=method, data=json.dumps(body).encode() if body is not None else None)
         if key:
             req.add_header("X-Key", key)

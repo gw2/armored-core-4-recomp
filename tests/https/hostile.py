@@ -101,15 +101,17 @@ key2 = ask("POST", "/v1/players", {"name": "HostileTwo"})[1].get("key")
 check("two pilots signed up", bool(key and key2))
 for method, path in (("GET", "/v1/matches"), ("POST", "/v1/matches"), ("POST", "/v1/relay"), ("PUT", "/v1/matches/000000000000"), ("POST", "/v1/matches/000000000000/result")):
     check("%s %s needs a key" % (method, path), ask(method, path, {} if method != "GET" else None)[0] == 401 and ask(method, path, {} if method != "GET" else None, "x' OR 1=1 --")[0] == 401)
-m = ask("POST", "/v1/matches", {"port": 5003, "relay": True, "version": "hostile"}, key)[1]
+m = ask("POST", "/v1/matches", {"port": 5003, "relay": True, "version": "hostile", "sealed": 2}, key)[1]
 check("a listed match", "relay" in m, m)
 mid = m.get("id", "0")
 check("the list gives neither the host's address nor its token", all(x["host"] == "" and x["port"] == 0 and "relay" not in x for x in ask("GET", "/v1/matches?version=hostile", None, key2)[1]))
+check("the list gives the room's key to nobody else", all("room_key" not in x and x.get("key") != m.get("room_key") for x in ask("GET", "/v1/matches?version=hostile", None, key2)[1]))
+check("a game that does not seal its matches is refused", ask("POST", "/v1/matches", {"port": 5003, "relay": True, "version": "hostile"}, key)[0] == 426 and ask("POST", "/v1/relay", {}, key)[0] == 426)
 check("another pilot cannot change it", ask("PUT", "/v1/matches/" + mid, {"players": 2}, key2)[0] == 403)
 check("another pilot cannot remove it", ask("DELETE", "/v1/matches/" + mid, None, key2)[0] == 403)
 check("who is not in it cannot report", ask("POST", "/v1/matches/%s/result" % mid, {"outcome": "win"}, key2)[0] == 404)
 check("an impossible result is refused", ask("POST", "/v1/matches/%s/result" % mid, {"outcome": "win", "kills": 10 ** 9}, key)[0] == 400)
-old = ask("POST", "/v1/matches", {"port": 5003, "version": "spoof"}, key, headers={"X-Forwarded-For": "8.8.8.8", "X-Real-IP": "8.8.8.8", "Forwarded": "for=8.8.8.8"})[1]
+old = ask("POST", "/v1/matches", {"port": 5003, "version": "spoof", "sealed": 2}, key, headers={"X-Forwarded-For": "8.8.8.8", "X-Real-IP": "8.8.8.8", "Forwarded": "for=8.8.8.8"})[1]
 listed = ask("GET", "/v1/matches?version=spoof", None, key2)[1]
 check("an address written on a request is not believed", [x["host"] for x in listed if x["id"] == old.get("id")] not in ([], ["8.8.8.8"]), listed)
 for x in (mid, old.get("id")):
@@ -134,15 +136,15 @@ check("60 random requests: never an error of the server's own", not any(s >= 500
 u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 u.settimeout(1.5)
 for _ in range(3000):
-    u.sendto(random.choice((b"ACN1", b"AFT3", b"ACT3", b"")) + bytes([rng.randrange(12)]) + os.urandom(rng.choice((0, 16, 59, 91, 500, 1300))), (a.host, a.port))
+    u.sendto(random.choice((b"ACN1", b"ACN2", b"AFT3", b"ACT3", b"")) + bytes([rng.randrange(12)]) + os.urandom(rng.choice((0, 16, 59, 91, 500, 1300))), (a.host, a.port))
 try:
     got = u.recv(2048)
 except OSError:
     got = None
 check("3000 datagrams without a token: not one answer", got is None, got)
-token = bytes.fromhex(ask("POST", "/v1/relay", {}, key)[1]["token"])
+token = bytes.fromhex(ask("POST", "/v1/relay", {"sealed": 2}, key)[1]["token"])
 for size in (64,) * 3:
-    u.sendto(b"ACN1\x01" + token + bytes(43), (a.host, a.port))
+    u.sendto(b"ACN2\x01" + token + bytes(43), (a.host, a.port))
 answers = []
 try:
     while True:

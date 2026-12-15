@@ -12,13 +12,16 @@ counted round after round, each once every player of the round has reported.
 Run:  python ac4_server.py [--port 8080] [--relay-port 8080] [--db leaderboard.db] [--trust-proxy]
 API (JSON):
   POST   /v1/players                 {name}                      -> {player_id, key}
-  POST   /v1/matches      (X-Key)    {port, name, rules, max_players, version, game, rematch, relay} -> {id, ttl, relay}
+  POST   /v1/matches      (X-Key)    {port, name, rules, max_players, version, game, rematch, relay, sealed: 2} -> {id, ttl, relay, room_key}
   PUT    /v1/matches/<id> (X-Key)    {players, open}             heartbeat (host), keeps the listing alive; open: false hides it
   DELETE /v1/matches/<id> (X-Key)                                host removes the listing
-  GET    /v1/matches?version=V&game=G (X-Key)                    -> [{id, host, port, name, rules, players, max_players, host_name}]
+  GET    /v1/matches?version=V&game=G (X-Key)                    -> [{id, host, port, name, rules, players, max_players, host_name, key}]
                                                                  (relay: true: the match is joined through ac4_relay.py only; the reply
-                                                                 has the host's token for it, and the list does not show the address)
-  POST   /v1/relay        (X-Key)                                -> {token}: a searching player's, for ac4_relay.py
+                                                                 has the host's token for it, and the list does not show the address.
+                                                                 room_key and key: what the games make the match's keys with, see
+                                                                 ac4_relay.py; key is this player's own for that match)
+  POST   /v1/relay        (X-Key)    {sealed: 2}                 -> {token}: a searching player's, for ac4_relay.py
+  (sealed: 2 says the game seals its matches. A game that does not is told to update: its matches could be read and changed on the way.)
   POST   /v1/matches/<id>/join (X-Key)                           a joining player registers (needed to report a result)
   POST   /v1/matches/<id>/result (X-Key) {outcome: "win"|"loss"|"draw", kills, deaths, seconds, ap, players} each player reports;
                                                                  counted when the reports agree (players: how many were in the round)
@@ -36,6 +39,8 @@ from urllib.parse import urlparse, parse_qs
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (python -I leaves it out)
 from ac4_relay import Relay
 
+SEALED = 2              # the games' match traffic is sealed (tunnel_core.h): older games are refused
+TOO_OLD = "update the game: this server takes only games that keep their matches private"
 MATCH_TTL = 60          # seconds a listing lives without a heartbeat
 RESULT_TTL = 3600       # seconds a finished match accepts reports
 ROUND_TTL = 180         # seconds a rematch room waits for the rest of a round's reports
@@ -459,18 +464,26 @@ def make_handler(store, trust_proxy, relay):
                     return self.send(201, {"player_id": pid, "key": k})
                 pid, pname = store.auth(key)
                 if method == "GET" and parts == ["matches"]:         # (hosts' addresses: for players only)
-                    return self.send(200, store.list_matches((q.get("version") or [""])[0], game))
+                    listed = store.list_matches((q.get("version") or [""])[0], game)
+                    for m in listed:
+                        if not m["host"]:                            # (through the server: a key of this player's for it)
+                            m["key"] = relay.match_key(m["id"], pid).hex()
+                    return self.send(200, listed)
                 if method == "POST" and parts == ["matches"]:
                     body = self.body()
+                    if body.get("sealed") != SEALED:
+                        raise ApiError(426, TOO_OLD)
                     mid = store.create_match(pid, pname, self.ip(), body)
                     reply = {"id": mid, "ttl": MATCH_TTL}
                     if body.get("relay") is True:
-                        reply["relay"] = relay.token(pid, mid)
+                        reply["relay"], reply["room_key"] = relay.token(pid, mid), relay.room_key(mid).hex()
                         if not reply["relay"]:
                             store.remove(mid, pid)
                             raise ApiError(503, "too many players online, try again later")
                     return self.send(201, reply)
                 if method == "POST" and parts == ["relay"]:
+                    if self.body().get("sealed") != SEALED:
+                        raise ApiError(426, TOO_OLD)
                     token = relay.token(pid)
                     if not token:
                         raise ApiError(503, "too many players online, try again later")

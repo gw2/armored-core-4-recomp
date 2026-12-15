@@ -9,13 +9,13 @@ call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
 set "PATH=%VS%\VC\Tools\Llvm\x64\bin;%PATH%"
 set "OUT=%ROOT%\ac4\out\test"
 if not exist "%OUT%" mkdir "%OUT%"
-clang++ -std=c++23 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I "%ROOT%\ac4\src" "%ROOT%\tests\tunnel\test_core.cpp" "%ROOT%\ac4\src\tunnel_core.cpp" -o "%OUT%\test_core.exe" || exit /b 1
+clang++ -std=c++23 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I "%ROOT%\ac4\src" "%ROOT%\tests\tunnel\test_core.cpp" "%ROOT%\ac4\src\tunnel_core.cpp" "%ROOT%\ac4\src\match_crypto.cpp" -lbcrypt -o "%OUT%\test_core.exe" || exit /b 1
 for /f "delims=" %%i in ('clang++ -print-runtime-dir') do set "PATH=%%i;%PATH%"
 "%OUT%\test_core.exe"
 if errorlevel 1 exit /b 1
-clang++ -std=c++23 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I "%ROOT%\ac4\src" "%ROOT%\tests\tunnel\test_relay.cpp" "%ROOT%\ac4\src\tunnel_core.cpp" "%ROOT%\ac4\src\relay_core.cpp" -o "%OUT%\test_relay.exe" || exit /b 1
+clang++ -std=c++23 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I "%ROOT%\ac4\src" "%ROOT%\tests\tunnel\test_relay.cpp" "%ROOT%\ac4\src\tunnel_core.cpp" "%ROOT%\ac4\src\match_crypto.cpp" "%ROOT%\ac4\src\relay_core.cpp" -lbcrypt -o "%OUT%\test_relay.exe" || exit /b 1
 "%OUT%\test_relay.exe"
 if errorlevel 1 exit /b 1
-clang++ -std=c++23 -O1 -g -Wall -Wextra -I "%ROOT%\ac4\src" "%ROOT%\tests\tunnel\relay_peer.cpp" "%ROOT%\ac4\src\tunnel_core.cpp" "%ROOT%\ac4\src\relay_core.cpp" -lws2_32 -o "%OUT%\relay_peer.exe" || exit /b 1
+clang++ -std=c++23 -O1 -g -Wall -Wextra -I "%ROOT%\ac4\src" "%ROOT%\tests\tunnel\relay_peer.cpp" "%ROOT%\ac4\src\tunnel_core.cpp" "%ROOT%\ac4\src\match_crypto.cpp" "%ROOT%\ac4\src\relay_core.cpp" -lws2_32 -lbcrypt -o "%OUT%\relay_peer.exe" || exit /b 1
 python -I "%ROOT%\tests\tunnel\test_relay_server.py" "%OUT%\relay_peer.exe"
 exit /b %ERRORLEVEL%

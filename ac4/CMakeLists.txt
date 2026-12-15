@@ -42,6 +42,7 @@ set(AC4_SOURCES
     src/server_http.cpp
     src/tunnel.cpp
     src/tunnel_core.cpp
+    src/match_crypto.cpp
     src/relay_core.cpp
 )
 

@@ -18,10 +18,14 @@ def main():
             with urllib.request.urlopen(q) as a:
                 return json.load(a)
         try:
-            match = ask("/v1/matches", {"port": 5003, "relay": True}, ask("/v1/players", {"name": "Host"})["key"])
-            token = ask("/v1/relay", {}, ask("/v1/players", {"name": "Player"})["key"])["token"]
+            match = ask("/v1/matches", {"port": 5003, "relay": True, "sealed": 2}, ask("/v1/players", {"name": "Host"})["key"])
+            player = ask("/v1/players", {"name": "Player"})["key"]
+            token = ask("/v1/relay", {"sealed": 2}, player)["token"]
+            q = urllib.request.Request("http://127.0.0.1:%d/v1/matches" % srv.server_address[1], headers={"X-Key": player})
+            with urllib.request.urlopen(q) as a:
+                key = [m["key"] for m in json.load(a) if m["id"] == match["id"]][0]
             run = lambda *a: subprocess.Popen([peer, str(srv.relay.port), *a], stdout=subprocess.PIPE, text=True)
-            both = [run(match["relay"]), run(token, match["id"])]
+            both = [run(match["relay"], match["room_key"]), run(token, match["id"], key)]
             said = [p.communicate(timeout=40)[0] for p in both]
             ok = all(p.returncode == 0 for p in both) and srv.relay.passed > 40
             print("ok    : the games' code and the server, %d datagrams passed on" % srv.relay.passed if ok else "FAILED\n" + "\n---\n".join(said))

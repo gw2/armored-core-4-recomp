@@ -1,6 +1,7 @@
 """Tests for ac4_relay.py: python -I server/test_relay.py (a server on this PC, over plain HTTP and UDP on free ports)."""
 import json, os, socket, struct, sys, tempfile, threading, time, unittest, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hashlib, hmac
 import ac4_relay as r, ac4_server
 
 
@@ -49,7 +50,7 @@ class Peer:
         if not got or got[0] == r.NO:
             return got
         b = got[1]
-        return dict(token=b[:16], match=b[16:22].hex(), key=b[26:42], punch=b[42:58], side=b[58], at=struct.unpack(">IH", b[59:65]), local=struct.unpack(">IH", b[65:71]))
+        return dict(token=b[:16], match=b[16:22].hex(), key=b[26:42], who=b[42:58], side=b[58], at=struct.unpack(">IH", b[59:65]), local=struct.unpack(">IH", b[65:71]))
 
 
 class RelayTest(unittest.TestCase):
@@ -67,6 +68,8 @@ class RelayTest(unittest.TestCase):
         self.srv.shutdown(); self.srv.server_close(); self.relay.close(); self.store.db.close(); self.tmp.cleanup()
 
     def ask(self, method, path, body=None, key=None):
+        if method == "POST" and path in ("/v1/matches", "/v1/relay") and isinstance(body, dict) and "sealed" not in body:
+            body = dict(body, sealed=2)
         q = urllib.request.Request(self.base + path, method=method, data=json.dumps(body).encode() if body is not None else None, headers={"X-Key": key} if key else {})
         try:
             with urllib.request.urlopen(q) as a:
@@ -100,13 +103,39 @@ class RelayTest(unittest.TestCase):
     def test_two_players_are_brought_together(self):
         mid, host, player, h, p = self.connected()
         self.assertEqual((h["match"], p["match"], h["side"], p["side"]), (mid, mid, 1, 0))
-        self.assertEqual(h["punch"], p["punch"]); self.assertNotEqual(h["key"], p["key"])
+        self.assertNotEqual(h["key"], p["key"])
+        self.assertEqual(p["who"], bytes(16)); self.assertNotEqual(h["who"], bytes(16))   # (the host learns who it is, the player nothing)
         self.assertEqual(h["at"], (0x7F000001, player.s.getsockname()[1])); self.assertEqual(p["at"], (0x7F000001, host.s.getsockname()[1]))
         self.assertEqual(h["local"], (0x0A000005, 5003))           # (the same public address: they share a router)
         player.send(r.PASS, p["key"] + b"hello")
         self.assertEqual(host.get(r.PASS), (r.PASS, h["key"] + b"hello"))
         host.send(r.PASS, h["key"] + b"back")
         self.assertEqual(player.get(r.PASS), (r.PASS, p["key"] + b"back"))
+
+    def test_keys_come_over_https_only(self):
+        hk, pk, ok = self.key("Host"), self.key("Player"), self.key("Other")
+        _, m = self.ask("POST", "/v1/matches", {"port": 5003, "relay": True, "version": "4"}, hk)
+        room_key = bytes.fromhex(m["room_key"])
+        self.assertEqual(len(room_key), 32)
+        mine = [x for x in self.ask("GET", "/v1/matches?version=4", None, pk)[1] if x["id"] == m["id"]][0]
+        theirs = [x for x in self.ask("GET", "/v1/matches?version=4", None, ok)[1] if x["id"] == m["id"]][0]
+        self.assertNotEqual(mine["key"], theirs["key"])            # (every player has a key of their own)
+        self.assertNotIn("room_key", mine)
+        host = self.peer(m["relay"])
+        player = self.peer(self.ask("POST", "/v1/relay", {}, pk)[1]["token"])
+        self.assertIsNotNone(host.here()); self.assertIsNotNone(player.here())
+        player.call(m["id"])
+        h, p = host.peer(), player.peer()
+        # the host works out the player's key from its room's key and the id PEER brought: the same the list gave the player
+        self.assertEqual(hmac.digest(room_key, h["who"], hashlib.sha256).hex(), mine["key"])
+        # and nothing that went over UDP holds it, nor the room's key
+        for d in (h, p):
+            for v in d.values():
+                if isinstance(v, bytes):
+                    self.assertNotIn(v, (room_key, bytes.fromhex(mine["key"])))
+        # a listing made again has another room key
+        _, m2 = self.ask("POST", "/v1/matches", {"port": 5004, "relay": True, "version": "4"}, hk)
+        self.assertNotEqual(m2["room_key"], m["room_key"])
 
     def test_the_list_hides_the_address(self):
         _, m = self.ask("POST", "/v1/matches", {"port": 5003, "relay": True, "version": "4"}, self.key("Host"))

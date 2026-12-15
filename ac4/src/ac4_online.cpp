@@ -219,7 +219,7 @@ std::atomic<bool> g_quick{false};    // the search is QUICK MATCH (the first mat
 std::atomic<bool> g_in_live{false};  // between pressing ONLINE and the SYSTEM LINK press that takes over (our own or the player's)
 
 // ---- the matchmaking server (server\ac4_server.py): HTTPS + JSON (server_http.h), on worker threads (never the game thread) ----
-constexpr const char* kProtocol = "4";  // matches are listed and found by this: both sides must run the same one (and speak the same tunnel_core.h)
+constexpr const char* kProtocol = "5";  // matches are listed and found by this: both sides must run the same one (and speak the same tunnel_core.h)
 
 using HttpReply = server_http::Reply;
 HttpReply Http(const std::string& method, const std::string& base, const std::string& path, const std::string& key, const std::string& body) {
@@ -243,7 +243,8 @@ std::string JsonValue(const std::string& j, const std::string& key) {
 }
 
 // The matches in the server's JSON array (objects of plain strings and numbers: the server strips everything else from them).
-std::vector<Ac4MatchEntry> ParseMatches(const std::string& j, std::vector<std::string>* ids) {
+// keys: the key the server gave this player for each (what the match is sealed with, tunnel_core.h).
+std::vector<Ac4MatchEntry> ParseMatches(const std::string& j, std::vector<std::string>* ids, std::vector<std::string>* keys) {
   std::vector<Ac4MatchEntry> out;
   size_t i = 0;
   while ((i = j.find('{', i)) != std::string::npos && out.size() < 50) {
@@ -262,6 +263,7 @@ std::vector<Ac4MatchEntry> ParseMatches(const std::string& j, std::vector<std::s
     if (id.empty()) continue;  // (the address is not shown: the server brings the players together)
     out.push_back(m);
     if (ids) ids->push_back(id);
+    if (keys) keys->push_back(JsonValue(o, "key"));
   }
   return out;
 }
@@ -354,7 +356,7 @@ HttpReply HttpWithKey(const std::string& method, const std::string& server, cons
 
 void AskConnect(bool host, const std::string& error);
 void SearchAt(uint32_t ip, int port);
-void SearchRoom(const std::string& server, const std::string& token, const std::string& id);
+void SearchRoom(const std::string& server, const std::string& token, const std::string& id, const std::string& match_key);
 
 // MATCHMAKING search: ask the server for open matches and connect to the first one.
 // The match this copy is in on the matchmaking server (hosting a listed match, or joined from the list): where the result goes.
@@ -393,15 +395,15 @@ void SearchServer(Ac4ConnectResult c) {
     if (!key.empty()) {
       if (r.status != 200) err = server_http::Trouble(r);
     }
-    std::vector<std::string> ids;
+    std::vector<std::string> ids, keys;
     std::vector<Ac4MatchEntry> matches;
     std::string token;
     if (err.empty()) {
-      matches = ParseMatches(r.body, &ids);
+      matches = ParseMatches(r.body, &ids, &keys);
       if (matches.empty()) err = "No matches listed on the server. Host one, or try again later";
     }
     if (err.empty()) {
-      const HttpReply t = Http("POST", server, "/v1/relay", key, "{}");
+      const HttpReply t = Http("POST", server, "/v1/relay", key, "{\"sealed\": 2}");
       token = JsonValue(t.body, "token");
       if (t.status != 200 || token.empty()) err = t.status == 404 ? "The server is too old for this version of the game" : server_http::Trouble(t);
     }
@@ -411,12 +413,12 @@ void SearchServer(Ac4ConnectResult c) {
       return;
     }
     // Join one of them (the match's id, its address and port).
-    auto join = [server, key, token, ids](int pick) {
+    auto join = [server, key, token, ids, keys](int pick) {
       REXLOG_INFO("[ac4] online: matchmaking: match {}", ids[pick]);
       SetReportTarget(server, key, ids[pick]);
-      std::thread([server, key, token, id = ids[pick]]() {
+      std::thread([server, key, token, id = ids[pick], match_key = keys[pick]]() {
         Http("POST", server, "/v1/matches/" + id + "/join", key, "");  // (so the result can be reported later)
-        SearchRoom(server, token, id);
+        SearchRoom(server, token, id, match_key);
       }).detach();
     };
     if (quick) {  // QUICK MATCH: the first one
@@ -524,13 +526,13 @@ void ListOnServer(Ac4ConnectResult c) {
     const std::string server = ServerBase(c.server);
     std::string key, err;
     const HttpReply r = HttpWithKey("POST", server, "/v1/matches",
-                                    "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + kProtocol + "\", \"max_players\": 2, \"relay\": true}", &key, &err);
+                                    "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + kProtocol + "\", \"max_players\": 2, \"relay\": true, \"sealed\": 2}", &key, &err);
     if (key.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", err); return; }
     const std::string id = JsonValue(r.body, "id");
     if (r.status != 201 || id.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", server_http::Trouble(r)); return; }
     REXLOG_INFO("[ac4] online: matchmaking: listed as {} on {}", id, server);
     SetReportTarget(server, key, id);
-    if (!tunnel::UseServer(server, JsonValue(r.body, "relay"))) REXLOG_WARN("[ac4] online: matchmaking: nobody can join through the server");
+    if (!tunnel::UseServer(server, JsonValue(r.body, "relay"), JsonValue(r.body, "room_key"))) REXLOG_WARN("[ac4] online: matchmaking: nobody can join through the server");
     int waited = 0;
     while (g_list_gen.load() == gen && g_active.load() && g_hosting.load()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(500));
@@ -544,7 +546,7 @@ void ListOnServer(Ac4ConnectResult c) {
 // ONLINE's connection: everything the game sends goes through one UDP port (tunnel.h). The game's own ports are 5001 to 5003, 5020
 // and 6001; its host answers a search with a broadcast.
 bool OpenTunnel(int port, std::string* error) {
-  static const tunnel::Game game{{'A', 'C', 'T', '3'}, {5001, 5002, 5003, 5020, 6001}, true};
+  static const tunnel::Game game{{'A', 'C', 'T', '4'}, {5001, 5002, 5003, 5020, 6001}, true};
   tunnel::NeverDirect(!REXCVAR_GET(ac4_online_direct));
   return tunnel::Open(game, uint16_t(port), REXCVAR_GET(ac4_online_bind), error);
 }
@@ -566,11 +568,12 @@ void SearchAt(uint32_t ip, int port) {
 void Connected(const Ac4ConnectResult& r, bool host, bool asked = false);
 
 // Searches for a match on the server's list, which brings this copy and its host together (neither has to forward a port). On a worker thread.
-void SearchRoom(const std::string& server, const std::string& token, const std::string& id) {
+void SearchRoom(const std::string& server, const std::string& token, const std::string& id, const std::string& match_key) {
   std::string error;
   if (OpenTunnel(0, &error) && !tunnel::UseServer(server, token)) error = "The server could not be used to reach the match";
+  if (error.empty() && match_key.size() != 64) error = "The server gave no key for this match: it may be older than this game";
   if (error.empty()) {
-    tunnel::SetRooms({id}, 4000);
+    tunnel::SetRooms({id}, {match_key}, 4000);
     if (!tunnel::ServerAnswers()) error = "The server does not answer over UDP: its port has to be open for UDP as well";
   }
   if (!error.empty()) {

@@ -4,7 +4,15 @@ sys.path.insert(0, os.path.dirname(__file__))
 import ac4_server
 
 
+def sealed(method, path, body):
+    """What a game that seals its matches sends (older games are refused: test_an_old_game_is_told_to_update)."""
+    if method == "POST" and path in ("/v1/matches", "/v1/relay") and isinstance(body, dict) and "sealed" not in body:
+        return dict(body, sealed=2)
+    return body
+
+
 def call(base, method, path, body=None, key=None):
+    body = sealed(method, path, body)
     req = urllib.request.Request(base + path, method=method, data=json.dumps(body).encode() if body is not None else None)
     if key:
         req.add_header("X-Key", key)
@@ -298,6 +306,7 @@ class ServerTest(unittest.TestCase):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         base = "http://127.0.0.1:%d" % srv.server_address[1]
         def ask(method, path, body=None, key=None, via=()):
+            body = sealed(method, path, body)
             c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
             c.putrequest(method, path)
             for v in via:
@@ -323,6 +332,13 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(ask("POST", "/v1/matches", {"port": 5003}, k, ["2001:db8::1"])[0], 400)
         finally:
             srv.shutdown(); srv.server_close(); store.db.close()
+
+    def test_an_old_game_is_told_to_update(self):
+        k = call(self.base, "POST", "/v1/players", {"name": "Old"})[1]["key"]
+        for path, body in (("/v1/matches", {"port": 5003}), ("/v1/matches", {"port": 5003, "relay": True, "sealed": 1}), ("/v1/relay", {})):
+            c, r = call(self.base, "POST", path, dict(body, sealed=body.get("sealed")), k)
+            self.assertEqual(c, 426, path); self.assertIn("newer version", r["error"])
+        self.assertEqual(call(self.base, "GET", "/v1/matches", None, k), (200, []))
 
     def test_limiter_forgets(self):
         lim = ac4_server.Limiter(1, 0.05)

@@ -4,25 +4,32 @@ A player's router lets in only what answers something the player sent. So both p
 where the other is. Both then send to each other at the same moment, which most routers take for an answer, and the match goes directly
 from one to the other. Where that does not work, the server passes the match's datagrams on.
 
+What the players say to each other is sealed by the games (tunnel_core.h): this server passes it on but cannot read or change it. The keys
+are made by the two games together, mixed with a key that this server gives both over HTTPS (never over UDP): the host gets its room's
+key with its listing (room_key), the player gets the match's key with the list (match_key = HMAC-SHA256(room key, the player's id)), and
+PEER tells the host the player's id. So who only sees the traffic, here or on the way, has nothing to read; only a server that sits in the
+middle on purpose could, and the games' keys still do not come from here alone.
+
 Nothing is taken on trust, as everything here comes from the open internet:
   - Only who has a token gets an answer. Tokens are given out over HTTPS, to registered players.
   - An address counts as a player's only after a cookie sent to it has come back from it, so nobody can have traffic sent to others.
   - Datagrams are passed on only between the two players of a channel, each with a key of their own, so many a second and no larger
     than the game's are. No answer is larger than what it answers.
 
-Datagrams (big-endian, after the four letters ACN1 and a type):
+Datagrams (big-endian, after the four letters ACN2 and a type):
   1 HERE    token 16, nonce 8, cookie 8, local address 4, local port 2, zeros up to kHereSize      player, every few seconds
   2 COOKIE  nonce 8, cookie 8                                                                      to a HERE without the right cookie
   3 SEEN    nonce 8, the player's address 4 and port 2                                             to a HERE with it
   4 CALL    token 16, match 6, zeros up to kCallSize                                               a player who wants to join
-  5 PEER    token 16, match 6, channel 4, key 16, punch key 16, side 1, address 4, port 2, address 4, port 2    to both players
+  5 PEER    token 16, match 6, channel 4, key 16, player id 16, side 1, address 4, port 2, address 4, port 2    to both players
+                                                     (the player id: to the host; zeros to the player)
   6 PASS    key 16, data                                                                           both ways, through this server
   7 NO      token 16, match 6, reason 1                                                            to a CALL that cannot be answered
 (8 and 9 are between the players themselves: relay_core.h of the games.)
 """
-import collections, hmac, ipaddress, secrets, socket, struct, threading, time
+import collections, hashlib, hmac, ipaddress, secrets, socket, struct, threading, time
 
-MAGIC = b"ACN1"
+MAGIC = b"ACN2"                # (2: the games seal the match, with keys from room_key/match_key)
 HERE, COOKIE, SEEN, CALL, PEER, PASS, NO = range(1, 8)
 HERE_SIZE = 64
 CALL_SIZE = 96                 # (PEER, its answer, is smaller)
@@ -54,7 +61,6 @@ class Channel:
     def __init__(self, number, match, joiner, host):
         self.number, self.match, self.sides = number, match, (joiner, host)
         self.keys = (secrets.token_bytes(16), secrets.token_bytes(16))
-        self.punch = secrets.token_bytes(16)
         self.until = time.monotonic() + CHANNEL_TTL
         self.second, self.count, self.size = [0, 0], [0, 0], [0, 0]
 
@@ -93,6 +99,18 @@ class Relay:
         self.sock.close()
 
     # -- for the HTTPS side --
+    def room_key(self, match):
+        """The key of a listed match's room (32 bytes), for its host. The same for as long as this server runs."""
+        return hmac.digest(self.secret, b"room " + match.encode(), hashlib.sha256)
+
+    def player_id(self, pid):
+        """The id PEER gives a host for this player (16 bytes): it tells nothing of the player."""
+        return hmac.digest(self.secret, b"player " + str(pid).encode(), hashlib.sha256)[:16]
+
+    def match_key(self, match, pid):
+        """The key of this player and this match (32 bytes), what the host works out from its room's key and the player's id."""
+        return hmac.digest(self.room_key(match), self.player_id(pid), hashlib.sha256)
+
     def token(self, pid, match=None):
         """The token of a player who searches, or (match) of a listed match's host. Empty: too many."""
         with self.lock:
@@ -218,7 +236,8 @@ class Relay:
         for side in (0, 1):
             me, other = c.sides[side], c.sides[1 - side]
             local = other.local if neighbours else (0, 0)
-            self.send(PEER, me.token + c.match + struct.pack(">I", c.number) + c.keys[side] + c.punch + bytes([side]) +
+            who = self.player_id(c.sides[0].pid) if side == 1 else bytes(16)
+            self.send(PEER, me.token + c.match + struct.pack(">I", c.number) + c.keys[side] + who + bytes([side]) +
                       struct.pack(">IH", ip_number(other.at[0]), other.at[1]) + struct.pack(">IH", *local), me.at)
 
     def on_pass(self, key, data, at):
