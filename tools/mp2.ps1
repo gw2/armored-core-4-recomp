@@ -1,6 +1,10 @@
 # Two copies of the game on one PC for SYSTEM LINK tests: copy A (127.0.0.1, the real profile) creates a match and sits in the lobby,
 # copy B (127.0.0.2, a copy of the profile in %USERPROFILE%\ac4_prof_b) goes to SYSTEM LINK and presses ENTER MATCH.
 #   mp2.ps1            launch both and drive A to the lobby and B to ENTER MATCH
+#   ... -SameSave      both copies on the same save (B's copy of the player's save: pilot Heero Yuy), so two identical pilots meet:
+#                      A runs on %USERPROFILE%\ac4_prof_a (as -DefaultA) with a fresh copy of B's save folder
+#   mp2.ps1 -Lan       the same as two PCs on one LAN: A 10.250.0.1, B 10.250.0.2 on the test LAN adapter (tools\test_lan.ps1), B finds A
+#                      by the game's own broadcast (no peer list). With -Lan or -Online both have the same profile ID, as two PCs do
 #   mp2.ps1 -Online -Server acmp.duckdns.org    the same through the ONLINE button and the matchmaking server (the only way ONLINE
 #                      connects): A hosts (CREATE MATCH, listed on the server), B searches there (CUSTOM MATCH, or -Quick).
 #   ... -NoForm        without the connect form (the server and port settings are used at once)
@@ -9,7 +13,7 @@
 #   ... -Mouse         the old way, with the mouse, for tests of the mouse: do not touch it meanwhile
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1280x720, side by side, and need not be in front.
-param([switch]$NoEnter, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [int]$JoinWait = 30, [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
+param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [int]$JoinWait = 30, [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
 if ($Phase) {
@@ -70,28 +74,40 @@ $user = $env:USERPROFILE -replace '\\', '/'
 Get-Content "$root\work\mp2_pids.txt" -ErrorAction SilentlyContinue | ForEach-Object {
     Get-Process -Id $_ -ErrorAction SilentlyContinue | Where-Object ProcessName -eq 'ac4' | Stop-Process -Force
 }
+if ($SameSave) {   # (A's folder is a throwaway copy: B's save is copied over it each time)
+    $DefaultA = $true
+    Remove-Item "$env:USERPROFILE\ac4_prof_a\B13EBABEBABEBABE" -Recurse -Force -ErrorAction SilentlyContinue
+    Copy-Item "$env:USERPROFILE\ac4_prof_b\B13EBABEBABEBABE" "$env:USERPROFILE\ac4_prof_a\B13EBABEBABEBABE" -Recurse
+}
 Start-Sleep -Seconds 1
 Remove-Item "$root\ac4\run.log", "$env:USERPROFILE\ac4_prof_b\b.log", "$env:USERPROFILE\ac4_prof_a\a.log" -ErrorAction SilentlyContinue
 $common = '--fullscreen=false', '--window_width=1280', '--window_height=720', '--ac4_log_net=true', '--ac4_log_mouse_menu=true', '--ac4_log_state=true'
 $common += $GameArgs
 if ($Online -and -not $Server) { throw 'ONLINE goes through a matchmaking server: give -Server' }
-if (-not $Online) { $common += '--ac4_net_peers=127.0.0.1,127.0.0.2' }
+if ($Lan) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\test_lan.ps1" -Check
+    if ($LASTEXITCODE) { throw 'the test LAN adapter is not there: tools\test_lan.ps1 adds it' }
+} elseif (-not $Online) { $common += '--ac4_net_peers=127.0.0.1,127.0.0.2' }
+$ipA = if ($Lan) { '10.250.0.1' } else { '127.0.0.1' }; $ipB = if ($Lan) { '10.250.0.2' } else { '127.0.0.2' }
 $extraA = @(); $extraB = @()
 if ($Online -and $Port) { $extraA += "--ac4_online_port=$Port"; $extraB += "--ac4_online_port=$Port" }   # (the form's PORT starts with it)
-if ($Online) { $extraB += "--ac4_online_dir=$user/ac4_prof_b" }
+# (-SameSave: the server registrations of the two "Heero" pilots are kept apart from PilotA's and PilotB's, in a folder "same")
+$same = if ($SameSave) { '/same' } else { '' }
+if ($SameSave) { foreach ($p in 'ac4_prof_a', 'ac4_prof_b') { New-Item -ItemType Directory -Force "$env:USERPROFILE\$p\same" | Out-Null; Copy-Item "$env:USERPROFILE\$p\online.txt" "$env:USERPROFILE\$p\same\" -ErrorAction SilentlyContinue } }
+if ($Online) { $extraB += "--ac4_online_dir=$user/ac4_prof_b$same" }
 if ($Online -and $NoForm) { $extraA += '--ac4_online_ask=false'; $extraB += '--ac4_online_ask=false' }
 # -Server host:port#fingerprint: MATCHMAKING. A lists its match on the server (CREATE MATCH), B's QUICK / CUSTOM MATCH takes the server's first match
 # (the server brings the two together, so they listen on every address of this PC). With -NoForm the server setting is used at once, otherwise the form is used.
-if ($Online -and $Server) { $extraA += "--ac4_online_server=$Server", '--ac4_online_name=PilotA'; $extraB += "--ac4_online_server=$Server", '--ac4_online_name=PilotB' }
+if ($Online -and $Server) { $extraA += "--ac4_online_server=$Server", "--ac4_online_name=$(if ($SameSave) { 'Heero' } else { 'PilotA' })"; $extraB += "--ac4_online_server=$Server", "--ac4_online_name=$(if ($SameSave) { 'Heero' } else { 'PilotB' })" }   # (-SameSave: one name for both, as two players with the same name)
 # -DefaultA: copy A also runs on a default profile (%USERPROFILE%\ac4_prof_a, a copy of B's), so both start with the same preset AC (a draw test needs equal AP)
-if ($DefaultA) { $extraA += "--user_data_root=$user/ac4_prof_a", "--log_file=$user/ac4_prof_a/a.log", '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', "--ac4_online_dir=$user/ac4_prof_a" }
+if ($DefaultA) { $extraA += "--user_data_root=$user/ac4_prof_a", "--log_file=$user/ac4_prof_a/a.log", '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', "--ac4_online_dir=$user/ac4_prof_a$same" }
 # Each copy has a virtual pad of its own and listens to no other controller (-Mouse: the old way, for tests of the mouse).
 . "$PSScriptRoot\ac4_pad.ps1"
 $slots = if ($Mouse) { @(-1, -1) } else { Nav-PadsStart 2 }
 $extraA += "--ac4_test_pad=$($slots[0])"; $extraB += "--ac4_test_pad=$($slots[1])"
 if (-not $DefaultA) { $extraA += "--log_file=`"$($root -replace '\\','/')/ac4/run.log`"", '--log_level=debug' }   # (on the player's own settings the log would be with the saves)
-$a = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + '--ac4_net_ip=127.0.0.1' + $extraA)
-$b = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + "--user_data_root=$user/ac4_prof_b", "--log_file=$user/ac4_prof_b/b.log", '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', '--ac4_net_ip=127.0.0.2', '--ac4_xuid_offset=1' + $extraB)
+$a = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + "--ac4_net_ip=$ipA" + $extraA)
+$b = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + "--user_data_root=$user/ac4_prof_b", "--log_file=$user/ac4_prof_b/b.log", '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', "--ac4_net_ip=$ipB" + $(if (-not ($Lan -or $Online)) { '--ac4_xuid_offset=1' }) + $extraB)
 "A pid $($a.Id), B pid $($b.Id)"
 Set-Content "$root\work\mp2_pids.txt" $a.Id, $b.Id
 Nav-SideBySide $a.Id, $b.Id   # (A on the left, B on the right)

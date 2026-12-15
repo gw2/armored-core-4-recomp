@@ -1,0 +1,40 @@
+# Two identical pilots: both copies on the same save (mp2.ps1 -SameSave, pilot Heero Yuy), through the real menus with a virtual
+# pad each, into the lobby, READY, START, a fight to the end of the match, then the results. Part of the standard multiplayer tests.
+#   tools\same_save_test.ps1 -Lan                                SYSTEM LINK over the test LAN adapter (tools\test_lan.ps1)
+#   tools\same_save_test.ps1 -Server acmp.duckdns.org            ONLINE through that matchmaking server; the leaderboard is read after
+# Screenshots: work\same_<lobby|end>_<a|b>.png (and mp2_a / mp2_b from the lobby). It ends with PASS or FAIL lines.
+param([switch]$Lan, [string]$Server = '', [int]$MatchMinutes = 7)
+$root = Split-Path $PSScriptRoot -Parent
+if (-not $Lan -and -not $Server) { throw 'give -Lan or -Server' }
+$mp = @('-SameSave', '-Ready', '-Fight') + $(if ($Lan) { @('-Lan') } else { @('-Online', '-Server', $Server) })
+$out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\mp2.ps1" @mp 2>&1
+$out | ForEach-Object { "  $_" }
+$fail = @()
+if (-not ($out -match 'A: in the lobby')) { $fail += 'A did not reach the lobby' }
+if (-not ($out -match 'B: in the lobby')) { $fail += 'B did not reach the lobby' }
+if (-not ($out -match 'START pressed')) { $fail += 'the match was not started' }
+$ids = Get-Content "$root\work\mp2_pids.txt"
+$logs = @("$env:USERPROFILE\ac4_prof_a\a.log", "$env:USERPROFILE\ac4_prof_b\b.log")
+. "$PSScriptRoot\ac4_pad.ps1"
+if (-not $fail) {
+    # The match ends (a kill or the clock): the game reports a result on both copies.
+    $deadline = (Get-Date).AddMinutes($MatchMinutes)
+    $done = $false
+    while (-not $done -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 5
+        $done = @($logs | Where-Object { Select-String -Path $_ -Pattern 'online: (result|match of)|match over' -Quiet -ErrorAction SilentlyContinue }).Count -eq 2
+    }
+    if (-not $done) { $fail += "no result on both copies within $MatchMinutes minutes" }
+    Start-Sleep -Seconds 8
+}
+$env:NAV_PID = $ids[0]; Nav-Shot 'same_end_a' | Out-Null
+$env:NAV_PID = $ids[1]; Nav-Shot 'same_end_b' | Out-Null
+foreach ($l in $logs) { Select-String -Path $l -Pattern 'online: (result|match of)|match over' -ErrorAction SilentlyContinue | Select-Object -Last 2 | ForEach-Object { "  $(Split-Path $l -Leaf): $($_.Line.Substring($_.Line.IndexOf('[ac4]')))" } }
+if ($Server) {
+    try {
+        $board = Invoke-RestMethod -Uri "https://$Server/v1/leaderboard?limit=50&game=ac4" -TimeoutSec 15
+        $board | Where-Object { $_.name -eq 'Heero' } | ForEach-Object { "  leaderboard: rank $($_.rank) $($_.name) rating $($_.rating) wins $($_.wins) losses $($_.losses)" }
+    } catch { $fail += "the leaderboard could not be read: $_" }
+}
+Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue
+if ($fail) { $fail | ForEach-Object { "FAIL: $_" } } else { 'PASS: both copies on the same save reached the lobby, played the match and got a result' }

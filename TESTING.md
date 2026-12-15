@@ -77,3 +77,5 @@ server. Do not attach files of the game.
 | The menus | `tools\menu_suite.ps1` | the game, and nobody at the mouse |
 | Two copies on one PC | `tools\mp2.ps1 -Online -NoForm -Ready` | the game, and the [ViGEmBus](https://github.com/nefarius/ViGEmBus) driver for its virtual controllers (the mouse stays yours) |
 | Damaged data between them | `tests/tunnel/fuzz_proxy.py`, with `-JoinPort` above | the same, and Python |
+| SYSTEM LINK as two PCs on one LAN (the game's own broadcast, no peer list) | `tools\test_lan.ps1` once (adds Windows' test network adapter; asks for administrator rights), then `tools\mp2.ps1 -Lan -Ready -Fight` | the same |
+| Two identical pilots (both copies on the same save): lobby, match, results, and ONLINE's leaderboard | `tools\same_save_test.ps1 -Lan` and `tools\same_save_test.ps1 -Server acmp.duckdns.org` | the same |

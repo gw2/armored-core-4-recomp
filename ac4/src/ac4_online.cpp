@@ -690,6 +690,7 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
 
 REX_HOOK_RAW(sub_8232ACA8) {
   if (REXCVAR_GET(ac4_online) && g_active.load()) ReportGameResult(ctx, base, ctx.r3.u32, ctx.r4.u32);
+  else REXLOG_INFO("[ac4] match over (SYSTEM LINK or split screen: nothing reported)");  // (what the tests wait for)
   __imp__sub_8232ACA8(ctx, base);
 }
 

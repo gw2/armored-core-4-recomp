@@ -17,6 +17,18 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch system-link-broadcast)
+
+- **SYSTEM LINK finds a match by the LAN's broadcast** when a copy has its own LAN address (`ac4_net_ip`) and no peer list, and a
+  datagram to one address goes straight from the PC's socket: the SDK's own send failed (10051), so a join never reached the host.
+- The log says "match over" at the end of a SYSTEM LINK match too (what the tests wait for).
+- Tests: `tools\test_lan.ps1` (Windows' test network adapter), `mp2.ps1 -Lan` and `-SameSave`, `tools\same_save_test.ps1`.
+- Tested on 2026-12-15, as a player (real menus, a virtual controller each, two copies on one PC): SYSTEM LINK over the test adapter
+  (10.250.0.1 / .2, no peer list): found, joined, a fight to MATCH RESULTS; ONLINE through acmp.duckdns.org: a fight, the result
+  counted. Both also with the same save on both copies (two "Heero Yuy"): names right in both lobbies and on MATCH RESULTS.
+  The lobby's "Unknown" seen before was a test copy whose pilot has no name: nothing was wrong. Found and listed in BUGS.md, not
+  fixed: a pilot's page on the server by name reaches one of two same-named pilots.
+
 ## 0.5.42
 
 - **ONLINE goes through the matchmaking server only.** The connect form asks for the SERVER (a name or an IP address) and nothing
