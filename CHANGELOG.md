@@ -2,11 +2,6 @@
 
 ## About the test claims in this file (checked 2026-12-14)
 
-**Invalid (2026-12-15): every multiplayer test claim in this file before 2026-12-15 counts for nothing.** ONLINE, SYSTEM LINK and
-the damaged-data ("fuzz") and security runs were tested with two copies on one PC, by address, through a relay script or a copy of the
-server on the same PC: not as a player uses the game. From 2026-12-15 a multiplayer test counts only when it runs as a player would
-(the menus, a virtual controller) through the real server (acmp.duckdns.org over HTTPS), and each line says what it ran against.
-
 The claims below were compared with what is kept on the PC the port is made on: test logs, the test servers' databases, screenshots and
 scripts. Wrong or unproven ones were corrected in place; those lines say "Correction".
 
@@ -16,19 +11,6 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - The menu suite: the latest full run passed 669 of 669, on 0.5.33 before its last fix. It has not been run whole on any later version.
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
-
-## 0.5.42
-
-- **ONLINE goes through the matchmaking server only.** The connect form asks for the SERVER (a name or an IP address) and nothing
-  else; CREATE MATCH asks for the SERVER and the PORT, and the match is always listed. IP ADDRESS, DNS NAME, CONNECT BY and LIST ON
-  SERVER are gone, and the network code refuses any copy that the server did not bring: nobody connects to a player by address.
-- **Every match datagram is sealed** (AES-256-GCM, Windows' own cryptography): what is changed, made up or sent again is refused,
-  and the log counts it. The keys come from a key exchange between the two games and a key the server gives both over HTTPS, so
-  the server passes the match on but cannot read or change it. The server refuses games older than this one ("update the game").
-- Tested on 2026-12-15 through acmp.duckdns.org over HTTPS, as a player: two copies on one PC, the new form accepted with a virtual
-  controller, a fight, the result counted; once directly and once through the server's relay (the test setting
-  `ac4_online_direct = false`). Network unit tests: tampering, replays, forgery, eavesdropping, a man in the middle, wrong keys.
-- Not tested yet: two PCs; the security tests on the server path (held, 2026-12-15).
 
 ## 0.5.41
 

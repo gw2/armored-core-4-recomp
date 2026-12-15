@@ -63,29 +63,29 @@ F10 quits. F11 switches between fullscreen and a window.
 
 ## Playing online
 
-There is no Xbox Live. MULTIPLAYER's online button is **ONLINE**, and every
-ONLINE match goes through a matchmaking server.
+There is no Xbox Live. MULTIPLAYER's online button is **ONLINE** and connects
+players directly.
 
-- Under QUICK MATCH or CUSTOM MATCH the form asks for the **SERVER**: its name
-  (mygame.duckdns.org) or its IP address. CREATE MATCH asks for the SERVER and the
-  PORT this PC listens on; the match is always listed on the server.
-- **Nobody who plays has to forward a port:** the server brings the players
-  together, and passes the match on itself where their routers do not let them
-  reach each other. Someone has to run the server ([how](server/README.md)); one
-  server also does for the Armored Core: For Answer port. The game speaks HTTPS
-  with it and nothing else. A server that made its own certificate shows its
-  fingerprint the first time: compare it with the one its host gives you, and
-  choose TRUST.
-- Every match is encrypted between the players: the server passes it on but
-  cannot read or change it.
+- **By address:** one player chooses CREATE MATCH, the other CUSTOM MATCH and
+  types the host's address. Both must use the same PORT (5003 by default).
+- **By matchmaking server:** set CONNECT BY to MATCHMAKING and enter the server's
+  address, a name (mygame.duckdns.org) or an IP address. **Nobody who plays has to forward
+  a port:** the server brings the players together, and passes the match on itself where
+  their routers do not let them reach each other. Someone has to run the
+  server ([how](server/README.md)); one server also
+  does for the Armored Core: For Answer port. The game speaks HTTPS with it and
+  nothing else. A server that made its own certificate shows its fingerprint the
+  first time: compare it with the one its host gives you, and choose TRUST.
+- By address only: the host's router has to pass one UDP port on to the host's PC, the PORT of the
+  form, 5003 by default. Players who join do not have to set up anything.
 - All players need the same version of the port.
 
-No ONLINE test counts yet: the earlier ones ran with two copies on one PC, not
-as players play (marked invalid on 2026-12-15). Play between two PCs over the
-internet has not been tested.
+ONLINE has been tested between two copies on one PC only. Play between two PCs
+over the internet has not been tested yet, so treat the router step as a
+starting point.
 
 SYSTEM LINK (same local network) and SPLIT-SCREEN are also available. SYSTEM LINK
-too has only been tested between two copies on one PC, which does not count.
+too has only been tested between two copies on one PC.
 
 ## Where your files are
 

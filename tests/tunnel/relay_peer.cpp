@@ -1,6 +1,5 @@
 // One player of relay_core.h with tunnel_core.h on top, on a real socket of this PC, for test_relay_server.py:
-//   relay_peer <server's UDP port> <token> <room key>                     hosts
-//   relay_peer <server's UDP port> <token> <match id> <match key>         joins that match
+//   relay_peer <server's UDP port> <token> [match id]       with a match id: joins it; without: hosts
 // Sends "ping" to the other's game every 50 ms, answers with "pong", and ends well once it has had 20 of them.
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -16,7 +15,7 @@
 using namespace tunnel;
 
 int main(int argc, char** argv) {
-  if (argc != 4 && argc != 5) return 2;
+  if (argc < 3) return 2;
   WSADATA wsa;
   WSAStartup(MAKEWORD(2, 2), &wsa);
   const SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -37,19 +36,14 @@ int main(int argc, char** argv) {
     sendto(s, reinterpret_cast<const char*>(p), int(n), 0, reinterpret_cast<sockaddr*>(&a), sizeof a);
   };
   auto log = [](const std::string& text) { std::printf("%s\n", text.c_str()); };
-  const bool hosting = argc == 4;
+  const bool hosting = argc < 4;
   Paths paths(out, random, log);
   Core core(Game{{'T', 'S', 'T', '2'}, {5003, 6001}, true}, hosting, Core::RandomAddress(random),
             [&](const Endpoint& to, const uint8_t* p, size_t n) { Paths::IsStandIn(to) ? paths.Send(to, p, n, now()) : out(to, p, n); }, random, log);
-  core.SetKeys([&](const Endpoint& at) -> Core::Trust {
-    const auto key = paths.KeyOf(at);
-    return {key.has_value(), key};
-  });
   const auto token = Paths::TokenFrom(argv[2]);
-  const auto key = Paths::KeyFrom(argv[hosting ? 3 : 4]);
-  if (!token || !key) return 2;
-  paths.UseServer({INADDR_LOOPBACK, uint16_t(std::atoi(argv[1]))}, *token, {}, now(), hosting ? key : std::nullopt);
-  if (!hosting) core.SetHosts(paths.Call({{*Paths::MatchFrom(argv[3]), *key}}, now()), now());
+  if (!token) return 2;
+  paths.UseServer({INADDR_LOOPBACK, uint16_t(std::atoi(argv[1]))}, *token, {}, now());
+  if (!hosting) core.SetHosts(paths.Call({*Paths::MatchFrom(argv[3])}, now()), now());
   int pongs = 0;
   uint64_t ticked = 0, pinged = 0;
   uint32_t other = 0;

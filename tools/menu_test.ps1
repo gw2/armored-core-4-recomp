@@ -23,11 +23,10 @@ param([string]$BundleDir = '', [string]$Tag = 'menu', [string]$Keys = '', [strin
 . "$PSScriptRoot\menu_map.ps1"
 
 $root = Split-Path $PSScriptRoot -Parent
-$log = if ($env:NAV_LOG) { $env:NAV_LOG } else { "$root\ac4\run.log" }
+$log = "$root\ac4\run.log"
 $cache = Join-Path $env:USERPROFILE 'Saved Games\Armored Core 4\cache\title_cache\bind\us\lang\us\menu'
 if (-not $System -and -not $Keys -and -not $Goto -and -not $MeasureReady) { $StopAtMission = $true }
 Nav-Stop
-Remove-Item $log -ErrorAction SilentlyContinue   # (a log named by NAV_LOG is not cleared by Nav-Launch: nothing old may be read as new)
 Start-Sleep -Milliseconds 300
 if ($FreshCache) { Remove-Item "$cache\systemsetting.00*" -Force -ErrorAction SilentlyContinue }
 if ($BundleDir) { Copy-Item "$BundleDir\systemsetting.00*" $cache -Force }
