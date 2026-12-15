@@ -17,6 +17,19 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## 0.5.42
+
+- **ONLINE goes through the matchmaking server only.** The connect form asks for the SERVER (a name or an IP address) and nothing
+  else; CREATE MATCH asks for the SERVER and the PORT, and the match is always listed. IP ADDRESS, DNS NAME, CONNECT BY and LIST ON
+  SERVER are gone, and the network code refuses any copy that the server did not bring: nobody connects to a player by address.
+- **Every match datagram is sealed** (AES-256-GCM, Windows' own cryptography): what is changed, made up or sent again is refused,
+  and the log counts it. The keys come from a key exchange between the two games and a key the server gives both over HTTPS, so
+  the server passes the match on but cannot read or change it. The server refuses games older than this one ("update the game").
+- Tested on 2026-12-15 through acmp.duckdns.org over HTTPS, as a player: two copies on one PC, the new form accepted with a virtual
+  controller, a fight, the result counted; once directly and once through the server's relay (the test setting
+  `ac4_online_direct = false`). Network unit tests: tampering, replays, forgery, eavesdropping, a man in the middle, wrong keys.
+- Not tested yet: two PCs; the security tests on the server path (held, 2026-12-15).
+
 ## 0.5.41
 
 - **HTTPS only.** Every server address is asked over HTTPS, IP addresses included; an address with `http://` in front is refused, and there is no

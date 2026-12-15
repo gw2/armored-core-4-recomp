@@ -134,17 +134,27 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
     }
     # Buttons: MULTIPLAYER 1B58 ONLINE, 1B59 SYSTEM LINK. ONLINE 1B6D PLAYER MATCH; its page 1B7A QUICK MATCH, 1B76 CUSTOM MATCH, 1B77 CREATE MATCH.
     # The form's OK 1B84. SYSTEM LINK 1B78 ENTER MATCH, 1B79 CREATE MATCH. Lobby 1B8A READY, then START.
+    # The connect form (without -NoForm): it comes up over the page, starts with the server given; START accepts it.
+    function Accept-Form([string]$name) {
+        Start-Sleep -Seconds 2
+        Nav-Shot "mp2_form_$name" | Out-Null
+        Nav-Keys 'enter'
+        "${which}: form accepted with START (work\mp2_form_$name.png)"
+    }
     if (-not (Both 'boot')) { return }
     foreach ($which in 'A', 'B') {   # (the host's match first: the other copy searches for it)
         . Use-Pad $which
         if ($which -eq 'A') {
-            Go $(if ($Online) { '1B77' } else { '1B79' }) @('1B81', '1B84') 30
+            if ($Online -and -not $NoForm) {
+                Go '1B77'; Accept-Form 'host'
+                if (-not (Ac4-WaitFocus @('1B81', '1B84') 30)) { Nav-Shot 'mp2_stuck_A' | Out-Null; throw "A: after the form the highlight is on $(Ac4-Focus) (work\mp2_stuck_A.png)" }
+            } else { Go $(if ($Online) { '1B77' } else { '1B79' }) @('1B81', '1B84') 30 }
             if ($Trust) { Go '1B84'; Answer-Trust; if (-not (Ac4-WaitFocus @('1B8A') 30)) { throw 'A: not in the lobby after TRUST' } }
             else { Go '1B84' @('1B8A') 30 }
             "A: in the lobby"
             Nav-Shot 'mp2_a' | Out-Null
         } elseif (-not $NoEnter) {
-            if (-not $Online) { Start-Sleep -Seconds 2; Go '1B78' @('1B8A') 45 } else { Go $(if ($Quick) { '1B7A' } else { '1B76' }); if ($Trust) { Answer-Trust } }
+            if (-not $Online) { Start-Sleep -Seconds 2; Go '1B78' @('1B8A') 45 } else { Go $(if ($Quick) { '1B7A' } else { '1B76' }); if (-not $NoForm) { Accept-Form 'search' }; if ($Trust) { Answer-Trust } }
             if ($Server -and -not $Quick) {   # the port's list of matches: the first one
                 if (-not (Ac4-WaitLog 'matchmaking: \d+ matches listed' 20)) { Nav-Shot 'mp2_stuck_B' | Out-Null; 'B: no list of matches (work\mp2_stuck_B.png)'; return }
                 Start-Sleep -Seconds 1
