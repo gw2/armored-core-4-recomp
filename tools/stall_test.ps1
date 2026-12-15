@@ -21,6 +21,7 @@ Remove-Item "$root\ac4\run.log" -ErrorAction SilentlyContinue
 try {
     $start = Get-Date
     $p = Start-Process "$b\ac4.exe" -WorkingDirectory $b -PassThru
+    Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\mute.ps1`"", '-Ids', $p.Id | Out-Null   # (no sound in tests)
     $outcome = $null
     while (((Get-Date) - $start).TotalSeconds -lt $MaxWait) {
         Start-Sleep -Milliseconds 500
