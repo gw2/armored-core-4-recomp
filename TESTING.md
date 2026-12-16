@@ -79,5 +79,6 @@ server. Do not attach files of the game.
 | A running server against a hostile client | `python -I tests/https/hostile.py <address>` | a server for tests |
 | ONLINE's protocol | `tools\test_tunnel.bat` | Visual Studio with Clang |
 | The menus | `tools\menu_suite.ps1` | the game, and nobody at the mouse |
+| Starting at the title screen (`ac4_skip_intro`) | `tools\skip_intro_test.ps1` | the game, and the [ViGEmBus](https://github.com/nefarius/ViGEmBus) driver for its virtual controller |
 | Two copies on one PC | `tools\mp2.ps1 -Online -NoForm -Ready` | the game, and the [ViGEmBus](https://github.com/nefarius/ViGEmBus) driver for its virtual controllers (the mouse stays yours) |
 | Damaged data between them | `tests/tunnel/fuzz_proxy.py`, with `-JoinPort` above | the same, and Python |

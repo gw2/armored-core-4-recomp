@@ -42,6 +42,8 @@ REXCVAR_DEFINE_BOOL(ac4_mouse_menus, true, "AC4",
                     "wheel to move up and down, right click to go back");
 REXCVAR_DEFINE_BOOL(ac4_skip_logos, true, "AC4",
                     "A click during the logos before the intro movie skips them (settings file only, not in the game's menus)");
+REXCVAR_DEFINE_BOOL(ac4_skip_intro, false, "AC4",
+                    "Start at the title screen: no logos and no opening movie (settings file only, not in the game's menus)");
 REXCVAR_DEFINE_BOOL(ac4_log_mouse_menu, false, "AC4", "Log what the mouse does in the menus (testing)");
 REXCVAR_DEFINE_BOOL(ac4_log_state, false, "AC4", "Log the menu state (top dialog, garage page and focus) whenever it changes (menu test suite)");
 
@@ -333,7 +335,7 @@ REX_HOOK_RAW(sub_824A6C08) {
 // first press, so a click there has to be recognised from the scene's own state.
 REX_EXTERN(__imp__sub_8235C930);
 REX_HOOK_RAW(sub_8235C930) {
-  g_title_state = ctx.r4.u32;
+  if (g_title_state.exchange(ctx.r4.u32) != ctx.r4.u32) REXLOG_INFO("[ac4] title: scene state {}", ctx.r4.u32);
   __imp__sub_8235C930(ctx, base);
 }
 
@@ -402,6 +404,8 @@ uint32_t g_logo_message = 0;
 // skipped, switch with no fade at all, so a click really takes the logo away.
 REX_EXTERN(__imp__sub_822F30C8);
 REX_HOOK_RAW(sub_822F30C8) {
+  // ac4_skip_intro: from the very first change of scene (to the first logo), so that one does not fade in either.
+  if (REXCVAR_GET(ac4_skip_intro) && !Ac4MovieActive() && g_title_state.load() == kNoTitleYet) g_skip_logos = true;
   if (g_skip_logos.load()) {
     if (Ac4MovieActive() || g_title_state.load() != kNoTitleYet) {
       g_skip_logos = false;
@@ -414,6 +418,21 @@ REX_HOOK_RAW(sub_822F30C8) {
 }
 REX_HOOK_RAW(sub_8234A4E0) {
   const uint32_t scene = ctx.r3.u32;
+  // ac4_skip_intro: each logo is given its full time (+0x50 seconds shown, +0x54 its time to live) on its first frame, so it ends the
+  // way it always does, at once and with no fade (g_skip_logos: see sub_822F30C8). START would not do: the rating's logo takes no
+  // button, and the others only once they have faded in. A logo with no time to live is left to START, as a click does.
+  if (REXCVAR_GET(ac4_skip_intro) && !Ac4MovieActive() && g_title_state.load() == kNoTitleYet && PlausibleGuestPointer(scene)) {
+    g_skip_logos = true;
+    uint32_t ttl;
+    std::memcpy(&ttl, base + scene + 0x54, 4);
+    if (ttl != 0) {
+      std::memcpy(base + scene + 0x50, base + scene + 0x54, 4);
+      static uint32_t said = 0;
+      if (std::exchange(said, scene) != scene) REXLOG_INFO("[ac4] intro: logo scene {:08X} skipped", scene);
+      __imp__sub_8234A4E0(ctx, base);
+      return;
+    }
+  }
   __imp__sub_8234A4E0(ctx, base);
   static uint32_t last_scene = 0;
   static std::chrono::steady_clock::time_point last_skip{};
@@ -438,8 +457,39 @@ REX_HOOK_RAW(sub_8234A4E0) {
       ctx.r4.u64 = g_logo_message;
       sub_8234A558(ctx, base);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click skipped the logo scene {:08X}", scene);
+      else if (REXCVAR_GET(ac4_skip_intro)) REXLOG_INFO("[ac4] intro: logo scene {:08X} skipped by START", scene);
     }
   }
+}
+
+// The full-screen movies (the opening movie, chapter movies, ...) are scenes of one class: +0x14 is the movie's number (an index into
+// the game's table of movie files), +0x18 whether a button may skip it. Its start (sub_8233D060) opens the movie, and when the file
+// cannot be opened the game goes on as if it had ended (sub_822F2EE8(scene, 1)); ac4_skip_intro takes that way for the opening movie.
+// Its draw (sub_8233D120) is then left out for that scene, as a movie that was never opened is not drawn.
+REX_EXTERN(__imp__sub_8233D060);  // movie scene: start (scene)
+REX_EXTERN(__imp__sub_8233D120);  // movie scene: draw (scene, where)
+REX_EXTERN(sub_822F2EE8);         // a scene: tell its parent it is done (scene, how)
+namespace {
+constexpr uint32_t kMovieNumber = 0x14, kOpeningMovie = 0;
+std::atomic<uint32_t> g_skipped_movie_scene{0};
+}  // namespace
+REX_HOOK_RAW(sub_8233D060) {
+  const uint32_t scene = ctx.r3.u32;
+  const uint32_t movie = Load32(base, scene + kMovieNumber);
+  g_skipped_movie_scene = 0;
+  REXLOG_INFO("[ac4] intro: movie scene {:08X} starts movie {}", scene, movie);
+  if (REXCVAR_GET(ac4_skip_intro) && movie == kOpeningMovie) {
+    REXLOG_INFO("[ac4] intro: opening movie skipped");
+    g_skipped_movie_scene = scene;
+    ctx.r4.u64 = 1;
+    sub_822F2EE8(ctx, base);
+    return;
+  }
+  __imp__sub_8233D060(ctx, base);
+}
+REX_HOOK_RAW(sub_8233D120) {
+  if (ctx.r3.u32 == g_skipped_movie_scene.load()) return;
+  __imp__sub_8233D120(ctx, base);
 }
 
 // A slider's fraction is what the game hands its fill function; the mouse reads it to steer the slider.

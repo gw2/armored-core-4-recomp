@@ -154,8 +154,8 @@ For Answer behind Armored Core 4:
 - [ ] Checks still owed: the keyboard's keys in a mission, the release build past the mission menu
 
 Armored Core 4 behind For Answer:
-- [ ] A setting to start straight at the title screen, with no logos and no opening movie (For Answer: `acfa_skip_intro`). AC4
-      already skips the logos with a click (`ac4_skip_logos`) and has FRAME RATE above 60 (VIDEO OPTIONS, up to the display's
+- [x] A setting to start straight at the title screen, with no logos and no opening movie (For Answer: `acfa_skip_intro`):
+      `ac4_skip_intro = true` in the settings file (branch `ac4-skip-intro`, `tools\skip_intro_test.ps1`). AC4 already skips the logos with a click (`ac4_skip_logos`) and has FRAME RATE above 60 (VIDEO OPTIONS, up to the display's
       rate): those two are not gaps (checked in the code, 2026-12-16).
 - [ ] TRADE over ONLINE (For Answer trades through the matchmaking server; AC4 still says it needs Xbox Live)
 - [ ] To check: pilots' names in SYSTEM LINK lobbies, as For Answer shows them since branch `system-link-broadcast`

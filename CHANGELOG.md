@@ -12,6 +12,15 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch `ac4-skip-intro`)
+
+- `ac4_skip_intro = true` in the settings file starts the game at the title screen: no logos and no opening movie, as For Answer's
+  `acfa_skip_intro`. Off by default, and not in the game's menus. Each logo is given its full time on its first frame and the opening
+  movie is not opened, so the game goes on the way it always does after them. `ac4_skip_logos` (a click skips the logos) is unchanged.
+- Tested with `tools\skip_intro_test.ps1` (two copies at once, windowed, muted, the virtual controller): with the option, PRESS START
+  came up 2.6 s after launch, the three logos passed in 0.15 s, nothing of them showed in pictures taken every 0.4 s, and START on the
+  controller reached the title menu; without it, the opening movie still played. 7 of 7 checks passed.
+
 ## 0.5.41
 
 - **HTTPS only.** Every server address is asked over HTTPS, IP addresses included; an address with `http://` in front is refused, and there is no
