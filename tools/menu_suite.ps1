@@ -262,8 +262,13 @@ function Park-Pointer {
     [NSuite.SuiteMs]::SetCursorPos($p.Left + 40, $p.Top + [int]($p.Height / 2)) | Out-Null   # (the left edge, in the pillarbox; NOT a corner: the bottom right one is the taskbar's Show Desktop button)
 }
 # The game's window goes to the left half of the leftmost screen (the right half is for another test's copies), without taking the focus.
+# Placed once, on the first boot of the run (or after a crash, when the window is a new one): never moved again.
+$script:placedWindow = [IntPtr]::Zero
+$script:launches = 0
 function Place-Window {
     $g = Nav-Game
+    if ($g -and $g.MainWindowHandle -eq $script:placedWindow) { return }
+    if ($g) { $script:placedWindow = $g.MainWindowHandle }
     if (-not $g -or $g.MainWindowHandle -eq [IntPtr]::Zero) { return }
     $left = [Windows.Forms.Screen]::AllScreens | Sort-Object { $_.Bounds.X } | Select-Object -First 1
     $w = New-Object Drv+RECT; [Drv]::GetWindowRect($g.MainWindowHandle, [ref]$w) | Out-Null
@@ -281,6 +286,7 @@ function Boot {
         Nav-PadDisconnect
         Start-Sleep -Milliseconds 500
         Reset-Log   # (the boot makes the log anew; Windows may even give the new file the old one's creation time)
+        $script:launches++
         $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs (($gameArgs + ' ' + $gameArgsPads) -replace ' ', ',') 2>&1 | Out-String
         Start-Sleep -Milliseconds 800
         if (-not (Nav-Game)) { continue }
@@ -291,6 +297,17 @@ function Boot {
         Say "    (the boot did not reach the mission menu: $(Last-Buttons); trying again)"
     }
     return $false
+}
+
+# Back to the mission menu (the hub) in the game as it is, with B: a group that failed or got lost is recovered so, never by
+# starting the game again. The game is started again only when it has closed (a crash), and that is said in the results.
+function Recover-Hub {
+    if ((Last-Buttons) -match '(^|\s)BC2@') { return $true }
+    if (-not (Nav-Game)) {
+        Say "    (the game closed: starting it again, launch $($script:launches + 1))"
+        return [bool](Boot)
+    }
+    return (Back-To 'BC2' 9)
 }
 
 # Does the log text since line $from satisfy the case? Returns a list of problems (empty = pass).
@@ -442,8 +459,8 @@ while ($gi -lt @($groups).Count) {
     Start-Sleep -Milliseconds 400
     if ($g.Leave -or $g.LeaveTo -or $g.Enter) {
         if ((Last-Buttons) -notmatch '(^|\s)BC2@' -and $gi -lt @($groups).Count - 1) {   # (nothing to restart for after the last group)
-            Say "    (did not come back to the mission menu: $(Last-Buttons); starting the game over)"
-            if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not restart'; break } }
+            Say "    (did not come back to the mission menu: $(Last-Buttons); going back with B)"
+            if (-not (Recover-Hub)) { Say "    (could not get back to the mission menu: $(Last-Buttons); the rest of the run is not done)"; break }
         }
     }
     # A group that failed is run once more from a fresh hub: the game's menus have timing the suite cannot always wait out (a pause menu not ready,
@@ -454,7 +471,7 @@ while ($gi -lt @($groups).Count) {
         $results.RemoveRange($startCount, $results.Count - $startCount)
         Say "    ($gf failed: running the group once more)"
         $retry = $true
-        if (-not (Boot)) { Say 'the game did not restart'; break }   # (a fresh game for the second try: what the first one left in the AC or the menus cannot fail it)
+        if (-not (Recover-Hub)) { Say "    (could not get back to the mission menu for the second try: $(Last-Buttons))"; break }   # (the same game, back at the hub: it is never started again for a retry)
         continue
     }
     if ($retry -and $gf -eq 0) { $flaky.Add($g.Name) }
@@ -465,6 +482,7 @@ while ($gi -lt @($groups).Count) {
 $fail = @($results | Where-Object { -not $_.Ok }).Count
 if ($flaky.Count) { Say "`n$($flaky.Count) groups failed the first time and passed the second (flaky: timing in the menus or the suite):"; foreach ($f in $flaky) { Say "    $f" } }
 if ($knownList.Count) { Say "`n$($knownList.Count) known bugs (written down in the cases, not counted as failures):"; foreach ($k in $knownList) { Say "    $k" } }
+Say "game launches in this run: $script:launches"
 Say ("`n{0} cases, {1} passed, {2} failed, {4} skipped ({3:N0} s)" -f $results.Count, ($results.Count - $fail), $fail, ((Get-Date) - $t0).TotalSeconds, $script:skipped)
 $summary | Set-Content -Path $out -Encoding utf8
 if (-not $KeepRunning -and -not $NoBoot) { Nav-Stop }

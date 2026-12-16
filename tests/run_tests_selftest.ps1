@@ -78,6 +78,17 @@ Check 'status: a test with no measure of its own and no earlier time: its bar mo
 $v = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests_status.ps1" -StatusFile "$sd\status.txt" -Title 'T' -Once)
 Check 'status: a finished run fills the bar' (($v -contains 'whole 1000') -and $v[0] -eq 'T: finished, 1 tests') ($v -join ' | ')
 Remove-Item $sd -Recurse -Force -ErrorAction SilentlyContinue
+# --- the menu suite: one game for the whole suite, placed once ---
+$ms = Get-Content "$root\tools\menu_suite.ps1" -Raw
+$boots = @([regex]::Matches($ms, '\(Boot\)') | ForEach-Object { $_.Index })
+Check 'the menu suite starts its game in two places only: at the start, and when the game has closed (Recover-Hub)' ($boots.Count -eq 2 -and $ms -match "(?s)function Recover-Hub \{.*?if \(-not \(Nav-Game\)\) \{.*?\(Boot\)") "Boot calls: $($boots.Count)"
+Check 'a failed group is tried again in the same game (Recover-Hub), never by starting it again' ($ms -match '(?s)running the group once more.*?Recover-Hub' -and $ms -notmatch '(?s)running the group once more\)"\s*\r?\n\s*\$retry = \$true\s*\r?\n\s*if \(-not \(Boot\)\)')
+Check 'a group that leaves the game lost goes back with B, not a new game' ($ms -match 'going back with B' -and $ms -notmatch 'starting the game over')
+Check 'the game window is placed once (Place-Window skips a window it has placed)' ($ms -match '(?s)function Place-Window \{.*?if \(\$g -and \$g\.MainWindowHandle -eq \$script:placedWindow\) \{ return \}')
+Check 'the suite says how many times it started the game, and run_tests shows it' ($ms -match 'game launches in this run' -and (Get-Content $rt -Raw) -match 'game launches in this run: \(\\d\+\)')
+$sb = @(Select-String "$root\tools\run_tests_status.ps1" -Pattern 'SetBounds|SetWindowPos|\.Location\s*=' | Where-Object { $_.Line -notmatch '^\s*#' })
+Check 'the status window is placed once, before it is shown, and never moved (no placing in its timer)' ($sb.Count -eq 2 -and -not ((Get-Content "$root\tools\run_tests_status.ps1" -Raw) -match '(?s)Add_Tick\(\{[^}]*SetBounds')) (($sb | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" }) -join ' | ')
+
 # --- the status window ---
 Add-Type @'
 using System; using System.Runtime.InteropServices;

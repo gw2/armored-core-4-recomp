@@ -139,6 +139,7 @@ foreach ($t in $run) {
     $text = (@(Get-Content $log -ErrorAction SilentlyContinue) + @(Get-Content "$log.err" -ErrorAction SilentlyContinue)) -join "`n"
     $why = & $t.Pass $p.ExitCode $text
     $rows[$name].State = if ($why) { 'FAIL' } else { 'PASS' }
+    if ($text -match 'game launches in this run: (\d+)') { $why = ("game launches: $($Matches[1]). " + $why).Trim() }   # (the menu suite starts its game once; again only after a crash)
     $rows[$name].Why = $why
     $rows[$name].Time = "$([math]::Round($tt.Elapsed.TotalMinutes, 1)) min"
     Write-Status "finished $name"
