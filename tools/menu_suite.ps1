@@ -363,6 +363,11 @@ function Check-Case($c, [int]$from, [string]$stateBefore) {
     foreach ($p in @($c.NoLog)) { if ($p -and $text -match [regex]::Escape($p)) { $problems += "log has: $p" } }
     foreach ($p in @('click at \(\d+,\d+\) hit nothing')) { if ($c.AllowMiss -ne $true -and $text -match $p) { $problems += "a click hit nothing" } }
     if ($text -match 'Unhandled|access violation|CRASH|crash') { $problems += 'the log mentions a crash' }
+    # (Exists / Missing: what a save or delete really did, in the copy's own save folder (tools\nav.ps1, Nav-TestData), e.g.
+    # 'GAMEDAT0001' for slot 2; up to 8 s for the game to write it)
+    $saveDir = "$env:USERPROFILE\ac4_test_a\B13EBABEBABEBABE\465307D6\00000001"
+    foreach ($f in @($c.Exists)) { if (-not $f) { continue }; $e = (Get-Date).AddSeconds(8); while (-not (Test-Path "$saveDir\$f") -and (Get-Date) -lt $e) { Start-Sleep -Milliseconds 250 }; if (-not (Test-Path "$saveDir\$f")) { $problems += "no $f in the save folder" } }
+    foreach ($f in @($c.Missing)) { if (-not $f) { continue }; $e = (Get-Date).AddSeconds(8); while ((Test-Path "$saveDir\$f") -and (Get-Date) -lt $e) { Start-Sleep -Milliseconds 250 }; if (Test-Path "$saveDir\$f") { $problems += "$f is still in the save folder" } }
     if ($c.State) {
         $st = Last-State
         foreach ($k in $c.State.Keys) {

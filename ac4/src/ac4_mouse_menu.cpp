@@ -229,6 +229,7 @@ struct Hit {
 // +0xE8 (the rows follow, one cell height apart).
 constexpr uint32_t kTabId = 0xFFFFFFF0u;  // what a hit on that selector reports
 constexpr uint32_t kButtonVtable = 0x820438B8, kPlainVtable = 0x82041160;
+constexpr uint32_t kSaveListVtable = 0x82041EC0;  // the save list of SAVE / LOAD / DELETE GAME (id 23F0)
 struct ListGeometry {
   float left, top, right, pitch;
   uint32_t rows;
@@ -1062,7 +1063,17 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     const bool vsame = vd == s_vdialog && vrow == s_vrow;
     for (uint32_t i = 0; PlausibleGuestPointer(varr) && i < vcnt && i < 200; ++i) {
       const uint32_t c = Load32(base, varr + i * 4);
-      if (!PlausibleGuestPointer(c) || Load32(base, c) != kPlainVtable) continue;
+      if (!PlausibleGuestPointer(c)) continue;
+      if (Load32(base, c) == kSaveListVtable) {
+        // (a save list, SAVE / LOAD / DELETE GAME: the row selected, +0x34, which the pad's up / down move)
+        static std::unordered_map<uint32_t, uint32_t> s_rows;
+        const uint32_t sel = Load32(base, c + 0x34);
+        auto rit = s_rows.find(c);
+        if (rit == s_rows.end() || rit->second != sel) REXLOG_INFO("[ac4] state: list {:X} row {}", Load32(base, c + 4), sel);
+        s_rows[c] = sel;
+        continue;
+      }
+      if (Load32(base, c) != kPlainVtable) continue;
       std::string t;
       for (uint32_t k = 0; k < 40; ++k) {
         const uint16_t ch = uint16_t(base[c + 0x80 + 2 * k] << 8 | base[c + 0x81 + 2 * k]);

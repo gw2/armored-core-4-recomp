@@ -116,6 +116,26 @@ Stop-Process -Id $sw.Id -Force -ErrorAction SilentlyContinue
 
 Remove-Item Env:RUN_TESTS_CHANGED -ErrorAction SilentlyContinue
 
+# --- every test copy plays from a folder of its own, never the player's (Nav-TestData, tools\nav.ps1) ---
+. "$root\tools\nav.ps1"
+$td = Join-Path $env:TEMP "ac4_testdata_selftest_$PID"; Remove-Item $td -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$td\player\B13EBABEBABEBABE\465307D6", "$td\player\regulations", "$td\player\logs", "$td\player\cache" | Out-Null
+'save' | Set-Content "$td\player\B13EBABEBABEBABE\465307D6\GAMEDAT.DAT"; 'reg' | Set-Content "$td\player\regulations\r.bin"
+'settings' | Set-Content "$td\player\ac4.toml"; 'key' | Set-Content "$td\player\online_key.txt"; 'srv' | Set-Content "$td\player\online.txt"; 'db' | Set-Content "$td\player\gamecontrollerdb.txt"
+$before = Get-ChildItem "$td\player" -Recurse -File | ForEach-Object { "$($_.FullName) $($_.LastWriteTimeUtc.Ticks) $($_.Length)" }
+$copy = Nav-TestData -Copy 'x' -From "$td\player" -Seed "$td\seed" -To "$td\copy"
+Check 'a test copy''s folder has the saves, the regulations and the controller list' ((Test-Path "$copy\B13EBABEBABEBABE\465307D6\GAMEDAT.DAT") -and (Test-Path "$copy\regulations\r.bin") -and (Test-Path "$copy\gamecontrollerdb.txt"))
+Check 'and never the player''s settings, online identity, server file or logs' (-not (Test-Path "$copy\ac4.toml") -and -not (Test-Path "$copy\online_key.txt") -and -not (Test-Path "$copy\online.txt") -and -not (Test-Path "$copy\logs"))
+'changed by a test' | Set-Content "$copy\B13EBABEBABEBABE\465307D6\GAMEDAT.DAT"; New-Item -ItemType Directory -Force "$copy\cache\x" | Out-Null; 'new slot' | Set-Content "$copy\B13EBABEBABEBABE\new.dat"
+$copy = Nav-TestData -Copy 'x' -From "$td\player" -Seed "$td\seed" -To "$td\copy"
+Check 'each launch starts from the seed again (a test''s save is gone), the copy''s own cache is kept' ((Get-Content "$copy\B13EBABEBABEBABE\465307D6\GAMEDAT.DAT") -eq 'save' -and -not (Test-Path "$copy\B13EBABEBABEBABE\new.dat") -and (Test-Path "$copy\cache\x"))
+Check 'the player''s folder is left exactly as it was' ((@(Get-ChildItem "$td\player" -Recurse -File | ForEach-Object { "$($_.FullName) $($_.LastWriteTimeUtc.Ticks) $($_.Length)" }) -join '|') -eq ($before -join '|'))
+Remove-Item $td -Recurse -Force -ErrorAction SilentlyContinue
+$navText = Get-Content "$root\tools\nav.ps1" -Raw
+Check 'Nav-Launch gives every copy its own folder (--user_data_root) unless one is given' ($navText -match '(?s)function Nav-Launch\(.*?--user_data_root=\$\(Nav-TestData\)')
+$mt = Get-Content "$root\tools\menu_test.ps1" -Raw
+Check 'menu_test patches the menus of the copy''s cache, not the player''s' ($mt.Contains('ac4_test_a\cache') -and -not $mt.Contains('Saved Games\Armored Core 4\cache'))
+
 # --- Short or Full, and the short suite (tests\menu_scope_selftest.ps1, the same in both games) ---
 $ms = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\menu_scope_selftest.ps1")
 $ms | Where-Object { $_ -match '^(ok|FAIL|  )' }

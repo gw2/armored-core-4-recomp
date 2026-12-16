@@ -232,10 +232,40 @@ function Nav-Game { if ($env:NAV_PID) { Get-Process -Id ([int]$env:NAV_PID) -Err
 
 function Nav-Stop { Get-Process $script:Game -ErrorAction SilentlyContinue | Stop-Process -Force }
 
+# The tests never play from the player's own folder (Saved Games\Armored Core 4: saves, settings, online identity): every
+# copy Nav-Launch starts gets a folder of its own (--user_data_root), made anew from a seed at each launch. The seed is taken
+# once, read only, from the player's folder: the profiles' saves, the regulations and the controller list; never ac4.toml, the
+# online files or the logs. A real save or delete in a test changes only the copy. Its folder: %USERPROFILE%\ac4_test_a.
+$script:TestSeed = "$script:Root\work\ac4_test_seed"
+function Nav-TestData([string]$Copy = 'a', [string]$From = "$env:USERPROFILE\Saved Games\Armored Core 4", [string]$Seed = $script:TestSeed,
+                      [string]$To = "$env:USERPROFILE\ac4_test_$Copy") {
+    if (-not (Test-Path $Seed)) {
+        if (-not (Test-Path "$From\B13EBABEBABEBABE")) { throw "there is no save to make the test save from ($From)" }
+        New-Item -ItemType Directory -Force $Seed | Out-Null
+        foreach ($item in @(Get-ChildItem $From -Directory -Filter 'B13EBABE*') + @(Get-Item "$From\regulations", "$From\gamecontrollerdb.txt" -ErrorAction SilentlyContinue)) {
+            Copy-Item $item.FullName (Join-Path $Seed $item.Name) -Recurse
+        }
+    }
+    # (all but the copy's cache, the menus the game patched for itself: kept, so a launch does not install them again)
+    New-Item -ItemType Directory -Force $To | Out-Null
+    Get-ChildItem $To | Where-Object Name -ne 'cache' | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    Get-ChildItem $Seed | ForEach-Object { Copy-Item $_.FullName (Join-Path $To $_.Name) -Recurse }
+    return $To
+}
 function Nav-Launch([string[]]$GameArgs = @()) {
     Nav-Stop
     Start-Sleep -Milliseconds 500
     Remove-Item "$script:Root\$script:Game\run.log" -ErrorAction SilentlyContinue
+    if (-not @($GameArgs | Where-Object { $_ -like '--user_data_root=*' }).Count) {
+        $GameArgs = @($GameArgs) + "--user_data_root=$(Nav-TestData)"
+        # (the copy has no settings file of its own, and the player's is never read: the test copies' settings are fixed here,
+        # each one only if the test gave none of its own; the game takes no option given twice)
+        foreach ($o in @('--fullscreen=false', '--window_width=1152', '--window_height=648', '--log_level=debug', '--gpu_plugin=xenos',
+                         '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', '--mnk_mode=false')) {
+            $name = ($o -split '=')[0]
+            if (-not @($GameArgs | Where-Object { $_ -like "$name=*" }).Count) { $GameArgs += $o }
+        }
+    }
     $launch = @{ FilePath = "$script:Build\$script:Game.exe"; WorkingDirectory = $script:Build }
     if ($GameArgs.Count) { $launch.ArgumentList = $GameArgs }
     $game = Start-Process @launch -PassThru

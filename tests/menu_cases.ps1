@@ -1020,6 +1020,22 @@ foreach ($r in $valueRows) {
     else { $vc += @{ Short = $true; Name = "$($r[1]): one more right changes nothing (it stays at $($r[4]))"; Steps = 'pad:d,wait:0.9'; NoLog = "state: value $($r[0]) " } }
 }
 @{ Name = 'SYSTEM: CONTROL OPTIONS: lowest and highest values'; Enter = 'press 1118,605 3500; press 210,324 2500'; LeaveTo = 'BC2'; Cases = (@(@{ Short = $true; Name = 'it opens with OK (232F) highlighted'; Steps = 'wait 1000'; State = @{ focus = '232F' } }) + $vc) }
+@{
+    # The player's paths by pad: a real save into slot 2, its delete, and a load of slot 1, in the test copy's own folder (never the
+    # player's): slot 2 is GAMEDAT0001 there. The save lists log their row ("state: list 23F0 row N"); the questions' OK is 1.
+    Name = 'player paths: save, delete, load'; Enter = 'press 1118,605 3500; press 210,162 2500'; LeaveTo = 'BC2'
+    Cases = @(
+        @{ Short = $true; Name = 'SAVE GAME: slot 2 asks to save there'; Steps = 'wait 1000; pad:s,wait:0.8; until:w,40,state: list 23F0 row 0\s*$; pad:s,wait:0.8; pad:space,wait:1.5'; LogRx = '(?m)state: list 23F0 row 1\s*$'; State = @{ focus = '1' } }
+        @{ Short = $true; Name = 'SAVE GAME: OK saves into slot 2 (GAMEDAT0001 is written)'; Steps = 'pad:space,wait:3'; Exists = 'GAMEDAT0001' }
+        @{ Short = $true; Name = 'SAVE GAME: the notice afterwards closes with A'; Steps = 'pad:space,wait:1.5'; State = @{ focus = '23F0' } }
+        @{ Short = $true; Name = 'DELETE GAME: slot 2 asks to delete it'; Steps = 'pad:backspace,wait:1.5; press 210,270 2500; pad:s,wait:0.8; until:w,40,state: list 23F0 row 0\s*$; pad:s,wait:0.8; pad:space,wait:1.5'; State = @{ focus = '1' } }
+        @{ Short = $true; Name = 'DELETE GAME: OK deletes slot 2 (GAMEDAT0001 is gone)'; Steps = 'pad:space,wait:3'; Missing = 'GAMEDAT0001' }
+        @{ Short = $true; Name = 'DELETE GAME: the notice afterwards closes with A'; Steps = 'pad:space,wait:1.5'; State = @{ focus = '23F0' } }
+        @{ Short = $true; Name = 'LOAD GAME: slot 1 asks to load it'; Steps = 'pad:backspace,wait:1.5; press 210,216 2500; pad:s,wait:0.8; until:w,40,state: list 23F0 row 0\s*$; pad:space,wait:1.5'; State = @{ focus = '1' } }
+        @{ Short = $true; Name = 'LOAD GAME: OK loads it (a notice says so)'; Steps = 'pad:space,wait:4'; State = @{ focus = '1' } }
+        @{ Short = $true; Name = 'LOAD GAME: the notice closes with A, and the game goes on'; Steps = 'pad:space,wait:3'; Show = $true }
+    )
+}
 $at = { param($v) "state: value 232D $([regex]::Escape($v))\s*$" }
 @{
     # (REGULATIONS: the version label, Ver 1.00x to Ver 1.60x and round; the screen's description changes with it)
