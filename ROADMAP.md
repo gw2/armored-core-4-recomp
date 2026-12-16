@@ -48,12 +48,12 @@ Status values: Not started · Researching · In progress · Done · Dropped.
 7. **Wider testing:** two separate PCs, and more than two players online.
 8. **Release rule:** each day's work is uploaded every night; a version is a release only once it passes all tests. AC4 0.5.40 and For Answer 0.5.28 have not passed all of them yet.
 9. **Known gaps:** traffic between players isn't encrypted, and there's no in-match cheat detection.
-10. **Server directory (2026-12-15):** every matchmaking server registers with a master server, so players get an in-game list of servers without looking any address up. The list shows each server's ping from the player, so they can pick a server with a good connection for them and find matches there.
+10. **Server directory (decided 2026-12-15):** every matchmaking server registers with the project's master server, so players get an in-game list of servers without looking any address up. The list shows each server's ping from the player, so they can pick a server with a good connection for them and find matches there.
 
 Status of the list above on 2026-12-15: 1 is done (the server on the NAS over HTTPS since 2026-12-14). 2 was done, but those tests
 do not count (see below) and are owed again. 9: the match traffic is encrypted on branch `online-server-only`, which is not on main.
 
-## Development order (2026-12-16)
+## Development order (decided 2026-12-16)
 
 This is the order the work is done in, for both ports: ![The development order](docs/roadmap_order.png). Every item below is also in "Planned
 and owed"; this section says when it is done. Parity work (Armored Core 4 and For Answer catching up with each other) is marked
@@ -125,12 +125,12 @@ server (acmp.duckdns.org over HTTPS).
 
 ### Servers
 
-- [ ] Server directory (2026-12-15): every matchmaking server registers with a master server; the game lists the
+- [ ] Server directory (decided 2026-12-15): every matchmaking server registers with the project's master server; the game lists the
       servers with each one's ping, so players find matches on a server with a good connection, without looking anything up
 - [ ] Decide where a server for everybody runs, and make its address the game's default (today there is none: a player has to
       type one)
 
-### Private matches (For Answer's PRIVATE setting; decided by the owner, 2026-12-15)
+### Private matches (For Answer's PRIVATE setting; decided 2026-12-15)
 
 - [ ] A PRIVATE match is listed on the server like any other, marked with an icon (or similar) so players can tell it apart
 - [ ] Creating one makes a one-time password, shown to the creator, who gives it to the player or players they want; a joiner has
@@ -168,7 +168,7 @@ Both, so that the two stay alike from then on:
 How to get there: the gaps above, For Answer's mouse and SPLIT-SCREEN first (the most player-visible), each closed with a test
 in both games, as a player.
 
-**Version numbers once parity is reached (proposal):** today main has AC4 0.5.41 and For Answer 0.5.29 (the branches have
+**Version numbers once parity is reached (decided 2026-12-15):** today main has AC4 0.5.41 and For Answer 0.5.29 (the branches have
 0.5.42 and 0.5.30). At parity, both ports take the same version, 0.6.0, on the same day, and from then on every release bumps both
 to the same number and ships them together. AC4's milestone 0.6 (modding framework) would move to 0.7.
 
