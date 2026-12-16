@@ -5,6 +5,8 @@
 #   Enter       steps to reach the screen from the mission menu (see below)
 #   EnterState  state fields that must hold once there, e.g. @{ garage_page = 2 }
 #   Leave       steps back to the mission menu
+#   ShortOpen   $true: in the short suite (tools\menu_suite.ps1 -Short) the group only opens its screen and closes it again
+#               (one case of its own, "(opens and closes)"), even when none of its cases is marked Short
 #   Cases       a list of cases:
 #     Name       what is tried
 #     Steps      "go x,y [settle]; hover x,y; right x,y; wheel n; wait ms; pad:<keys>" separated by ';'. The mouse steps are the
@@ -16,6 +18,7 @@
 #     Settle     ms to wait after the steps (default 300)
 #     AllowMiss  $true if a click that "hit nothing" is part of the case
 #     Shot       a screenshot name (work\suite_<name>.png) to look at afterwards
+#     Short      $true: the case is in the short suite (-Short, the default of tools\run_tests.ps1 -Menus); every case is in the full one
 # Every click that hits nothing, and any crash text, fails a case by itself.
 
 $acsis = 'press 1119,424 3500; press 180,234 3500'          # mission menu -> ACSIS -> ASSEMBLY
@@ -76,7 +79,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1119,424 3500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'lists WEAPON ASSEMBLY PAINT SIMULATOR TEST TUTORIAL SCHEMATICS'; Steps = 'wait 100'; Buttons = @('FA1', 'FA0', 'FA2', 'FA3', 'FA4', 'FA5', 'FA6') }
+            @{ Short = $true; Name = 'lists WEAPON ASSEMBLY PAINT SIMULATOR TEST TUTORIAL SCHEMATICS'; Steps = 'wait 100'; Buttons = @('FA1', 'FA0', 'FA2', 'FA3', 'FA4', 'FA5', 'FA6') }
             @{ Name = 'every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'WEAPON opens the assembly screen on the WEAPON page'; Steps = 'press 181,166 3500'; State = @{ garage_page = 2 } }
             @{ Name = 'B on the assembly screen asks to apply; NO comes back to the ACSIS menu'; Steps = $apply; Buttons = @('FA0', 'FA6') }
@@ -86,7 +89,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         )
     }
     @{
-        Name = 'ACSIS assembly'
+        ShortOpen = $true; Name = 'ACSIS assembly'
         Enter = 'press 1119,424 3500; press 180,234 3500'
         EnterState = @{ garage_page = 0 }
         LeaveTo = 'BC2'
@@ -119,7 +122,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         )
     }
     @{
-        Name = 'SCHEMATICS list'
+        ShortOpen = $true; Name = 'SCHEMATICS list'
         Enter = 'press 1119,262 3500'
         LeaveTo = 'BC2'
         Cases = @(
@@ -153,7 +156,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1118,605 3500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'lists the nine items'; Steps = 'wait 100'; Buttons = @('2328', '2329', '232A', '232B', '232C', '2401', '232D', '232E', '2400') }
+            @{ Short = $true; Name = 'lists the nine items'; Steps = 'wait 100'; Buttons = @('2328', '2329', '232A', '232B', '232C', '2401', '232D', '232E', '2400') }
             @{ Name = 'every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'SAVE GAME opens, B returns'; Steps = 'press 210,162 2500'; ButtonsNot = @('2328'); BackTo = '2328' }
             @{ Name = 'LOAD GAME opens, B returns'; Steps = 'press 210,216 2500'; ButtonsNot = @('2328'); BackTo = '2328' }
@@ -175,7 +178,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1118,605 3500; press 210,324 2500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'lists its rows and buttons'; Steps = 'wait 100'; Buttons = @('232F', '2331', '2333', '2337', '2432'); Shot = 'ctl_open' }
+            @{ Short = $true; Name = 'lists its rows and buttons'; Steps = 'wait 100'; Buttons = @('232F', '2331', '2333', '2337', '2432'); Shot = 'ctl_open' }
             @{ Name = 'CONTROLLER CONFIGURATION opens with the mouse'; Steps = 'hover 340,245 600; go 340,245 3000'; Buttons = @('232F', '2331'); Shot = 'ctl_pad' }
             @{ Name = 'B returns to CONTROL OPTIONS'; Steps = 'pad:backspace,wait:2'; Buttons = @('2333', '2337'); Shot = 'ctl_pad_b' }
             @{ Name = 'KEYBOARD CONFIGURATION opens with the mouse'; Steps = 'hover 955,245 600; go 955,245 3000'; Shot = 'ctl_kb'; Show = $true }
@@ -221,9 +224,9 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1118,605 3500; press 210,324 2500; press 340,245 3000'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'opens with the mouse'; Steps = 'wait 100'; Buttons = @('232F', '2331'); Shot = 'cc_open' }
-            @{ Name = 'pad RB: next category'; Steps = 'pad:e,wait:1.3'; Changes = '540,163,140,30'; Shot = 'cc_pad_rb' }
-            @{ Name = 'pad LB: previous category'; Steps = 'pad:q,wait:1.3'; Changes = '540,163,140,30' }
+            @{ Short = $true; Name = 'opens with the mouse'; Steps = 'wait 100'; Buttons = @('232F', '2331'); Shot = 'cc_open' }
+            @{ Short = $true; Name = 'pad RB: next category'; Steps = 'pad:e,wait:1.3'; Changes = '540,163,140,30'; Shot = 'cc_pad_rb' }
+            @{ Short = $true; Name = 'pad LB: previous category'; Steps = 'pad:q,wait:1.3'; Changes = '540,163,140,30' }
             @{ Name = 'category arrow right shows the next category'; Steps = 'go 469,177 1300'; Changes = '540,163,140,30'; Shot = 'cc_c1' }
             @{ Name = 'category arrow right again'; Steps = 'go 469,177 1300'; Changes = '540,163,140,30'; Shot = 'cc_c2' }
             @{ Name = 'category arrow right again (3)'; Steps = 'go 469,177 1300'; Changes = '540,163,140,30'; Shot = 'cc_c3' }
@@ -240,7 +243,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1118,605 3500; press 210,378 2500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'lists BRIGHTNESS MUSIC SOUND EFFECTS VOICE'; Steps = 'wait 100'; Shot = 'go_open' }
+            @{ Short = $true; Name = 'lists BRIGHTNESS MUSIC SOUND EFFECTS VOICE'; Steps = 'wait 100'; Shot = 'go_open' }
             @{ Name = 'BRIGHTNESS: a hover lights the row'; Steps = 'hover 500,200 600'; Log = 'focus' }
             @{ Name = 'BRIGHTNESS: the left arrow lowers the bar'; Steps = 'go 420,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; Mark = 'g1' }
             @{ Name = 'BRIGHTNESS: the right arrow raises it back'; Steps = 'go 1074,200 900'; Changes = 'bar:665,200,1275'; Settle = 500; Back = 'g1' }
@@ -276,7 +279,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1118,605 3500; press 210,432 2500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'lists its rows'; Steps = 'wait 100'; Shot = 'vo_open'; Show = $true }
+            @{ Short = $true; Name = 'lists its rows'; Steps = 'wait 100'; Shot = 'vo_open'; Show = $true }
             @{ Name = 'DISPLAY MODE: a hover lights the row'; Steps = 'hover 400,177 700' }
             @{ Name = 'DISPLAY MODE: the right arrow changes the value'; Steps = 'go 793,177 1100'; Changes = 'txt:760,165,250,26'; Settle = 600; Mark = 'v1' }
             @{ Name = 'DISPLAY MODE: the left arrow changes it back'; Steps = 'go 520,177 1100'; Changes = 'txt:760,165,250,26'; Settle = 600; Back = 'v1' }
@@ -325,7 +328,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1118,605 3500; press 210,324 2500; press 955,245 3000'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'opens with the mouse'; Steps = 'wait 100'; Buttons = @('232F', '2331', '2441', '2445'); Shot = 'kc_open' }
+            @{ Short = $true; Name = 'opens with the mouse'; Steps = 'wait 100'; Buttons = @('232F', '2331', '2441', '2445'); Shot = 'kc_open' }
             @{ Name = 'every row takes the focus on hover'; HoverAll = $true }
             @{ Name = 'category arrow right shows the next group'; Steps = 'go 469,177 1300'; Changes = 'txt:540,163,140,30'; Shot = 'kc_c1' }
             @{ Name = 'category arrow right again'; Steps = 'go 469,177 1300'; Changes = 'txt:540,163,140,30'; Shot = 'kc_c2' }
@@ -351,7 +354,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1118,605 3500; press 210,487 2500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'opens'; Steps = 'wait 100'; Shot = 'rg_open' }
+            @{ Short = $true; Name = 'opens'; Steps = 'wait 100'; Shot = 'rg_open' }
             @{ Name = 'the right arrow shows another regulation version'; Steps = 'go 793,201 1200'; Changes = 'txt:790,188,180,26'; Settle = 600; Mark = 'r1'; Shot = 'rg_r' }
             @{ Name = 'and its description'; Steps = 'wait 100'; Same = 'txt:325,255,900,180'; Shot = 'rg_r2' }
             @{ Name = 'the left arrow goes back'; Steps = 'go 520,201 1200'; Changes = 'txt:790,188,180,26'; Settle = 600; Back = 'r1'; Shot = 'rg_l' }
@@ -363,7 +366,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1118,605 3500; press 210,162 2500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'lists the slots'; Steps = 'wait 100'; Shot = 'sv_open' }
+            @{ Short = $true; Name = 'lists the slots'; Steps = 'wait 100'; Shot = 'sv_open' }
             @{ Name = 'hover slot 2 lights it'; Steps = 'hover 630,398 800'; Shot = 'sv_h2'; Changes = 'hl:310,335,1090,125'; MinDiff = 50 }
             @{ Name = 'hover slot 3 lights it'; Steps = 'hover 630,565 800'; Shot = 'sv_h3'; Changes = 'hl:310,500,1090,125'; MinDiff = 50 }
             @{ Name = 'hover slot 1 lights it'; Steps = 'hover 630,231 800'; Shot = 'sv_h1'; Changes = 'hl:310,165,1090,130'; MinDiff = 50 }
@@ -377,7 +380,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1118,605 3500; press 210,216 2500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'lists the slots'; Steps = 'wait 100'; Shot = 'ld_open' }
+            @{ Short = $true; Name = 'lists the slots'; Steps = 'wait 100'; Shot = 'ld_open' }
             @{ Name = 'hover slot 2 lights it'; Steps = 'hover 630,398 800'; Shot = 'ld_h2'; Changes = 'hl:310,335,1090,125'; MinDiff = 50 }
             @{ Name = 'the wheel scrolls the slots'; Steps = 'wheel -3 900'; Shot = 'ld_wheel' }
             @{ Name = 'a click on slot 1 asks before loading'; Steps = 'hover 630,231 600; go 630,231 2000'; Shot = 'ld_click'; Show = $true }
@@ -389,7 +392,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1118,605 3500; press 210,270 2500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'lists the slots'; Steps = 'wait 100'; Shot = 'dl_open' }
+            @{ Short = $true; Name = 'lists the slots'; Steps = 'wait 100'; Shot = 'dl_open' }
             @{ Name = 'hover slot 2 lights it'; Steps = 'hover 630,398 800'; Shot = 'dl_h2'; Changes = 'hl:310,335,1090,125'; MinDiff = 50 }
             @{ Name = 'a click on slot 1 asks before deleting'; Steps = 'hover 630,231 600; go 630,231 2000'; Shot = 'dl_click'; Show = $true }
             @{ Name = 'B or NO cancels (nothing is deleted)'; Steps = 'pad:backspace,wait:2'; Shot = 'dl_cancel'; Show = $true }
@@ -484,7 +487,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         )
     }
     @{
-        Name = 'ACSIS assembly: STABILIZER and TUNE rows, asserted'
+        ShortOpen = $true; Name = 'ACSIS assembly: STABILIZER and TUNE rows, asserted'
         Enter = 'press 1119,424 3500; press 180,234 3500; ' + (PadPage 3)
         EnterState = @{ garage_page = 3 }
         LeaveTo = 'BC2'
@@ -500,7 +503,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1119,424 3500; press 181,272 3500; press 200,166 2500; press 200,210 2500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'COLOR SET opens its grid'; Steps = 'press 200,235 2500'; ButtonsNot = @('1FB8'); Shot = 'cs_open' }
+            @{ Short = $true; Name = 'COLOR SET opens its grid'; Steps = 'press 200,235 2500'; ButtonsNot = @('1FB8'); Shot = 'cs_open' }
             @{ Name = 'hover tile 2 (row 1, column 2) selects it and shows its colors'; Steps = 'hover 330,560 500; hover 325,498 1500'; LogRx = 'colour set tile 1 selected'; Changes = '655,175,125,28'; Shot = 'cs_h2' }
             @{ Name = 'hover tile 7 (row 2, column 3)'; Steps = 'hover 465,538 1500'; LogRx = 'colour set tile 6 selected'; Changes = '655,175,125,28'; Shot = 'cs_h7' }
             @{ Name = 'hover tile 12 (row 3, column 4)'; Steps = 'hover 605,578 1500'; LogRx = 'colour set tile 11 selected'; Changes = '655,175,125,28'; Shot = 'cs_h12' }
@@ -521,7 +524,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1119,424 3500; press 181,272 3500; press 200,166 2500; press 200,210 2500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'PATTERN opens its row'; Steps = 'press 200,289 2500'; ButtonsNot = @('1FB9'); Shot = 'pt_open' }
+            @{ Short = $true; Name = 'PATTERN opens its row'; Steps = 'press 200,289 2500'; ButtonsNot = @('1FB9'); Shot = 'pt_open' }
             @{ Name = 'the right arrow changes the pattern'; Steps = 'go 658,540 1500'; Changes = 'txt:710,525,110,30'; Settle = 500; Mark = 'pt0'; AllowMiss = $true; Shot = 'pt_r' }
             @{ Name = 'the right arrow again'; Steps = 'go 658,540 1500'; Changes = 'txt:710,525,110,30'; Settle = 500; Mark = 'pt1'; AllowMiss = $true; Shot = 'pt_r2' }
             @{ Name = 'the left arrow steps back to the first pattern'; Steps = 'go 417,540 1500'; Changes = 'txt:710,525,110,30'; Settle = 500; Back = 'pt1'; AllowMiss = $true; Shot = 'pt_l1' }
@@ -538,7 +541,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1119,424 3500; press 181,272 3500; press 200,166 2500; press 200,210 2500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'MAIN opens EDIT COLOR with RGB, HSV and PALLET'; Steps = 'press 200,343 2500'; ButtonsNot = @('1FBA'); Shot = 'ec_open' }
+            @{ Short = $true; Name = 'MAIN opens EDIT COLOR with RGB, HSV and PALLET'; Steps = 'press 200,343 2500'; ButtonsNot = @('1FBA'); Shot = 'ec_open' }
             @{ Name = 'hover Red enters the rows and marks it'; Steps = 'hover 415,528 1800'; Log = 'PAINT colour rows entered'; Changes = '325,503,584,50'; MinDiff = 40; Shot = 'ec_h_red' }
             @{ Name = 'hover Green moves the mark'; Steps = 'hover 415,580 1800'; Changes = '325,554,584,50'; Shot = 'ec_h_green' }
             @{ Name = 'hover Blue moves the mark'; Steps = 'hover 415,631 1800'; Changes = '325,605,584,50'; Shot = 'ec_h_blue' }
@@ -580,7 +583,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1119,424 3500; press 181,272 3500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'DECAL lists the parts and REMOVE ALL'; Steps = 'press 200,240 2500'; ButtonsNot = @('1F40'); Shot = 'dc_open' }
+            @{ Short = $true; Name = 'DECAL lists the parts and REMOVE ALL'; Steps = 'press 200,240 2500'; ButtonsNot = @('1F40'); Shot = 'dc_open' }
             @{ Name = 'hover CORE focuses it'; Steps = 'hover 200,288 1000'; LogRx = 'mouse menu: focus'; Shot = 'dc_h2' }
             @{ Name = 'hover LEGS focuses it'; Steps = 'hover 200,522 1000'; LogRx = 'mouse menu: focus'; Shot = 'dc_h5' }
             @{ Name = 'a click on HEAD opens the image list'; Steps = 'go 200,210 2500'; Changes = '370,175,110,28'; Shot = 'dc_head' }
@@ -601,7 +604,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1119,424 3500; press 181,272 3500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'lists COLOR DECAL EMBLEM EDIT IMAGE FINISH'; Steps = 'wait 100'; Buttons = @('1F40', '1F41', '1F42', '1F43', '1F44') }
+            @{ Short = $true; Name = 'lists COLOR DECAL EMBLEM EDIT IMAGE FINISH'; Steps = 'wait 100'; Buttons = @('1F40', '1F41', '1F42', '1F43', '1F44') }
             @{ Name = 'every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'COLOR: every button takes the focus on hover'; Open = 'press 200,166 2500'; HoverAll = $true; BackTo = '1F40' }
             @{ Name = 'DECAL: every button takes the focus on hover'; Open = 'press 200,240 2500'; HoverAll = $true; BackTo = '1F40' }
@@ -618,7 +621,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1119,424 3500; press 181,272 3500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'EMBLEM lists SELECT and REMOVE'; Steps = 'press 200,314 2500'; Show = $true; Shot = 'emb_open' }
+            @{ Short = $true; Name = 'EMBLEM lists SELECT and REMOVE'; Steps = 'press 200,314 2500'; Show = $true; Shot = 'emb_open' }
             @{ Name = 'EMBLEM: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'EMBLEM shows its current emblem'; Steps = 'wait 100'; Same = '650,478,170,165'; Mark = 'em0' }
             @{ Name = 'SELECT opens the emblem grid'; Steps = 'press 198,210 2500'; Show = $true; Shot = 'emb_select' }
@@ -660,8 +663,8 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1119,424 3500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'TUTORIAL asks "Open tutorial?"'; Steps = 'press 181,431 2500'; Shot = 'tutorial_open'; Buttons = @('1', '2') }
-            @{ Name = 'CANCEL comes back to the ACSIS menu'; Steps = 'press 731,382 2000'; Buttons = @('FA0', 'FA6') }
+            @{ Short = $true; Name = 'TUTORIAL asks "Open tutorial?"'; Steps = 'press 181,431 2500'; Shot = 'tutorial_open'; Buttons = @('1', '2') }
+            @{ Short = $true; Name = 'CANCEL comes back to the ACSIS menu'; Steps = 'press 731,382 2000'; Buttons = @('FA0', 'FA6') }
             @{ Name = 'TUTORIAL, OK starts tutorial 01; START pauses (CONTINUE, SELECT TUTORIAL, QUIT TUTORIAL)'; Steps = 'press 181,431 2500; press 546,382 500; waitlog:picture: gameplay,40; startuntil:2713'; Shot = 'tutorial_pause'; Buttons = @('2713', '2714', '2710') }
             @{ Name = 'pause menu: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'CONTINUE resumes the tutorial'; Steps = 'go 636,285 2000'; Log = 'click on 2713'; Shot = 'tutorial_resumed'; TopOpen = $false }
@@ -676,8 +679,8 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1119,424 3500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'TEST asks "Perform craft test?"'; Steps = 'press 181,378 2500'; Shot = 'test_open'; Buttons = @('1', '2') }
-            @{ Name = 'CANCEL comes back to the ACSIS menu'; Steps = 'press 731,382 2000'; Buttons = @('FA0', 'FA6') }
+            @{ Short = $true; Name = 'TEST asks "Perform craft test?"'; Steps = 'press 181,378 2500'; Shot = 'test_open'; Buttons = @('1', '2') }
+            @{ Short = $true; Name = 'CANCEL comes back to the ACSIS menu'; Steps = 'press 731,382 2000'; Buttons = @('FA0', 'FA6') }
             @{ Name = 'TEST, OK starts the craft test; START pauses (CONTINUE, RESTART, TARGET SETTINGS, QUIT TEST)'; Steps = 'press 181,378 2500; press 546,382 500; waitlog:picture: gameplay,40; startuntil:2774'; Shot = 'test_pause'; Buttons = @('2774', '2775', '2776', '2778') }
             @{ Name = 'pause menu: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'RESTART asks a question'; Steps = 'go 632,332 2000'; Log = 'click on 2775'; Shot = 'test_restart_ask'; Show = $true; TopOpen = $true }
@@ -699,7 +702,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1119,424 3500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'SIMULATOR opens the data pack list'; Steps = 'press 181,325 3000'; Shot = 'sim_open'; TopOpen = $true }
+            @{ Short = $true; Name = 'SIMULATOR opens the data pack list'; Steps = 'press 181,325 3000'; Shot = 'sim_open'; TopOpen = $true }
             @{ Name = 'data packs: a hover on row 4 selects it'; Steps = 'hover 240,555 700'; LogRx = 'mouse menu: list row 3 \(' }
             @{ Name = 'data packs: a hover on row 2 selects it'; Steps = 'hover 240,335 700'; LogRx = 'mouse menu: list row 1 \(' }
             @{ Name = 'data packs: a hover on row 3 selects it'; Steps = 'hover 240,445 700'; LogRx = 'mouse menu: list row 2 \(' }
@@ -745,7 +748,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1119,424 3500; press 181,272 3500; press 200,166 2500; press 200,210 2500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'ALL lists COLOR SET, PATTERN, MAIN, SUB, SUPPORT, OPTIONAL, JOINT, DEVICE'; Steps = 'wait 100'; Buttons = @('1FB8', '1FB9', '1FBA', '1FBB', '1FBC', '1FBD', '1FBE', '1FBF') }
+            @{ Short = $true; Name = 'ALL lists COLOR SET, PATTERN, MAIN, SUB, SUPPORT, OPTIONAL, JOINT, DEVICE'; Steps = 'wait 100'; Buttons = @('1FB8', '1FB9', '1FBA', '1FBB', '1FBC', '1FBD', '1FBE', '1FBF') }
             @{ Name = 'every row takes the focus on hover'; HoverAll = $true }
             @{ Name = 'COLOR SET opens its screen, B returns'; Steps = 'press 200,235 2500'; ButtonsNot = @('1FB8'); Shot = 'pc_COLOR_SET'; BackTo = '1FB8' }
             @{ Name = 'PATTERN opens its screen, B returns'; Steps = 'press 200,289 2500'; ButtonsNot = @('1FB9'); Shot = 'pc_PATTERN'; BackTo = '1FB9' }
@@ -814,9 +817,9 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         EnterState = @{ garage_page = 4 }
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'TUNE offers AUTO and MANUAL'; Steps = 'wait 100'; Buttons = @('438', '439'); Show = $true }
-            @{ Name = 'AUTO asks "Perform auto-tuning?"'; Steps = 'press 392,357 1800'; Shot = 'tune_auto_ask'; Show = $true }
-            @{ Name = 'CANCEL goes back to AUTO / MANUAL'; Steps = 'press 730,382 1500'; Buttons = @('438', '439') }
+            @{ Short = $true; Name = 'TUNE offers AUTO and MANUAL'; Steps = 'wait 100'; Buttons = @('438', '439'); Show = $true }
+            @{ Short = $true; Name = 'AUTO asks "Perform auto-tuning?"'; Steps = 'press 392,357 1800'; Shot = 'tune_auto_ask'; Show = $true }
+            @{ Short = $true; Name = 'CANCEL goes back to AUTO / MANUAL'; Steps = 'press 730,382 1500'; Buttons = @('438', '439') }
             @{ Name = 'MANUAL opens the tuning rows'; Steps = 'press 392,420 2000'; Shot = 'tune_manual'; Show = $true }
             @{ Name = 'MANUAL: hover ATTACK focuses it'; Steps = 'hover 178,245 1800'; LogRx = 'mouse menu: focus 42F at'; Changes = '306,230,188,30'; Shot = 'tune_h_ATTACK' }
             @{ Name = 'MANUAL: hover ACQUISITION focuses it'; Steps = 'hover 178,307 1800'; LogRx = 'mouse menu: focus 430 at'; Changes = '306,292,188,30'; Shot = 'tune_h_ACQUISITION' }
@@ -858,8 +861,8 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Enter = 'press 1119,262 3500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'pad Y (FULL)'; Steps = 'wait 1500; pad:k,wait:2'; Shot = 'pad_sch_y1' }
-            @{ Name = 'pad Y again (LIST)'; Steps = 'pad:k,wait:2'; Shot = 'pad_sch_y2' }
+            @{ Short = $true; Name = 'pad Y (FULL)'; Steps = 'wait 1500; pad:k,wait:2'; Shot = 'pad_sch_y1' }
+            @{ Short = $true; Name = 'pad Y again (LIST)'; Steps = 'pad:k,wait:2'; Shot = 'pad_sch_y2' }
         )
     }
     @{
@@ -869,7 +872,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         EnterState = @{ garage_page = 3 }
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'MANUAL lists the slot selector, the four rows, REMOVE ALL and >>TUNE'; Steps = 'press 392,420 2000'; Buttons = @('413', '97', '98', '99', '9A', '9B', '9C'); Shot = 'stm_open' }
+            @{ Short = $true; Name = 'MANUAL lists the slot selector, the four rows, REMOVE ALL and >>TUNE'; Steps = 'press 392,420 2000'; Buttons = @('413', '97', '98', '99', '9A', '9B', '9C'); Shot = 'stm_open' }
             @{ Name = 'hover row 1 (97) focuses it'; Steps = 'hover 190,216 800'; LogRx = 'mouse menu: focus 97 at'; Shot = 'stm_h1' }
             @{ Name = 'hover row 2 (98) focuses it and shows its part'; Steps = 'hover 190,268 1200'; LogRx = 'mouse menu: focus 98 at'; Changes = 'txt:950,540,470,135'; Shot = 'stm_h2' }
             @{ Name = 'hover row 3 (99) focuses it'; Steps = 'hover 190,318 1200'; LogRx = 'mouse menu: focus 99 at'; Shot = 'stm_h3' }

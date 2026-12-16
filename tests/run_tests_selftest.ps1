@@ -11,7 +11,8 @@ function Check([string]$name, [bool]$ok, [string]$why = '') {
 }
 $rt = "$root\tools\run_tests.ps1"
 $env:RUN_TESTS_DIR = "$root\work\run_tests_selftest"   # (never the files of a run going on)
-function Run-List([string[]]$a) { @(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt @a -List) }
+$env:RUN_TESTS_CHANGED = '-'   # (these checks do not depend on what this branch changes: tests\menu_scope_selftest.ps1 checks Short / Full)
+function Run-List([string[]]$a) { @(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt @a -List | Where-Object { $_ -notmatch '^menu suite:' }) }
 
 # --- every script parses ---
 foreach ($f in @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1")) {
@@ -112,6 +113,14 @@ Check 'the status window does not take the focus' ([RtFg]::GetForegroundWindow()
 Add-Type -AssemblyName System.Windows.Forms
 Check 'the status window is not on the main screen (where the game windows are), when there is another' ((@([Windows.Forms.Screen]::AllScreens).Count -lt 2) -or -not [Windows.Forms.Screen]::FromHandle($h).Primary)
 Stop-Process -Id $sw.Id -Force -ErrorAction SilentlyContinue
+
+Remove-Item Env:RUN_TESTS_CHANGED -ErrorAction SilentlyContinue
+
+# --- Short or Full, and the short suite (tests\menu_scope_selftest.ps1, the same in both games) ---
+$ms = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\menu_scope_selftest.ps1")
+$ms | Where-Object { $_ -match '^(ok|FAIL|  )' }
+$script:checks += @($ms | Where-Object { $_ -match '^(ok|FAIL)' }).Count
+$script:fails += @($ms | Where-Object { $_ -match '^FAIL' }).Count
 
 ""
 "$checks checks, $fails failed"

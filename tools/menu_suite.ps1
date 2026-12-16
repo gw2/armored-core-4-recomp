@@ -8,13 +8,15 @@
 #   powershell -File tools\menu_suite.ps1 -NoBoot         use a game that is already at the mission menu (NAV_PID / NAV_LOG as seq.ps1)
 #   powershell -File tools\menu_suite.ps1 -List           print the cases and stop
 #   powershell -File tools\menu_suite.ps1 -WithMouse      also the mouse tests (left out by default: the suite then needs no mouse at all)
+#   powershell -File tools\menu_suite.ps1 -Short          only the short suite: the cases marked Short (tools\menu_scope.ps1 says which, and
+#                                                         when tools\run_tests.ps1 plays it); without -Short, every case
 #
 # What a case can check (tests\menu_cases.ps1 explains the fields): log lines that must / must not appear after its steps,
 # and the game's state line ("[ac4] state: ... garage_page=N garage_focus=ID", written with --ac4_log_state=true).
 # Results go to work\menu_suite.txt, screenshots of failures to work\suite_<case>.png. The exit code is the number of failures.
 # The game's own FPS and animation make pixel checks fragile, so the suite reads the game's state and log, not the picture; a case
 # may take a screenshot ("Shot") for a person to look at afterwards.
-param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry, [switch]$Split, [switch]$WithMouse)
+param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry, [switch]$Split, [switch]$WithMouse, [switch]$Short)
 
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\nav.ps1"
@@ -36,6 +38,7 @@ function LogCount { return @(ReadLog).Count }
 $groups = & "$root\tests\menu_cases.ps1"
 if ($Split) { $Only = '^SPLIT-SCREEN \(' }   # (the split-screen group alone)
 if ($Only) { $groups = @($groups | ForEach-Object { $g = $_; if ($g.Name -match $Only) { $g } else { $c = @($g.Cases | Where-Object { $_.Name -match $Only }); if ($c) { $h = $g.Clone(); $h.Cases = $c; $h } } }) }
+if ($Short) { . "$PSScriptRoot\menu_scope.ps1"; $groups = @(Select-ShortGroups $groups) }
 if ($List) { foreach ($g in $groups) { "[$($g.Name)]"; foreach ($c in $g.Cases) { "    $($c.Name)" } }; return }
 
 # The virtual pads (tools\pads.ps1): pad 1 is the game's player 1, pad 2 its player 2 (SPLIT-SCREEN). The game is started tied to them
@@ -349,6 +352,7 @@ if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not start'; exit 99 } }
 if (-not (Nav-Game)) { Say 'no game running'; exit 99 }
 $hub = Last-State
 Say ("hub state: " + ($hub -replace '^.*state: ', ''))
+Say ("menu suite: {0} ({1} groups, {2} cases)" -f $(if ($Short) { 'Short' } else { 'Full' }), @($groups).Count, @($groups | ForEach-Object { $_.Cases }).Count)
 $t0 = Get-Date
 Remove-Item "$root\work\suite_failures.txt" -ErrorAction SilentlyContinue
 
