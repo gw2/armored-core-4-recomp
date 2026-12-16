@@ -84,7 +84,7 @@ Check 'the network tests take the lock shared with For Answer''s run (one game''
 # --- the menu suite: one game for the whole suite, placed once ---
 $ms = Get-Content "$root\tools\menu_suite.ps1" -Raw
 $boots = @([regex]::Matches($ms, '\(Boot\)') | ForEach-Object { $_.Index })
-Check 'the menu suite starts its game in two places only: at the start, and when the game has closed (Recover-Hub)' ($boots.Count -eq 2 -and $ms -match "(?s)function Recover-Hub \{.*?if \(-not \(Nav-Game\)\) \{.*?\(Boot\)") "Boot calls: $($boots.Count)"
+Check 'the menu suite starts its game in three places only: at the start, when the game has closed (Recover-Hub), and a planned restart in a case ("restart")' ($boots.Count -eq 3 -and $ms -match "(?s)elseif \(\`$s -eq 'restart'\) \{.*?\(Boot\)" -and $ms -match "(?s)function Recover-Hub \{.*?if \(-not \(Nav-Game\)\) \{.*?\(Boot\)") "Boot calls: $($boots.Count)"
 Check 'a failed group is tried again in the same game (Recover-Hub), never by starting it again' ($ms -match '(?s)running the group once more.*?Recover-Hub' -and $ms -notmatch '(?s)running the group once more\)"\s*\r?\n\s*\$retry = \$true\s*\r?\n\s*if \(-not \(Boot\)\)')
 Check 'a group that leaves the game lost goes back with B, not a new game' ($ms -match 'going back with B' -and $ms -notmatch 'starting the game over')
 $nav = Get-Content "$root\tools\nav.ps1" -Raw
@@ -132,7 +132,7 @@ Check 'each launch starts from the seed again (a test''s save is gone), the copy
 Check 'the player''s folder is left exactly as it was' ((@(Get-ChildItem "$td\player" -Recurse -File | ForEach-Object { "$($_.FullName) $($_.LastWriteTimeUtc.Ticks) $($_.Length)" }) -join '|') -eq ($before -join '|'))
 Remove-Item $td -Recurse -Force -ErrorAction SilentlyContinue
 $navText = Get-Content "$root\tools\nav.ps1" -Raw
-Check 'Nav-Launch gives every copy its own folder (--user_data_root) unless one is given' ($navText -match '(?s)function Nav-Launch\(.*?--user_data_root=\$\(Nav-TestData\)')
+Check 'Nav-Launch gives every copy its own folder (--user_data_root) unless one is given; a planned restart keeps it' ($navText -match '(?s)function Nav-Launch\(.*?else \{ Nav-TestData \}.*?--user_data_root=\$data' -and $navText -match 'NAV_KEEP_DATA')
 $mt = Get-Content "$root\tools\menu_test.ps1" -Raw
 Check 'menu_test patches the menus of the copy''s cache, not the player''s' ($mt.Contains('ac4_test_a\cache') -and -not $mt.Contains('Saved Games\Armored Core 4\cache'))
 

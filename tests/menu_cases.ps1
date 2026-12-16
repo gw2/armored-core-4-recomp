@@ -999,27 +999,48 @@ foreach ($r in $padRound) {
 # The game logs a value row's change as "[ac4] state: value <row> <text>" (its label; MOUSE SPEED: its step). Each row: right once,
 # left until its lowest, one more left (round: to its highest; stops: nothing), left once, right until its highest, one more right.
 # Rows (id, label, how many D-pad downs from the row before, lowest, highest, round|stops), in CONTROL OPTIONS' order down from OK.
-# NOT here: the bars of VIBRATION and GAME OPTIONS (BRIGHTNESS, MUSIC, SOUND EFFECTS, VOICE), which log no value yet.
+# The bars (VIBRATION; GAME OPTIONS' MUSIC, SOUND EFFECTS, VOICE) say their value in percent. NOT here: BRIGHTNESS, which logs
+# no value.
 $valueRows = @(
     ,@('2333', 'KEY TYPE', 1, 'TYPE A', 'CUSTOM B', 'round')
-    ,@('2334', 'AUTO-SIGHTING', 3, 'OFF', 'ON', 'round')
+    ,@('2338', 'VIBRATION', 2, '0', '100', 'stops')
+    ,@('2334', 'AUTO-SIGHTING', 1, 'OFF', 'ON', 'round')
     ,@('2335', 'AUTO-BOOST', 1, 'OFF', 'ON', 'round')
     ,@('2336', 'WEAPON AUTO-SWITCH', 1, 'OFF', 'ON', 'round')
     ,@('2430', 'INPUT DEVICE', 1, 'CONTROLLER', 'KEY + CON', 'round')
     ,@('2431', 'MOUSE SPEED', 1, '0', '11', 'stops')
 )
+function ValueCases($rows) {
 $vc = @()
-foreach ($r in $valueRows) {
+foreach ($r in $rows) {
     $at = { param($v) "state: value $($r[0]) $([regex]::Escape($v))\s*$" }
     $move = (@('pad:s,wait:0.7') * $r[2]) -join '; '
-    $vc += @{ Short = $true; Name = "$($r[1]): left to its lowest ($($r[3]))"; Steps = "$move; pad:d,wait:0.8; until:a,40,$(& $at $r[3])"; State = @{ focus = $r[0] } }
+    $vc += @{ Short = $true; Name = "$($r[1]): left to its lowest ($($r[3]))"; Steps = "$move; pad:d,wait:0.8; until:a,130,$(& $at $r[3])"; State = @{ focus = $r[0] } }
     if ($r[5] -eq 'round') { $vc += @{ Short = $true; Name = "$($r[1]): one more left goes round to its highest ($($r[4]))"; Steps = 'pad:a,wait:0.9'; LogRx = "(?m)$(& $at $r[4])" } }
     else { $vc += @{ Short = $true; Name = "$($r[1]): one more left changes nothing (it stays at $($r[3]))"; Steps = 'pad:a,wait:0.9'; NoLog = "state: value $($r[0]) " } }
-    $vc += @{ Short = $true; Name = "$($r[1]): right to its highest ($($r[4]))"; Steps = "pad:a,wait:0.8; until:d,40,$(& $at $r[4])" }
+    $vc += @{ Short = $true; Name = "$($r[1]): right to its highest ($($r[4]))"; Steps = "pad:a,wait:0.8; until:d,130,$(& $at $r[4])" }
     if ($r[5] -eq 'round') { $vc += @{ Short = $true; Name = "$($r[1]): one more right goes round to its lowest ($($r[3]))"; Steps = 'pad:d,wait:0.9'; LogRx = "(?m)$(& $at $r[3])" } }
     else { $vc += @{ Short = $true; Name = "$($r[1]): one more right changes nothing (it stays at $($r[4]))"; Steps = 'pad:d,wait:0.9'; NoLog = "state: value $($r[0]) " } }
 }
-@{ Name = 'SYSTEM: CONTROL OPTIONS: lowest and highest values'; Enter = 'press 1118,605 3500; press 210,324 2500'; LeaveTo = 'BC2'; Cases = (@(@{ Short = $true; Name = 'it opens with OK (232F) highlighted'; Steps = 'wait 1000'; State = @{ focus = '232F' } }) + $vc) }
+$vc
+}
+@{ Name = 'SYSTEM: CONTROL OPTIONS: lowest and highest values'; Enter = 'press 1118,605 3500; press 210,324 2500'; LeaveTo = 'BC2'; Cases = (@(@{ Short = $true; Name = 'it opens with OK (232F) highlighted'; Steps = 'wait 1000'; State = @{ focus = '232F' } }) + @(ValueCases $valueRows)) }
+@{ Name = 'SYSTEM: GAME OPTIONS: lowest and highest values'; Enter = 'press 1118,605 3500; press 210,378 2500'; LeaveTo = 'BC2'
+   Cases = (@(@{ Short = $true; Name = 'it opens with OK (232F) highlighted'; Steps = 'wait 1000'; State = @{ focus = '232F' } }) + @(ValueCases @(
+       ,@('233D', 'MUSIC', 2, '0', '100', 'stops')
+       ,@('233E', 'SOUND EFFECTS', 1, '0', '100', 'stops')
+       ,@('233F', 'VOICE', 1, '0', '100', 'stops')))) }
+@{
+    # An option kept after a restart: AUTO-BOOST set to ON and kept with OK, the game closed and started again (a planned restart,
+    # on the same copy of the save), and AUTO-BOOST still ON there: right turns it OFF.
+    Name = 'player paths: an option kept after a restart'; Enter = 'press 1118,605 3500; press 210,324 2500'; LeaveTo = 'BC2'
+    Cases = @(
+        @{ Short = $true; Name = 'AUTO-BOOST set to ON'; Steps = "wait 1000; $((@('pad:s,wait:0.7') * 5) -join '; '); until:d,4,state: value 2335 ON\s*$"; State = @{ focus = '2335' } }
+        @{ Short = $true; Name = 'OK keeps it, and CONTROL OPTIONS closes'; Steps = "$((@('pad:w,wait:0.7') * 5) -join '; '); pad:space,wait:2.5"; State = @{ focus = '232B' } }
+        @{ Short = $true; Name = 'the game is closed and started again (a planned restart)'; Steps = 'restart'; Buttons = @('BC2') }
+        @{ Short = $true; Name = 'after the restart AUTO-BOOST is still ON (right turns it OFF)'; Steps = "press 1118,605 3500; press 210,324 2500; wait 1000; $((@('pad:s,wait:0.7') * 5) -join '; '); pad:d,wait:1.2"; LogRx = '(?m)state: value 2335 OFF\s*$' }
+    )
+}
 @{
     # The player's paths by pad: a real save into slot 2, its delete, and a load of slot 1, in the test copy's own folder (never the
     # player's): slot 2 is GAMEDAT0001 there. The save lists log their row ("state: list 23F0 row N"); the questions' OK is 1.

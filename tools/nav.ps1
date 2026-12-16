@@ -257,7 +257,9 @@ function Nav-Launch([string[]]$GameArgs = @()) {
     Start-Sleep -Milliseconds 500
     Remove-Item "$script:Root\$script:Game\run.log" -ErrorAction SilentlyContinue
     if (-not @($GameArgs | Where-Object { $_ -like '--user_data_root=*' }).Count) {
-        $GameArgs = @($GameArgs) + "--user_data_root=$(Nav-TestData)"
+        # (NAV_KEEP_DATA: a planned restart inside a case, an option kept after a restart: the copy's folder as the last launch left it)
+        $data = if ($env:NAV_KEEP_DATA -and (Test-Path "$env:USERPROFILE\ac4_test_a")) { "$env:USERPROFILE\ac4_test_a" } else { Nav-TestData }
+        $GameArgs = @($GameArgs) + "--user_data_root=$data"
         # (the copy has no settings file of its own, and the player's is never read: the test copies' settings are fixed here,
         # each one only if the test gave none of its own; the game takes no option given twice)
         foreach ($o in @('--fullscreen=false', '--window_width=1152', '--window_height=648', '--log_level=debug', '--gpu_plugin=xenos',

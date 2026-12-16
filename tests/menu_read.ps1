@@ -26,11 +26,12 @@ foreach ($k in $screens.Keys) {
 # The settings rows' values: on each settings screen, each row in turn (down from the row it opens on), right until the value
 # stops or comes back round, then left the same way. The game logs a value row's change as "[ac4] state: value <row> <text>"
 # (its label; MOUSE SPEED: its step). Rows in the D-pad's order down from the one each screen opens on (the reading pass of
-# 2026-12-16); a row marked '-' is passed over: OK, KEY CONFIGURATION (right opens KEYBOARD KEYS), and the bars of VIBRATION and
-# GAME OPTIONS, which log no value. VIDEO OPTIONS is the port's own page.
+# 2026-12-16); a row marked '-' is passed over: OK, and KEY CONFIGURATION (right opens KEYBOARD KEYS). The bars (VIBRATION, GAME
+# OPTIONS) say their value in percent. VIDEO OPTIONS is the port's own page.
 $settings = [ordered]@{
-    'SYSTEM: CONTROL OPTIONS' = @('press 1118,605 3500; press 210,324 2500', @('-232F OK', '2333 KEY TYPE', '-2337 KEY CONFIGURATION', '-2338 VIBRATION', '2334 AUTO-SIGHTING', '2335 AUTO-BOOST', '2336 WEAPON AUTO-SWITCH', '2430 INPUT DEVICE', '2431 MOUSE SPEED'))
+    'SYSTEM: CONTROL OPTIONS' = @('press 1118,605 3500; press 210,324 2500', @('-232F OK', '2333 KEY TYPE', '-2337 KEY CONFIGURATION', '2338 VIBRATION', '2334 AUTO-SIGHTING', '2335 AUTO-BOOST', '2336 WEAPON AUTO-SWITCH', '2430 INPUT DEVICE', '2431 MOUSE SPEED'))
     'SYSTEM: REGULATIONS' = @('press 1118,605 3500; press 210,487 2500', @('232D REGULATIONS'))
+    'SYSTEM: GAME OPTIONS' = @('press 1118,605 3500; press 210,378 2500', @('-232F OK', '2332 BRIGHTNESS', '233D MUSIC', '233E SOUND EFFECTS', '233F VOICE'))
 }
 foreach ($k in $settings.Keys) {
     $rows = $settings[$k][1]; $cases = @()
@@ -43,3 +44,19 @@ foreach ($k in $settings.Keys) {
     }
     @{ Name = "read values: $k"; Enter = $settings[$k][0]; LeaveTo = 'BC2'; Cases = $cases }
 }
+
+# The ways through that the player's-path cases are written from (it checks nothing; the log says what came up): the assembly
+# screen's HEAD row opened with A, the second part taken, and B (the apply question answered YES); a mission started from the
+# mission menu and paused. The mission group is last: it leaves the game in the mission.
+@{ Name = 'read path: a part changed and applied'; Enter = 'press 1119,424 3500; press 180,234 3500'; EnterState = @{ garage_page = 0 }; LeaveTo = 'BC2'
+   Cases = @(@{ Name = 'A on HEAD'; Steps = 'wait 1500; pad:space,wait:2.5' }
+             @{ Name = 'down to the next part'; Steps = 'pad:s,wait:1.5' }
+             @{ Name = 'A takes it'; Steps = 'pad:space,wait:2.5' }
+             @{ Name = 'B asks to apply'; Steps = 'pad:backspace,wait:2.5' }) }
+@{ Name = 'read path: a mission started'
+   Cases = @(@{ Name = 'A on the mission list'; Steps = 'wait 1500; pad:space,wait:2.5' }
+             @{ Name = 'A on the first tile'; Steps = 'pad:space,wait:2.5' }
+             @{ Name = 'A on the question'; Steps = 'pad:space,wait:4' }
+             @{ Name = 'A again (a briefing or a sortie screen)'; Steps = 'pad:space,wait:4' }
+             @{ Name = 'until the mission is on'; Steps = 'waitlog:picture: gameplay,90' }
+             @{ Name = 'START pauses'; Steps = 'wait 4000; pad:enter,wait:3' }) }

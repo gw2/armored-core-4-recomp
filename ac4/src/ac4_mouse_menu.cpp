@@ -511,6 +511,15 @@ REX_HOOK_RAW(sub_823AFC68) {
     g_slider_value = fraction;
     ++g_slider_updates;
   }
+  // For the menu test suite: a game bar that changed (VIBRATION, BRIGHTNESS, MUSIC, SOUND EFFECTS, VOICE) says its value, in
+  // percent, under the row that has the highlight: "[ac4] state: value <row> <percent>". (MOUSE SPEED, 2431, is the port's own
+  // bar and says its step itself.)
+  if (changed && REXCVAR_GET(ac4_log_state)) {
+    const uint32_t top = Ac4TopDialog(base);
+    const uint32_t f = PlausibleGuestPointer(top) ? Load32(base, top + 0x68) : 0;
+    const uint32_t row = PlausibleGuestPointer(f) ? Load32(base, f + 4) : 0;
+    if (row && row != 0x2431) REXLOG_INFO("[ac4] state: value {:X} {}", row, int(std::lround(fraction * 100.0)));
+  }
 }
 
 // A control's rectangle: the screens' buttons keep it at +0x54, some (the mission menu's) at +0x64.

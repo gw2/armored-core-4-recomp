@@ -3,7 +3,8 @@
 #   powershell -File tools\skip_intro_test.ps1
 #
 # Two copies start at the same time, windowed, side by side, muted, each with its own log in work\skip_intro\ and its own virtual pad (the player's own
-# settings file is neither read for these values nor changed: everything the test needs is given on the command line):
+# folder is neither read nor changed: each copy plays from a folder of its own, Nav-TestData, and everything the test needs is given on
+# the command line):
 #   ON   --ac4_skip_intro=true: nobody touches anything until the PRESS START screen. It must come up without the opening movie being
 #        opened and without a logo staying on the screen (every logo scene is logged as skipped), and then START on the virtual pad
 #        must reach the title menu, as on any other start.
@@ -40,7 +41,7 @@ foreach ($k in $copies.Keys) {
     $log = "$dir\$k.log"
     Remove-Item $log -ErrorAction SilentlyContinue
     Remove-Item "$dir\$k*.png" -ErrorAction SilentlyContinue
-    $argv = @("--log_file=`"$($log -replace '\\', '/')`"", '--log_level=debug', '--fullscreen=false', '--video_mode_width=1280', '--video_mode_height=720') + $copies[$k]
+    $argv = @("--log_file=`"$($log -replace '\\', '/')`"", '--log_level=debug', '--fullscreen=false', '--video_mode_width=1280', '--video_mode_height=720', '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', "--user_data_root=$(Nav-TestData -Copy $k)") + $copies[$k]   # (each copy its own folder, never the player's: tools\nav.ps1)
     $procs[$k] = Start-Process -FilePath $exe -WorkingDirectory $script:Build -ArgumentList $argv -PassThru
 }
 $t0 = Get-Date

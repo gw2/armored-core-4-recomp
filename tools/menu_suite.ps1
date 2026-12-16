@@ -53,7 +53,7 @@ function Pad2-Keys([string]$keys) {
     try { Nav-Keys $keys | Out-Null } finally { $env:NAV_PAD = '1' }
 }
 
-$script:skipped = 0
+$script:skipped = 0; $script:plannedRestarts = 0
 function Steps-UseMouse([string]$steps) { return [bool]($steps -and ($steps -split ';' | Where-Object { $_.Trim() -match '^(go|hover|right|middle|x1|x2|wheel|lit)\b' })) }
 function Steps-OnlyHover([string]$steps) { return [bool]($steps) -and -not ($steps -split ';' | Where-Object { $_.Trim() -and $_.Trim() -notmatch '^(hover|wait)\b' }) }
 
@@ -154,6 +154,14 @@ function Run-Steps([string]$steps) {
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             Pad-Press ([double]$Matches[2]) ([double]$Matches[3]) $(if ($Matches[4]) { [int]$Matches[4] } else { 350 }) -FocusOnly:($Matches[1] -eq 'focus')
         }
+        elseif ($s -eq 'restart') {
+            # "restart" (a case that checks something is kept, an option after a restart): the game is closed and booted again to the
+            # mission menu, on the same copy of the save as it was left (NAV_KEEP_DATA). A planned restart, counted apart from a crash.
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $script:plannedRestarts++
+            $env:NAV_KEEP_DATA = '1'
+            try { if (-not (Boot)) { $script:pressProblems += 'the planned restart did not reach the mission menu' } } finally { Remove-Item Env:NAV_KEEP_DATA -ErrorAction SilentlyContinue }
+        }
         elseif ($s -match '^(sweeplog|until):(\w+),(\d+),(.+)$') {
             # "sweeplog:<key>,<max>,<regex>" (the reading pass): <key> again and again, each press as soon as the game has answered,
             # until no new log line matches <regex> for two presses (the end) or a line comes back (it goes round); says what it read.
@@ -164,11 +172,15 @@ function Run-Steps([string]$steps) {
             for ($n = 1; $n -le $max; $n++) {
                 $from = LogCount
                 Nav-Keys $key | Out-Null
-                $v = ''; $e = (Get-Date).AddMilliseconds(1200)
-                while (-not $v -and (Get-Date) -lt $e) {
+                $v = ''; $answered = $false; $e = (Get-Date).AddMilliseconds(1200)
+                while (-not $v -and -not $answered -and (Get-Date) -lt $e) {
                     Start-Sleep -Milliseconds 50
-                    $new = @(ReadLog | Select-Object -Skip $from | Where-Object { $_ -match $rx })
+                    $all = @(ReadLog | Select-Object -Skip $from)
+                    $new = @($all | Where-Object { $_ -match $rx })
                     if ($new.Count) { $v = ($new[-1] -replace '^.*?\] \[ac4\] ', '').Trim() }
+                    # (until: the next press as soon as the game has answered this one with a value line: a bar of 100 steps takes 100
+                    # quick presses, not 100 waits)
+                    elseif ($mode -eq 'until' -and @($all | Where-Object { $_ -match '\[ac4\] state: value ' }).Count) { $answered = $true }
                 }
                 if ($mode -eq 'until') { if ($v) { $hit = $true; break }; continue }
                 if (-not $v) { $miss++; if ($miss -ge 2) { break }; continue }
@@ -530,7 +542,7 @@ while ($gi -lt @($groups).Count) {
 $fail = @($results | Where-Object { -not $_.Ok }).Count
 if ($flaky.Count) { Say "`n$($flaky.Count) groups failed the first time and passed the second (flaky: timing in the menus or the suite):"; foreach ($f in $flaky) { Say "    $f" } }
 if ($knownList.Count) { Say "`n$($knownList.Count) known bugs (written down in the cases, not counted as failures):"; foreach ($k in $knownList) { Say "    $k" } }
-Say "game launches in this run: $script:launches"
+Say "game launches in this run: $script:launches$(if ($script:plannedRestarts) { " ($script:plannedRestarts of them planned restarts in the cases, not crashes)" })"
 Say ("`n{0} cases, {1} passed, {2} failed, {4} skipped ({3:N0} s)" -f $results.Count, ($results.Count - $fail), $fail, ((Get-Date) - $t0).TotalSeconds, $script:skipped)
 $summary | Set-Content -Path $out -Encoding utf8
 if (-not $KeepRunning -and -not $NoBoot) { Nav-Stop }
