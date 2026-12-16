@@ -995,6 +995,42 @@ foreach ($r in $padRound) {
     $cases += @{ Short = $true; Name = "down on the last row goes round to $($r[5]), the first"; Steps = 'pad:s,wait:0.7'; State = @{ focus = $r[4] } }
     @{ Name = "$($r[0]): the D-pad round the rows"; Enter = $r[1]; LeaveTo = 'BC2'; Cases = $cases }
 }
+# --- each setting at its lowest and highest value, and one step past each (the values the reading pass found, 2026-12-16) ---
+# The game logs a value row's change as "[ac4] state: value <row> <text>" (its label; MOUSE SPEED: its step). Each row: right once,
+# left until its lowest, one more left (round: to its highest; stops: nothing), left once, right until its highest, one more right.
+# Rows (id, label, how many D-pad downs from the row before, lowest, highest, round|stops), in CONTROL OPTIONS' order down from OK.
+# NOT here: the bars of VIBRATION and GAME OPTIONS (BRIGHTNESS, MUSIC, SOUND EFFECTS, VOICE), which log no value yet.
+$valueRows = @(
+    ,@('2333', 'KEY TYPE', 1, 'TYPE A', 'CUSTOM B', 'round')
+    ,@('2334', 'AUTO-SIGHTING', 3, 'OFF', 'ON', 'round')
+    ,@('2335', 'AUTO-BOOST', 1, 'OFF', 'ON', 'round')
+    ,@('2336', 'WEAPON AUTO-SWITCH', 1, 'OFF', 'ON', 'round')
+    ,@('2430', 'INPUT DEVICE', 1, 'CONTROLLER', 'KEY + CON', 'round')
+    ,@('2431', 'MOUSE SPEED', 1, '0', '11', 'stops')
+)
+$vc = @()
+foreach ($r in $valueRows) {
+    $at = { param($v) "state: value $($r[0]) $([regex]::Escape($v))\s*$" }
+    $move = (@('pad:s,wait:0.7') * $r[2]) -join '; '
+    $vc += @{ Short = $true; Name = "$($r[1]): left to its lowest ($($r[3]))"; Steps = "$move; pad:d,wait:0.8; until:a,40,$(& $at $r[3])"; State = @{ focus = $r[0] } }
+    if ($r[5] -eq 'round') { $vc += @{ Short = $true; Name = "$($r[1]): one more left goes round to its highest ($($r[4]))"; Steps = 'pad:a,wait:0.9'; LogRx = "(?m)$(& $at $r[4])" } }
+    else { $vc += @{ Short = $true; Name = "$($r[1]): one more left changes nothing (it stays at $($r[3]))"; Steps = 'pad:a,wait:0.9'; NoLog = "state: value $($r[0]) " } }
+    $vc += @{ Short = $true; Name = "$($r[1]): right to its highest ($($r[4]))"; Steps = "pad:a,wait:0.8; until:d,40,$(& $at $r[4])" }
+    if ($r[5] -eq 'round') { $vc += @{ Short = $true; Name = "$($r[1]): one more right goes round to its lowest ($($r[3]))"; Steps = 'pad:d,wait:0.9'; LogRx = "(?m)$(& $at $r[3])" } }
+    else { $vc += @{ Short = $true; Name = "$($r[1]): one more right changes nothing (it stays at $($r[4]))"; Steps = 'pad:d,wait:0.9'; NoLog = "state: value $($r[0]) " } }
+}
+@{ Name = 'SYSTEM: CONTROL OPTIONS: lowest and highest values'; Enter = 'press 1118,605 3500; press 210,324 2500'; LeaveTo = 'BC2'; Cases = (@(@{ Short = $true; Name = 'it opens with OK (232F) highlighted'; Steps = 'wait 1000'; State = @{ focus = '232F' } }) + $vc) }
+$at = { param($v) "state: value 232D $([regex]::Escape($v))\s*$" }
+@{
+    # (REGULATIONS: the version label, Ver 1.00x to Ver 1.60x and round; the screen's description changes with it)
+    Name = 'SYSTEM: REGULATIONS: lowest and highest values'; Enter = 'press 1118,605 3500; press 210,487 2500'; LeaveTo = 'BC2'
+    Cases = @(
+        @{ Short = $true; Name = 'REGULATIONS: left to its lowest (Ver 1.00x)'; Steps = "wait 1000; pad:d,wait:0.8; until:a,20,$(& $at 'Ver 1.00x')"; State = @{ focus = '232D' } }
+        @{ Short = $true; Name = 'REGULATIONS: one more left goes round to its highest (Ver 1.60x)'; Steps = 'pad:a,wait:0.9'; LogRx = "(?m)$(& $at 'Ver 1.60x')" }
+        @{ Short = $true; Name = 'REGULATIONS: right to its highest (Ver 1.60x)'; Steps = "pad:a,wait:0.8; until:d,20,$(& $at 'Ver 1.60x')" }
+        @{ Short = $true; Name = 'REGULATIONS: one more right goes round to its lowest (Ver 1.00x)'; Steps = 'pad:d,wait:0.9'; LogRx = "(?m)$(& $at 'Ver 1.00x')" }
+    )
+}
 @{
     Name = 'ACSIS assembly: the first and last page'
     Enter = 'press 1119,424 3500; press 180,234 3500'; EnterState = @{ garage_page = 0 }; LeaveTo = 'BC2'

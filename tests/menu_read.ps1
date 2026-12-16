@@ -23,3 +23,23 @@ foreach ($k in $screens.Keys) {
    Cases = @(@{ Name = 'read pages LB'; Steps = 'wait 1000; sweep:q,12,garage_page' }
              @{ Name = 'read pages RB'; Steps = 'sweep:e,12,garage_page' }
              @{ Name = 'read pages LB back'; Steps = 'sweep:q,12,garage_page' }) }
+# The settings rows' values: on each settings screen, each row in turn (down from the row it opens on), right until the value
+# stops or comes back round, then left the same way. The game logs a value row's change as "[ac4] state: value <row> <text>"
+# (its label; MOUSE SPEED: its step). Rows in the D-pad's order down from the one each screen opens on (the reading pass of
+# 2026-12-16); a row marked '-' is passed over: OK, KEY CONFIGURATION (right opens KEYBOARD KEYS), and the bars of VIBRATION and
+# GAME OPTIONS, which log no value. VIDEO OPTIONS is the port's own page.
+$settings = [ordered]@{
+    'SYSTEM: CONTROL OPTIONS' = @('press 1118,605 3500; press 210,324 2500', @('-232F OK', '2333 KEY TYPE', '-2337 KEY CONFIGURATION', '-2338 VIBRATION', '2334 AUTO-SIGHTING', '2335 AUTO-BOOST', '2336 WEAPON AUTO-SWITCH', '2430 INPUT DEVICE', '2431 MOUSE SPEED'))
+    'SYSTEM: REGULATIONS' = @('press 1118,605 3500; press 210,487 2500', @('232D REGULATIONS'))
+}
+foreach ($k in $settings.Keys) {
+    $rows = $settings[$k][1]; $cases = @()
+    for ($i = 0; $i -lt $rows.Count; $i++) {
+        $move = if ($i -eq 0) { 'wait 1000' } else { 'pad:s,wait:0.7' }
+        $id = ($rows[$i] -split ' ')[0]
+        $rx = if ($id -eq '232D') { 'Ver' } else { '' }   # (REGULATIONS changes its description too: its value is the version label)
+        if ($rows[$i] -like '-*') { $cases += @{ Name = "$($rows[$i].Substring(1)): passed over"; Steps = $move } }
+        else { $cases += @{ Name = "$($rows[$i]): right, then left"; Steps = "$move; sweeplog:d,40,state: value $id $($rx); sweeplog:a,40,state: value $id $($rx)" } }
+    }
+    @{ Name = "read values: $k"; Enter = $settings[$k][0]; LeaveTo = 'BC2'; Cases = $cases }
+}

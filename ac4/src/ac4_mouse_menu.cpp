@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <unordered_map>
 #include <map>
 #include <mutex>
 #include <string>
@@ -1046,6 +1047,39 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     for (auto [list, d] : Ac4AllDialogs())
       REXLOG_INFO("[ac4]   dialog {:08X} in list {:08X}: vtable {:08X} flags {:08X} focus {:08X} controls {}", d, list,
                   Load32(base, d), Load32(base, d + 0x14), Load32(base, d + 0x68), Load32(base, d + 0x1C));
+  }
+  if (REXCVAR_GET(ac4_log_state)) {
+    // For the menu test suite: a settings row whose value is a label beside it (CONTROL OPTIONS' KEY TYPE, the AUTO rows,
+    // INPUT DEVICE; REGULATIONS): when a label of the top dialog changes its text while the highlight stays on the same row, that
+    // row's value has changed (left / right on it): "[ac4] state: value <row> <text>". (A label is a plain control, its text at
+    // +0x80, UTF-16, ending with 0.)
+    static uint32_t s_vdialog = 0, s_vrow = 0;
+    static std::unordered_map<uint32_t, std::string> s_vtext;
+    const uint32_t vd = Ac4TopDialog(base);
+    const uint32_t vf = PlausibleGuestPointer(vd) ? Load32(base, vd + 0x68) : 0;
+    const uint32_t vrow = PlausibleGuestPointer(vf) ? Load32(base, vf + 4) : 0;
+    const uint32_t varr = PlausibleGuestPointer(vd) ? Load32(base, vd + 0x18) : 0, vcnt = PlausibleGuestPointer(vd) ? Load32(base, vd + 0x1C) : 0;
+    const bool vsame = vd == s_vdialog && vrow == s_vrow;
+    for (uint32_t i = 0; PlausibleGuestPointer(varr) && i < vcnt && i < 200; ++i) {
+      const uint32_t c = Load32(base, varr + i * 4);
+      if (!PlausibleGuestPointer(c) || Load32(base, c) != kPlainVtable) continue;
+      std::string t;
+      for (uint32_t k = 0; k < 40; ++k) {
+        const uint16_t ch = uint16_t(base[c + 0x80 + 2 * k] << 8 | base[c + 0x81 + 2 * k]);
+        if (ch == 0) break;
+        if (ch < 0x20 || ch > 0x7E) { t.clear(); break; }
+        t += char(ch);
+      }
+      auto it = s_vtext.find(c);
+      if (vsame && vrow && it != s_vtext.end() && !t.empty() && !it->second.empty() && t != it->second)
+        REXLOG_INFO("[ac4] state: value {:X} {}", vrow, t);
+      s_vtext[c] = std::move(t);
+    }
+    if (!vsame) {
+      if (vd != s_vdialog) s_vtext.clear();
+      s_vdialog = vd;
+      s_vrow = vrow;
+    }
   }
   if (REXCVAR_GET(ac4_log_state)) {
     // For the menu test suite (tools\menu_suite.ps1): one line whenever the screen's state changes, so a test can read where the

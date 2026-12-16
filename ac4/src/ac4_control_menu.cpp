@@ -195,6 +195,12 @@ void ShowValues(PPCContext& ctx, uint8_t* base) {
     const int steps = int(s.options.size());
     ctx.f1.f64 = double(std::clamp(g_pending[1], 0, steps - 1)) / double(std::max(1, steps - 1));
     Call(sub_823AFC68, ctx, base, g_dialog, bar_name, frame_name);
+    // (for the menu test suite: the bar has no label, so its step is said when it changes: "state: value 2431 <step>")
+    static int s_shown = -1;
+    if (g_pending[1] != s_shown) {
+      if (s_shown >= 0) REXLOG_INFO("[ac4] state: value 2431 {}", std::clamp(g_pending[1], 0, steps - 1));
+      s_shown = g_pending[1];
+    }
   }
 }
 

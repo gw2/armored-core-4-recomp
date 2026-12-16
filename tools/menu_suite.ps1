@@ -154,6 +154,34 @@ function Run-Steps([string]$steps) {
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             Pad-Press ([double]$Matches[2]) ([double]$Matches[3]) $(if ($Matches[4]) { [int]$Matches[4] } else { 350 }) -FocusOnly:($Matches[1] -eq 'focus')
         }
+        elseif ($s -match '^(sweeplog|until):(\w+),(\d+),(.+)$') {
+            # "sweeplog:<key>,<max>,<regex>" (the reading pass): <key> again and again, each press as soon as the game has answered,
+            # until no new log line matches <regex> for two presses (the end) or a line comes back (it goes round); says what it read.
+            # "until:<key>,<max>,<regex>" (a case): <key> until a new log line matches <regex> (a value reached); a failure if not.
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $mode = $Matches[1]; $key = $Matches[2]; $max = [int]$Matches[3]; $rx = $Matches[4]
+            $vals = @(); $miss = 0; $how = 'stops'; $hit = $false; $n = 0
+            for ($n = 1; $n -le $max; $n++) {
+                $from = LogCount
+                Nav-Keys $key | Out-Null
+                $v = ''; $e = (Get-Date).AddMilliseconds(1200)
+                while (-not $v -and (Get-Date) -lt $e) {
+                    Start-Sleep -Milliseconds 50
+                    $new = @(ReadLog | Select-Object -Skip $from | Where-Object { $_ -match $rx })
+                    if ($new.Count) { $v = ($new[-1] -replace '^.*?\] \[ac4\] ', '').Trim() }
+                }
+                if ($mode -eq 'until') { if ($v) { $hit = $true; break }; continue }
+                if (-not $v) { $miss++; if ($miss -ge 2) { break }; continue }
+                $miss = 0
+                if ($vals -contains $v) { $vals += $v; $how = 'goes round'; break }
+                $vals += $v
+            }
+            if ($mode -eq 'until') { if (-not $hit) { $script:pressProblems += "until ${key}: no log line matching '$rx' after $max presses" } }
+            else {
+                if ($n -gt $max -and $how -eq 'stops') { $how = "still changing after $max presses" }
+                Say ("    read: {0} x{1}: {2} ({3})" -f $key, [math]::Min($n, $max), ($vals -join ' | '), $how)
+            }
+        }
         elseif ($s -match '^sweep:(\w+),(\d+),(\w+)$') {
             # "sweep:<key>,<max>,<field>" (the reading pass): the pad's <key> again and again, each press as soon as the game has
             # answered the last, until the state line's <field> (focus, garage_page) stops changing (two presses that change nothing)
@@ -184,7 +212,7 @@ function Run-Steps([string]$steps) {
     if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null }
 }
 
-function State-Lines { return @(ReadLog | Where-Object { $_ -match '\[ac4\] state:' }) }
+function State-Lines { return @(ReadLog | Where-Object { $_ -match '\[ac4\] state: top=' }) }   # (not the "state: value" lines)
 function Last-Buttons { $b = @(ReadLog | Where-Object { $_ -match '\[ac4\] buttons:' }); if ($b.Count) { return ($b[-1] -replace '^.*buttons: ', '').Trim() } else { return '' } }
 # Press B until the button $id is on the screen (at most $max times). "Apply changes to schematic?" (buttons 6 7 2) is answered NO.
 # Returns true if it got there.
