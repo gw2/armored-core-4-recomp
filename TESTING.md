@@ -71,6 +71,10 @@ server. Do not attach files of the game.
 
 ## The tests there are
 
+**All of them, or a few: `tools\run_tests.ps1`** (the same switches as For Answer's). Switches pick the tests (`-SelfTest -OwnPad -Menus -SkipIntro -Online -Lan -SameSave -Fuzz -Tunnel -Https -Server`, `-All`, `-Only <name>`); with none, all run. The menu suite's mouse tests run only with `-Mouse` (it has no keyboard tests). A small status window (on the second screen, never made the active window) shows the test running, the results so far and the time; at the end there is one table with each test's result and time (also in `work\run_tests\results.txt`). `-List` shows what would run. Tests Armored Core 4 does not have yet (own pad, SYSTEM LINK on the LAN adapter, same save, fuzz) are listed as skipped. Every game copy the tests start listens to a virtual pad of its own; the online test goes through the matchmaking server (`-ServerName`, default acmp.duckdns.org) only. Its own checks, without a game: `tests\run_tests_selftest.ps1`.
+
+Known gap of the menu suite on the pad (2026-12-15): the D-pad steps do not reach the KEY CONFIGURATION and KEYBOARD KEYS rows of CONTROL OPTIONS yet (6 failures in the run of that day).
+
 | What | How | Needs |
 |---|---|---|
 | The server itself, on the same PC (directly, without HTTPS) | `python -I server/test_server.py`, `server/test_relay.py`, `server/test_https_keeper.py` | Python, openssl |
