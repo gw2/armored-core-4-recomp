@@ -78,6 +78,8 @@ Check 'status: a test with no measure of its own and no earlier time: its bar mo
 $v = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests_status.ps1" -StatusFile "$sd\status.txt" -Title 'T' -Once)
 Check 'status: a finished run fills the bar' (($v -contains 'whole 1000') -and $v[0] -eq 'T: finished, 1 tests') ($v -join ' | ')
 Remove-Item $sd -Recurse -Force -ErrorAction SilentlyContinue
+$rtText = Get-Content $rt -Raw
+Check 'the network tests take the lock shared with For Answer''s run (one game''s network tests at a time)' ($rtText -match [regex]::Escape('$env:USERPROFILE\ac_test_network.lock') -and $rtText -match "if \(\`$name -match '\^\(online\|lan\|samesave\)'\) \{ Enter-NetLock" -and $rtText -match '(?s)Exit-NetLock\s*\r?\n\$table')
 # --- the menu suite: one game for the whole suite, placed once ---
 $ms = Get-Content "$root\tools\menu_suite.ps1" -Raw
 $boots = @([regex]::Matches($ms, '\(Boot\)') | ForEach-Object { $_.Index })
