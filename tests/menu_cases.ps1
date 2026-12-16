@@ -977,4 +977,32 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'the PLAYER MATCH menu answers the mouse again'; Steps = 'hover 210,182 600; hover 210,259 600'; LogRx = 'mouse menu: focus 1B' }
         )
     }
+# --- the D-pad round the rows, and the first and last page (written from the reading pass of 2026-12-16, tests\menu_read.ps1) ---
+# Each screen: the row it opens on, up from the first row round to the last, down from the last round to the first. Ids are the
+# state line's "focus=" ("read: s x9, focus: 2328 2329 ... (goes round)"). The rows between are the reading pass's, not tested here.
+# NOT here: the lowest and highest value of each setting: this game logs no setting's value (only its picture shows it).
+$padRound = @(
+    ,@('SYSTEM menu', 'press 1118,605 3500', '2328', '', '2328', 'SAVE GAME', '2400', 'QUIT TO DESKTOP')
+    ,@('SYSTEM: CONTROL OPTIONS', 'press 1118,605 3500; press 210,324 2500', '232F', 's', '2333', 'KEY TYPE', '232F', 'OK')
+    ,@('SYSTEM: GAME OPTIONS', 'press 1118,605 3500; press 210,378 2500', '232F', 's', '2332', 'BRIGHTNESS', '232F', 'OK')
+    ,@('SYSTEM: VIDEO OPTIONS', 'press 1118,605 3500; press 210,432 2500', '2410', '', '2410', 'DISPLAY MODE', '232F', 'OK')
+    ,@('SYSTEM: REGULATIONS', 'press 1118,605 3500; press 210,487 2500', '232D', '', '232D', 'REGULATIONS', '232F', 'OK')
+)
+foreach ($r in $padRound) {
+    $cases = @(@{ Short = $true; Name = "it opens with $($r[2]) highlighted"; Steps = 'wait 1000'; State = @{ focus = $r[2] } })
+    if ($r[3]) { $cases += @{ Short = $true; Name = "down reaches $($r[5]), the first row"; Steps = "pad:$($r[3]),wait:0.7"; State = @{ focus = $r[4] } } }
+    $cases += @{ Short = $true; Name = "up on the first row goes round to $($r[7]), the last"; Steps = 'pad:w,wait:0.7'; State = @{ focus = $r[6] } }
+    $cases += @{ Short = $true; Name = "down on the last row goes round to $($r[5]), the first"; Steps = 'pad:s,wait:0.7'; State = @{ focus = $r[4] } }
+    @{ Name = "$($r[0]): the D-pad round the rows"; Enter = $r[1]; LeaveTo = 'BC2'; Cases = $cases }
+}
+@{
+    Name = 'ACSIS assembly: the first and last page'
+    Enter = 'press 1119,424 3500; press 180,234 3500'; EnterState = @{ garage_page = 0 }; LeaveTo = 'BC2'
+    Cases = @(
+        @{ Short = $true; Name = 'LB on the first page (BASE) stays there'; Steps = 'wait 1000; pad:q,wait:1.3'; State = @{ garage_page = 0 } }
+        @{ Short = $true; Name = 'RB five times reaches the last page'; Steps = (@('pad:e,wait:1.3') * 5) -join '; '; State = @{ garage_page = 5 } }
+        @{ Short = $true; Name = 'RB on the last page stays there'; Steps = 'pad:e,wait:1.3'; State = @{ garage_page = 5 } }
+        @{ Short = $true; Name = 'LB five times back to the first page'; Steps = (@('pad:q,wait:1.3') * 5) -join '; '; State = @{ garage_page = 0 } }
+    )
+}
 )

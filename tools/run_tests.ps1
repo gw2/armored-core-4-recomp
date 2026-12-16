@@ -17,6 +17,9 @@
 #     -Https      the HTTPS client (tools\test_https.bat)
 #     -Server     the matchmaking server's own tests (python -I server\test_server.py, test_relay.py, test_https_keeper.py)
 #     -All        every one of these
+#     -MenuOnly <regex>  of the menu suite, only the groups / cases whose name matches (the suite's -Only)
+#     -MenuRead   the menu suite's reading pass instead of its cases (tests\menu_read.ps1): it checks nothing, it reads each
+#                 screen's rows, pages and values from the game, for the map and the extremes' cases
 #     -Full       the whole menu suite. Without it -Menus plays the short suite, unless this branch changes menu files vs main,
 #                 no Full run has passed in 7 days, or the mouse / keyboard groups are asked for (tools\menu_scope.ps1 says
 #                 exactly when); the output, the status window and results.txt say Short or Full and why
@@ -30,7 +33,7 @@
 # Every game copy these tests start listens to a virtual pad of its own (tools\pads.ps1, --ac4_test_pad), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
 param([switch]$SelfTest, [switch]$OwnPad, [switch]$Menus, [switch]$SkipIntro, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Tunnel,
-      [switch]$Https, [switch]$Server, [switch]$All, [string]$Only = '', [switch]$Full, [switch]$Mouse, [switch]$Keyboard,
+      [switch]$Https, [switch]$Server, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [switch]$MenuRead, [switch]$Full, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 2)][int]$Copies = 1, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
 $dir = if ($env:RUN_TESTS_DIR) { $env:RUN_TESTS_DIR } else { "$root\work\run_tests" }   # (RUN_TESTS_DIR: the self-tests' runs, beside a real one)
@@ -103,7 +106,14 @@ if ($menusRun) {
     $ch = if ($env:RUN_TESTS_CHANGED) { @{ Files = @(($env:RUN_TESTS_CHANGED -split '\|') | Where-Object { $_ -and $_ -ne '-' }); Error = '' } } else { Get-BranchChanges $root }
     $now = if ($env:RUN_TESTS_NOW) { [datetime]::ParseExact($env:RUN_TESTS_NOW, 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture) } else { Get-Date }
     $script:menuScope = Get-MenuScope -FullAsked:$Full -OtherInputs (@(if ($Mouse) { 'mouse' }) -join '') -Changed $ch.Files -ChangeError $ch.Error -Patterns $menuPaths -Runs @(Read-FullRuns $script:fullRuns) -Now $now
-    if ($script:menuScope.Scope -eq 'Short') { $menusRun.Args = @($menusRun.Args) + '-Short' }
+    # (-MenuOnly / -MenuRead: the cases asked for, neither Short nor Full, and never recorded as a Full run)
+    $script:suitePick = @()
+    if ($MenuRead) { $script:suitePick += '-CasesFile', "$root\tests\menu_read.ps1" }
+    if ($MenuOnly) { $script:suitePick += '-Only', $MenuOnly }
+    if ($script:suitePick.Count) {
+        $script:menuScope = @{ Scope = 'Picked'; Why = (@(if ($MenuRead) { 'the reading pass (-MenuRead)' }; if ($MenuOnly) { "the cases matching '$MenuOnly' (-MenuOnly)" }) -join ', ') }
+        $menusRun.Args = @($menusRun.Args) + @($script:suitePick | ForEach-Object { if ($_ -match '[\s|]') { "`"$_`"" } else { $_ } })
+    } elseif ($script:menuScope.Scope -eq 'Short') { $script:suitePick = @('-Short'); $menusRun.Args = @($menusRun.Args) + '-Short' }
 }
 function Command-Of($t) { if ($t.File -like '*.py') { "python -I $($t.File)" } elseif ($t.File -like '*.bat') { "cmd /c $($t.File) $($t.Args -join ' ')" } elseif ($t.File) { "powershell -File $($t.File) $($t.Args -join ' ')" } else { '(none)' } }
 if ($List) { foreach ($t in $run) { '{0,-16} {1}' -f $t.Name, (Command-Of $t) }; if ($script:menuScope) { "menu suite: $($script:menuScope.Scope) ($($script:menuScope.Why))" }; return }
@@ -135,7 +145,7 @@ function Write-Status([string]$now) {
     for ($i = 0; $i -lt 10; $i++) { try { Set-Content "$status.new" $lines -Encoding UTF8 -ErrorAction Stop; Move-Item "$status.new" $status -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 50 } }
 }
 Write-Status 'starting'
-if (-not $NoWindow) { Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\run_tests_status.ps1`"", '-StatusFile', "`"$status`"", '-Title', "`"Armored Core 4 tests`"", '-Suite', "`"$PSScriptRoot\menu_suite.ps1`"", '-SuiteArgs', $(if ($script:menuScope -and $script:menuScope.Scope -eq 'Short') { '-Short' } else { '""' }), '-Row', '0', '-Game', 'ac4' | Out-Null }
+if (-not $NoWindow) { Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\run_tests_status.ps1`"", '-StatusFile', "`"$status`"", '-Title', "`"Armored Core 4 tests`"", '-Suite', "`"$PSScriptRoot\menu_suite.ps1`"", '-SuiteArgs', "`"$(if ($script:menuScope) { $script:suitePick -join "`t" })`"", '-Row', '0', '-Game', 'ac4' | Out-Null }
 
 foreach ($t in $run) {
     $name = $t.Name

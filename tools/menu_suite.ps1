@@ -8,6 +8,7 @@
 #   powershell -File tools\menu_suite.ps1 -NoBoot         use a game that is already at the mission menu (NAV_PID / NAV_LOG as seq.ps1)
 #   powershell -File tools\menu_suite.ps1 -List           print the cases and stop
 #   powershell -File tools\menu_suite.ps1 -WithMouse      also the mouse tests (left out by default: the suite then needs no mouse at all)
+#   powershell -File tools\menu_suite.ps1 -CasesFile <f> the groups of another cases file (tests\menu_read.ps1: the reading pass that measures rows and pages)
 #   powershell -File tools\menu_suite.ps1 -Short          only the short suite: the cases marked Short (tools\menu_scope.ps1 says which, and
 #                                                         when tools\run_tests.ps1 plays it); without -Short, every case
 #
@@ -16,7 +17,7 @@
 # Results go to work\menu_suite.txt, screenshots of failures to work\suite_<case>.png. The exit code is the number of failures.
 # The game's own FPS and animation make pixel checks fragile, so the suite reads the game's state and log, not the picture; a case
 # may take a screenshot ("Shot") for a person to look at afterwards.
-param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry, [switch]$Split, [switch]$WithMouse, [switch]$Short)
+param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry, [switch]$Split, [switch]$WithMouse, [switch]$Short, [string]$CasesFile = '')
 
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\nav.ps1"
@@ -35,7 +36,7 @@ function Reset-Log { Nav-ResetLog }
 function LogCount { return @(ReadLog).Count }
 
 # The cases.
-$groups = & "$root\tests\menu_cases.ps1"
+$groups = & $(if ($CasesFile) { $CasesFile } else { "$root\tests\menu_cases.ps1" })
 if ($Split) { $Only = '^SPLIT-SCREEN \(' }   # (the split-screen group alone)
 if ($Only) { $groups = @($groups | ForEach-Object { $g = $_; if ($g.Name -match $Only) { $g } else { $c = @($g.Cases | Where-Object { $_.Name -match $Only }); if ($c) { $h = $g.Clone(); $h.Cases = $c; $h } } }) }
 if ($Short) { . "$PSScriptRoot\menu_scope.ps1"; $groups = @(Select-ShortGroups $groups) }
@@ -152,6 +153,27 @@ function Run-Steps([string]$steps) {
         elseif ($s -match '^(press|focus)\s+([\d.]+),([\d.]+)(?:\s+(\d+))?$') {   # (focus: only moves the focus there, for a selector's row)
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             Pad-Press ([double]$Matches[2]) ([double]$Matches[3]) $(if ($Matches[4]) { [int]$Matches[4] } else { 350 }) -FocusOnly:($Matches[1] -eq 'focus')
+        }
+        elseif ($s -match '^sweep:(\w+),(\d+),(\w+)$') {
+            # "sweep:<key>,<max>,<field>" (the reading pass): the pad's <key> again and again, each press as soon as the game has
+            # answered the last, until the state line's <field> (focus, garage_page) stops changing (two presses that change nothing)
+            # or comes back to a value it had (it goes round), at most <max> presses. Says what it read.
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $key = $Matches[1]; $max = [int]$Matches[2]; $field = $Matches[3]
+            $fieldOf = { if ((Last-State) -match "\b$field=(\S+)") { $Matches[1] } else { '' } }
+            $vals = @(& $fieldOf); $miss = 0; $how = 'stops'; $n = 0
+            for ($n = 1; $n -le $max; $n++) {
+                $before = & $fieldOf; $count = LogCount
+                Nav-Keys $key | Out-Null
+                $e = (Get-Date).AddMilliseconds(1500)
+                while ((Get-Date) -lt $e -and (& $fieldOf) -eq $before) { Start-Sleep -Milliseconds 60 }
+                $v = & $fieldOf
+                if ($v -eq $before) { $miss++; if ($miss -ge 2) { break }; continue }
+                $miss = 0
+                if ($vals -contains $v) { $vals += $v; $how = 'goes round'; break }
+                $vals += $v
+            }
+            Say ("    read: {0} x{1}, {2}: {3} ({4})" -f $key, [math]::Min($n, $max), $field, ($vals -join ' '), $how)
         }
         elseif ($s -like 'pad:*') {
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
