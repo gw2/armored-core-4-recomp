@@ -873,10 +873,13 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         const int f = field_of_row(r);
         const char* label = f == 0 ? "CONNECT BY" : f == 1 ? (ses.conn.mode == 2 ? "SERVER" : "ADDRESS") : f == 2 ? "PORT" : "LIST ON SERVER";
         std::string value;
+        // (One chain, one value per row: a second "if" here once gave every row but LIST ON SERVER the port. Found by the menu test suite.)
         if (f == 0) value = std::string("<  ") + kModeNames[ses.conn.mode] + "  >";
-        else if (f == 1) { const std::string& v = ses.conn.mode == 2 ? ses.conn.server : ses.conn.address; value = v.empty() ? "-" : v; }
-        if (f == 1 && value.find('#') != std::string::npos) value = value.substr(0, value.find('#')) + "  + FINGERPRINT";
-        else if (f == 3) value = ses.conn.list ? "<  YES  >" : "<  NO  >";
+        else if (f == 1) {
+          const std::string& v = ses.conn.mode == 2 ? ses.conn.server : ses.conn.address;
+          value = v.empty() ? "-" : v;
+          if (value.find('#') != std::string::npos) value = value.substr(0, value.find('#')) + "  + FINGERPRINT";
+        } else if (f == 3) value = ses.conn.list ? "<  YES  >" : "<  NO  >";
         else value = port_inert() ? "FROM THE LIST" : std::to_string(ses.conn.port);
         const float fs = 26.0f * sc;
         font.Draw(dl, fs, ImVec2(rect.first.x + 16 * sc, (rect.first.y + rect.second.y - fs) * 0.5f), white, label);
