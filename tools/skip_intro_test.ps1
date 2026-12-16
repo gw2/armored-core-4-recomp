@@ -2,7 +2,7 @@
 #
 #   powershell -File tools\skip_intro_test.ps1
 #
-# Two copies start at the same time, windowed, side by side, muted, each with its own log in work\skip_intro\ (the player's own
+# Two copies start at the same time, windowed, side by side, muted, each with its own log in work\skip_intro\ and its own virtual pad (the player's own
 # settings file is neither read for these values nor changed: everything the test needs is given on the command line):
 #   ON   --ac4_skip_intro=true: nobody touches anything until the PRESS START screen. It must come up without the opening movie being
 #        opened and without a logo staying on the screen (every logo scene is logged as skipped), and then START on the virtual pad
@@ -31,7 +31,10 @@ function Read-Log([string]$path) {
 function Has([string]$path, [string]$pattern) { return [bool](@(Read-Log $path) | Where-Object { $_ -match $pattern } | Select-Object -First 1) }
 function Shot([int]$id, [string]$name) { $env:NAV_PID = "$id"; Nav-Shot "skip_intro\$name" | Out-Null; Remove-Item Env:NAV_PID }
 
-$copies = [ordered]@{ on = @('--ac4_skip_intro=true'); off = @() }
+# Each copy has a virtual pad of its own and listens to no other controller (--ac4_test_pad): pad 1 is ON's, pad 2 OFF's.
+$slots = Nav-PadsStart 2
+$env:NAV_PAD = '1'
+$copies = [ordered]@{ on = @('--ac4_skip_intro=true', "--ac4_test_pad=$($slots[0])"); off = @("--ac4_test_pad=$($slots[1])") }
 $procs = @{}
 foreach ($k in $copies.Keys) {
     $log = "$dir\$k.log"
@@ -86,7 +89,7 @@ Result 'OFF (default): the opening movie still plays' ([bool]$movieOff) $(if ($m
 Result 'OFF (default): nothing skipped by the option' (-not (Has $off 'intro: (opening movie|logo scene \w+) skipped')) ''
 
 foreach ($p in $procs.Values) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
-Nav-PadDisconnect
+Nav-PadsStop
 $text = @("skip_intro_test $(Get-Date -Format 'yyyy-MM-dd HH:mm')") + $results
 $text | Set-Content $out
 $text
