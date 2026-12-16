@@ -262,19 +262,8 @@ function Park-Pointer {
     [NSuite.SuiteMs]::SetCursorPos($p.Left + 40, $p.Top + [int]($p.Height / 2)) | Out-Null   # (the left edge, in the pillarbox; NOT a corner: the bottom right one is the taskbar's Show Desktop button)
 }
 # The game's window goes to the left half of the leftmost screen (the right half is for another test's copies), without taking the focus.
-# Placed once, on the first boot of the run (or after a crash, when the window is a new one): never moved again.
-$script:placedWindow = [IntPtr]::Zero
+# (The game's window is placed once by Nav-Launch, as soon as it exists: tools\nav.ps1, Nav-PlaceOnce.)
 $script:launches = 0
-function Place-Window {
-    $g = Nav-Game
-    if ($g -and $g.MainWindowHandle -eq $script:placedWindow) { return }
-    if ($g) { $script:placedWindow = $g.MainWindowHandle }
-    if (-not $g -or $g.MainWindowHandle -eq [IntPtr]::Zero) { return }
-    $left = [Windows.Forms.Screen]::AllScreens | Sort-Object { $_.Bounds.X } | Select-Object -First 1
-    $w = New-Object Drv+RECT; [Drv]::GetWindowRect($g.MainWindowHandle, [ref]$w) | Out-Null
-    $c = Nav-Rect
-    [Drv]::SetWindowPos($g.MainWindowHandle, [IntPtr]::Zero, $left.WorkingArea.X - ($c.L - $w.L), $left.WorkingArea.Y, 0, 0, 0x15) | Out-Null
-}
 function Boot {
     Pad2-Off
     $saved = [Windows.Forms.Cursor]::Position   # (put back when the boot is over)
@@ -293,7 +282,7 @@ function Boot {
         $end = (Get-Date).AddSeconds(25)
         while ((Get-Date) -lt $end -and (Last-Buttons) -notmatch '(^|\s)BC2@') { Start-Sleep -Milliseconds 500 }
         # (this script's pad is plugged in now, not at its first press: the game takes a moment to notice a new pad, and that press was lost)
-        if ((Last-Buttons) -match '(^|\s)BC2@') { Place-Window; Nav-PadConnect; Start-Sleep -Seconds 5; if ($WithMouse) { [NSuite.SuiteMs]::SetCursorPos($saved.X, $saved.Y) | Out-Null }; return $true }   # (the mission menu takes no input for a few seconds after it appears)
+        if ((Last-Buttons) -match '(^|\s)BC2@') { Nav-PadConnect; Start-Sleep -Seconds 5; if ($WithMouse) { [NSuite.SuiteMs]::SetCursorPos($saved.X, $saved.Y) | Out-Null }; return $true }   # (the mission menu takes no input for a few seconds after it appears)
         Say "    (the boot did not reach the mission menu: $(Last-Buttons); trying again)"
     }
     return $false

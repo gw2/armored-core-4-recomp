@@ -240,6 +240,31 @@ function Nav-Launch([string[]]$GameArgs = @()) {
     if ($GameArgs.Count) { $launch.ArgumentList = $GameArgs }
     $game = Start-Process @launch -PassThru
     Nav-Mute $game.Id
+    Nav-PlaceOnce $game.Id
+}
+
+# Places a test copy's window once, as soon as it exists (not after the boot), without making it the active window: its
+# client area at the top left of the leftmost screen's left half (another test's copies have the right half). Every copy a
+# test starts with Nav-Launch is placed so, once; nothing moves it afterwards. (Copies of the two-copy tests are placed
+# once by Nav-SideBySide instead.)
+if (-not ('NavPlace' -as [type])) {
+Add-Type -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }
+[DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref PT p);' -Name NavPlace -Namespace NavNative
+}
+function Nav-PlaceOnce([int]$Id) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $end = (Get-Date).AddSeconds(30); $h = [IntPtr]::Zero
+    while ((Get-Date) -lt $end) {
+        $p = Get-Process -Id $Id -ErrorAction SilentlyContinue
+        if (-not $p) { return }
+        if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $h = $p.MainWindowHandle; break }
+        Start-Sleep -Milliseconds 100
+    }
+    if ($h -eq [IntPtr]::Zero) { return }
+    $left = [Windows.Forms.Screen]::AllScreens | Sort-Object { $_.Bounds.X } | Select-Object -First 1
+    $w = New-Object Drv+RECT; [Drv]::GetWindowRect($h, [ref]$w) | Out-Null
+    $c = New-Object NavNative.NavPlace+PT; [NavNative.NavPlace]::ClientToScreen($h, [ref]$c) | Out-Null
+    [Drv]::SetWindowPos($h, [IntPtr]::Zero, $left.WorkingArea.X - ($c.X - $w.L), $left.WorkingArea.Y, 0, 0, 0x15) | Out-Null   # (place only: no size, no z-order, not activated)
 }
 
 # Puts the copies of a multiplayer test next to each other, in the order given: on the main screen as many as fit (in the middle of it), the
