@@ -225,8 +225,8 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         LeaveTo = 'BC2'
         Cases = @(
             @{ Short = $true; Name = 'opens with the mouse'; Steps = 'wait 100'; Buttons = @('232F', '2331'); Shot = 'cc_open' }
-            @{ Short = $true; Name = 'pad RB: next category'; Steps = 'pad:e,wait:1.3'; Changes = '540,163,140,30'; Shot = 'cc_pad_rb' }
-            @{ Short = $true; Name = 'pad LB: previous category'; Steps = 'pad:q,wait:1.3'; Changes = '540,163,140,30' }
+            @{ Short = $true; Name = 'pad RB: next category'; Steps = 'pad:e,wait:1.3'; LogRx = 'state: value [0-9A-F]+ \S'; Shot = 'cc_pad_rb' }
+            @{ Short = $true; Name = 'pad LB: previous category'; Steps = 'pad:q,wait:1.3'; LogRx = 'state: value [0-9A-F]+ \S' }
             @{ Name = 'category arrow right shows the next category'; Steps = 'go 469,177 1300'; Changes = '540,163,140,30'; Shot = 'cc_c1' }
             @{ Name = 'category arrow right again'; Steps = 'go 469,177 1300'; Changes = '540,163,140,30'; Shot = 'cc_c2' }
             @{ Name = 'category arrow right again (3)'; Steps = 'go 469,177 1300'; Changes = '540,163,140,30'; Shot = 'cc_c3' }
@@ -999,8 +999,8 @@ foreach ($r in $padRound) {
 # The game logs a value row's change as "[ac4] state: value <row> <text>" (its label; MOUSE SPEED: its step). Each row: right once,
 # left until its lowest, one more left (round: to its highest; stops: nothing), left once, right until its highest, one more right.
 # Rows (id, label, how many D-pad downs from the row before, lowest, highest, round|stops), in CONTROL OPTIONS' order down from OK.
-# The bars (VIBRATION; GAME OPTIONS' MUSIC, SOUND EFFECTS, VOICE) say their value in percent. NOT here: BRIGHTNESS, which logs
-# no value.
+# The bars (VIBRATION; GAME OPTIONS' MUSIC, SOUND EFFECTS, VOICE) say their value in percent; BRIGHTNESS says its marker's place on
+# its scale ("x439" to "x1056").
 $valueRows = @(
     ,@('2333', 'KEY TYPE', 1, 'TYPE A', 'CUSTOM B', 'round')
     ,@('2338', 'VIBRATION', 2, '0', '100', 'stops')
@@ -1027,7 +1027,8 @@ $vc
 @{ Name = 'SYSTEM: CONTROL OPTIONS: lowest and highest values'; Enter = 'press 1118,605 3500; press 210,324 2500'; LeaveTo = 'BC2'; Cases = (@(@{ Short = $true; Name = 'it opens with OK (232F) highlighted'; Steps = 'wait 1000'; State = @{ focus = '232F' } }) + @(ValueCases $valueRows)) }
 @{ Name = 'SYSTEM: GAME OPTIONS: lowest and highest values'; Enter = 'press 1118,605 3500; press 210,378 2500'; LeaveTo = 'BC2'
    Cases = (@(@{ Short = $true; Name = 'it opens with OK (232F) highlighted'; Steps = 'wait 1000'; State = @{ focus = '232F' } }) + @(ValueCases @(
-       ,@('233D', 'MUSIC', 2, '0', '100', 'stops')
+       ,@('2332', 'BRIGHTNESS', 1, 'x439', 'x1056', 'stops')   # (its marker's place on the scale, in pixels)
+       ,@('233D', 'MUSIC', 1, '0', '100', 'stops')
        ,@('233E', 'SOUND EFFECTS', 1, '0', '100', 'stops')
        ,@('233F', 'VOICE', 1, '0', '100', 'stops')))) }
 @{
@@ -1079,3 +1080,27 @@ $at = { param($v) "state: value 232D $([regex]::Escape($v))\s*$" }
     )
 }
 )
+
+# --- the player's paths: a part changed and applied, and a mission started (by pad, on the copy of the save) ---
+# The assembly screen's rows say the part they hold when it changes ("state: value 3E8 <name>": right on HEAD takes the next head).
+# B asks "Apply changes to schematic?" (YES 6, NO 7, CANCEL 2). Applied, the next head is the one on the AC: back on the screen,
+# left on HEAD gives the head it had before.
+@{
+    Name = 'player paths: a part changed and applied'; Enter = 'press 1119,424 3500; press 180,234 3500'; EnterState = @{ garage_page = 0 }; LeaveTo = 'BC2'
+    Cases = @(
+        @{ Short = $true; Name = 'right on HEAD takes the next head'; Steps = 'wait 1500; pad:d,wait:1.5'; LogRx = 'state: value 3E8 \S'; State = @{ garage_focus = '3E8' }; Known = 'the game does not say which part a row holds yet: the part is drawn by the assembly scene, not by a label (2026-12-16)' }
+        @{ Short = $true; Name = 'B asks to apply (YES first)'; Steps = 'pad:backspace,wait:2'; State = @{ focus = '6' } }
+        @{ Short = $true; Name = 'YES applies it and leaves the screen'; Steps = 'pad:space,wait:3'; Buttons = @('FA0') }
+        @{ Short = $true; Name = 'back on the screen, left on HEAD gives the head it had before (the new one was kept)'; Steps = 'press 180,234 3500; wait 1500; pad:a,wait:1.5'; LogRx = 'state: value 3E8 \S'; Known = 'the game does not say which part a row holds yet: the part is drawn by the assembly scene, not by a label (2026-12-16)' }
+    )
+}
+# A mission: the mission list (left of ACSIS on the mission menu) asks "Accept this mission?" with CANCEL first; OK starts it, and the
+# game shows the mission ("picture: gameplay"). START then opens its pause menu. (Last: the game is left in the mission.)
+@{
+    Name = 'player paths: a mission started'
+    Cases = @(
+        @{ Short = $true; Name = 'the mission list asks to accept the mission (CANCEL first)'; Steps = 'wait 1500; pad:a,wait:1.5; pad:space,wait:2.5'; State = @{ focus = '2' } }
+        @{ Short = $true; Name = 'OK starts the mission'; Steps = 'pad:a,wait:1; pad:space,wait:2; waitlog:picture: gameplay,90'; Log = 'picture: gameplay' }
+        @{ Short = $true; Name = 'START opens the pause menu'; Steps = 'wait 4000; pad:enter,wait:3'; LogRx = 'state: top=(?!0{8})[0-9A-F]+ '; Shot = 'mission_pause' }
+    )
+}

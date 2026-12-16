@@ -1065,7 +1065,17 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     // +0x80, UTF-16, ending with 0.)
     static uint32_t s_vdialog = 0, s_vrow = 0;
     static std::unordered_map<uint32_t, std::string> s_vtext;
-    const uint32_t vd = Ac4TopDialog(base);
+    // (on the assembly screen no dialog is on top: its page's dialog is looked at. Its parts are drawn by the scene, not by labels,
+    // so a part change says nothing here yet.)
+    uint32_t vd = Ac4TopDialog(base);
+    if (!PlausibleGuestPointer(vd)) {
+      const uint32_t scene = g_garage_scene.load();
+      if (PlausibleGuestPointer(scene) && Load32(base, scene) == 0x820234A0) {
+        const uint32_t page_no = Load32(base, scene + 0xAA0);
+        const uint32_t page = page_no < 6 ? Load32(base, scene + 0xAA4 + page_no * 4) : 0;
+        vd = PlausibleGuestPointer(page) ? Load32(base, page + 4) : 0;
+      }
+    }
     const uint32_t vf = PlausibleGuestPointer(vd) ? Load32(base, vd + 0x68) : 0;
     const uint32_t vrow = PlausibleGuestPointer(vf) ? Load32(base, vf + 4) : 0;
     const uint32_t varr = PlausibleGuestPointer(vd) ? Load32(base, vd + 0x18) : 0, vcnt = PlausibleGuestPointer(vd) ? Load32(base, vd + 0x1C) : 0;
@@ -1094,6 +1104,14 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (vsame && vrow && it != s_vtext.end() && !t.empty() && !it->second.empty() && t != it->second)
         REXLOG_INFO("[ac4] state: value {:X} {}", vrow, t);
       s_vtext[c] = std::move(t);
+      // (BRIGHTNESS shows its value as a marker that moves along a scale: a plain control's x, +0x6C, moving a few pixels while the
+      // highlight stays on the row; said as the marker's place, "state: value 2332 x<pixels>")
+      static std::unordered_map<uint32_t, float> s_vx;
+      const float x = LoadFloat(base, c + 0x6C);
+      auto xt = s_vx.find(c);
+      if (vsame && vrow && xt != s_vx.end() && std::abs(x - xt->second) > 0.5f && std::abs(x - xt->second) < 30.0f && x > 0.0f && x < 1280.0f)
+        REXLOG_INFO("[ac4] state: value {:X} x{}", vrow, int(std::lround(x)));
+      s_vx[c] = x;
     }
     if (!vsame) {
       if (vd != s_vdialog) s_vtext.clear();
@@ -1495,6 +1513,19 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         g_extra_rects.push_back({c, Load32(base, c + 4), l, t, r, b});
     }
     if (REXCVAR_GET(ac4_log_state)) {
+      // For the menu test suite: the highlighted button of the dialog the mouse works on, which on the mission menu is not the top
+      // dialog's (the state line's focus= is 0 there): "[ac4] state: menu focus <id>", whenever it changes. The suite reads this
+      // instead of the screen.
+      {
+        static uint32_t s_menu_dialog = 0, s_menu_focus = 0xFFFFFFFFu;
+        const uint32_t mf = Load32(base, dialog + 0x68);
+        const uint32_t mid = PlausibleGuestPointer(mf) ? Load32(base, mf + 4) : 0;
+        if (dialog != s_menu_dialog || mid != s_menu_focus) {
+          s_menu_dialog = dialog;
+          s_menu_focus = mid;
+          REXLOG_INFO("[ac4] state: menu focus {:X} (dialog_vtable={:08X})", mid, Load32(base, dialog));
+        }
+      }
       static std::string last_buttons;
       static uint32_t last_dialog_vt = 0;
       const uint32_t vt = Load32(base, dialog);

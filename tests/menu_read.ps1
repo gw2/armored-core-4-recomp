@@ -40,7 +40,7 @@ foreach ($k in $settings.Keys) {
         $id = ($rows[$i] -split ' ')[0]
         $rx = if ($id -eq '232D') { 'Ver' } else { '' }   # (REGULATIONS changes its description too: its value is the version label)
         if ($rows[$i] -like '-*') { $cases += @{ Name = "$($rows[$i].Substring(1)): passed over"; Steps = $move } }
-        else { $cases += @{ Name = "$($rows[$i]): right, then left"; Steps = "$move; sweeplog:d,40,state: value $id $($rx); sweeplog:a,40,state: value $id $($rx)" } }
+        else { $cases += @{ Name = "$($rows[$i]): right, then left"; Steps = "$move; sweeplog:d,160,state: value $id $($rx); sweeplog:a,160,state: value $id $($rx)" } }
     }
     @{ Name = "read values: $k"; Enter = $settings[$k][0]; LeaveTo = 'BC2'; Cases = $cases }
 }
@@ -49,14 +49,15 @@ foreach ($k in $settings.Keys) {
 # screen's HEAD row opened with A, the second part taken, and B (the apply question answered YES); a mission started from the
 # mission menu and paused. The mission group is last: it leaves the game in the mission.
 @{ Name = 'read path: a part changed and applied'; Enter = 'press 1119,424 3500; press 180,234 3500'; EnterState = @{ garage_page = 0 }; LeaveTo = 'BC2'
-   Cases = @(@{ Name = 'A on HEAD'; Steps = 'wait 1500; pad:space,wait:2.5' }
-             @{ Name = 'down to the next part'; Steps = 'pad:s,wait:1.5' }
-             @{ Name = 'A takes it'; Steps = 'pad:space,wait:2.5' }
+   Cases = @(@{ Name = 'right on HEAD'; Steps = 'wait 1500; pad:d,wait:2' }
+             @{ Name = 'right on HEAD again'; Steps = 'pad:d,wait:2' }
+             @{ Name = 'left on HEAD'; Steps = 'pad:a,wait:2' }
              @{ Name = 'B asks to apply'; Steps = 'pad:backspace,wait:2.5' }) }
 @{ Name = 'read path: a mission started'
-   Cases = @(@{ Name = 'A on the mission list'; Steps = 'wait 1500; pad:space,wait:2.5' }
-             @{ Name = 'A on the first tile'; Steps = 'pad:space,wait:2.5' }
-             @{ Name = 'A on the question'; Steps = 'pad:space,wait:4' }
+   Cases = @(@{ Name = 'left to the mission list (from ACSIS)'; Steps = 'wait 1500; pad:a,wait:1.5' }
+             @{ Name = 'A on the mission list'; Steps = 'pad:space,wait:2.5' }
+             @{ Name = 'A again'; Steps = 'pad:space,wait:3' }
              @{ Name = 'A again (a briefing or a sortie screen)'; Steps = 'pad:space,wait:4' }
+             @{ Name = 'A once more'; Steps = 'pad:space,wait:4' }
              @{ Name = 'until the mission is on'; Steps = 'waitlog:picture: gameplay,90' }
              @{ Name = 'START pauses'; Steps = 'wait 4000; pad:enter,wait:3' }) }

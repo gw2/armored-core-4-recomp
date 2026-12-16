@@ -61,26 +61,17 @@ function Steps-OnlyHover([string]$steps) { return [bool]($steps) -and -not ($ste
 # D-pad moves the focus towards it, one step at a time, until the game says it has the focus, and A presses it. For every case that only
 # needs to get somewhere or answer a question: the mouse is used only where the mouse itself is tested.
 $script:pressProblems = @()
-# Which of the buttons has the focus: the game's state line says so for a dialog; the mission menu's own buttons are not a dialog, so
-# there it is the one drawn lit (the orange highlight), as a player sees it.
+# Which of the buttons has the focus: the game's state line says so for a dialog; the mission menu's own buttons are no top dialog,
+# so there it is the "state: menu focus <id>" line the game writes for the dialog it shows (never the screen's pixels: the tests
+# must not depend on what is on the screen, a window over the game's included).
 function Pad-Focus($btns) {
+    # (an id that is not one of $btns, a row with no rectangle of its own such as VIBRATION's, is still returned: the caller goes on
+    # the same way past it)
     $f = if ((Last-State) -match '\bfocus=([0-9A-F]+)\s*$') { [Convert]::ToInt32($Matches[1], 16) } else { -1 }
     if ($btns.ContainsKey($f)) { return $f }
-    $best = -1; $bestN = 1; $second = 0
-    foreach ($k in $btns.Keys) {
-        $b = $btns[$k]
-        $lit = 0
-        foreach ($frac in @(0.04, 0.12, 0.25, 0.4, 0.5, 0.6, 0.75, 0.88, 0.96)) {   # (points across the middle: the letters are white, the lit plate around them orange)
-            $p = Pt ($b[0] + $frac * ($b[2] - $b[0])) (($b[1] + $b[3]) / 2)
-            $bmp = New-Object Drawing.Bitmap 1, 1; $g = [Drawing.Graphics]::FromImage($bmp)
-            $g.CopyFromScreen([int]$p[0], [int]$p[1], 0, 0, $bmp.Size); $c = $bmp.GetPixel(0, 0); $g.Dispose(); $bmp.Dispose()
-            if ($c.R -ge 45 -and ($c.R - $c.B) -ge 14 -and $c.R -ge 1.15 * $c.G) { $lit++ }
-        }
-        if ($env:SUITE_DEBUG) { Write-Host ("    (lit {0:X}: {1} of 9)" -f $k, $lit) }
-        if ($lit -gt $bestN) { $second = $bestN; $best = $k; $bestN = $lit } elseif ($lit -gt $second) { $second = $lit }
-    }
-    if ($bestN -gt $second) { return $best }
-    return -1
+    $m = @(ReadLog | Where-Object { $_ -match '\[ac4\] state: menu focus ([0-9A-F]+)' }) | Select-Object -Last 1
+    if ($m -and $m -match 'state: menu focus ([0-9A-F]+)') { $g = [Convert]::ToInt32($Matches[1], 16); if ($btns.ContainsKey($g) -or $f -le 0) { return $g } }
+    return $f
 }
 function Pad-Press([double]$x, [double]$y, [int]$settle, [switch]$FocusOnly) {
     $btns = @{}
@@ -98,19 +89,27 @@ function Pad-Press([double]$x, [double]$y, [int]$settle, [switch]$FocusOnly) {
     }
     if ($null -eq $target) { $script:pressProblems += "press $x,$y`: no button there ($(Last-Buttons))"; return }
     $tb = $btns[$target]; $tx = ($tb[0] + $tb[2]) / 2; $ty = ($tb[1] + $tb[3]) / 2
+    $script:padStill = 0; $lastKey = ''
     for ($i = 0; $i -lt 24; $i++) {
         $f = Pad-Focus $btns
         if ($f -eq -1) { Start-Sleep -Milliseconds 300; $f = Pad-Focus $btns }   # (a highlight still fading in: look again before guessing)
         if ($f -eq $target) { break }
         $key = if ($tx -gt 640) { 'd' } else { 'a' }   # (the focus on none of them, as on the mission list: towards the target's side)
+        if ($f -gt 0 -and -not $btns.ContainsKey($f) -and $lastKey -in @('w', 's')) { $key = $lastKey }   # (a row with no rectangle: on past it)
         if ($btns.ContainsKey($f)) {
             $fb = $btns[$f]; $dx = $tx - ($fb[0] + $fb[2]) / 2; $dy = $ty - ($fb[1] + $fb[3]) / 2
-            $key = if ([math]::Abs($dy) -ge [math]::Abs($dx)) { if ($dy -gt 0) { 's' } else { 'w' } } else { if ($dx -gt 0) { 'd' } else { 'a' } }
+            # (up or down first whenever the target is on another row: left and right on a settings row change its value)
+            $key = if ([math]::Abs($dy) -ge 20 -or [math]::Abs($dy) -ge [math]::Abs($dx)) { if ($dy -gt 0) { 's' } else { 'w' } } else { if ($dx -gt 0) { 'd' } else { 'a' } }
+            # (on the mission menu the highlight can be on the mission list while the menu still names the button it left: two presses
+            # that moved nothing mean that, and the way out of the list is towards the target's side)
+            if ($script:padStill -ge 2) { $key = if ($tx -gt 640) { 'd' } else { 'a' }; $script:padStill = 0 }
         }
+        $lastKey = $key
         $n = LogCount
         Nav-Keys $key | Out-Null
         $e = (Get-Date).AddMilliseconds(800)
         while ((Get-Date) -lt $e -and (LogCount) -eq $n) { Start-Sleep -Milliseconds 30 }   # (the focus change is logged; a step that changes nothing logs nothing)
+        if ((Pad-Focus $btns) -eq $f) { $script:padStill++ } else { $script:padStill = 0 }
         Start-Sleep -Milliseconds 60
     }
     $f = Pad-Focus $btns
