@@ -20,21 +20,14 @@ $root = Split-Path $PSScriptRoot -Parent
 # The game's own settings (Saved Games\Armored Core 4\ac4.toml) are the player's: the log and the window are set here instead, so the suite
 # neither depends on them nor changes them (a log_file there that names another folder made the suite wait for a log that never came).
 if (-not $env:NAV_LOG) { $env:NAV_LOG = "$env:USERPROFILE\ac4_suite_run.log" }
+$SeqLibrary = $true
+. "$PSScriptRoot\seq.ps1"   # (the mouse steps run in this process: Seq-Run. Before $gameArgs, which seq.ps1's own parameters would overwrite.)
 $log = $env:NAV_LOG
 $out = "$root\work\menu_suite.txt"
 $gameArgs = "--ac4_log_mouse_menu=true --ac4_log_state=true --log_file=$($log -replace '\\', '/') --fullscreen=false"
 
-function ReadLog {
-    if (-not (Test-Path $log)) { return @() }
-    try {
-        $fs = New-Object IO.FileStream($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
-        $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)
-        $t = $sr.ReadToEnd(); $sr.Dispose(); $fs.Dispose()
-        $a = @($t -split "`n")
-        if ($a.Count -and $a[-1] -eq '') { $a = $a[0..($a.Count - 2)] }   # (the text ends in a newline: not a line of its own, or a count would skip a line)
-        return $a
-    } catch { return @() }
-}
+function ReadLog { return Nav-ReadLog $log }
+function Reset-Log { Nav-ResetLog }
 function LogCount { return @(ReadLog).Count }
 
 # The cases.
@@ -69,13 +62,13 @@ function Run-Steps([string]$steps) {
         $s = $raw.Trim()
         if (-not $s) { continue }
         if ($s -like 'startuntil:*') {   # press START now and then (the pad) until the pause menu's button is on the screen (a mission takes input some seconds after it begins)
-            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             $id = $s.Substring(11)
             $until = (Get-Date).AddSeconds(60)
             while ((Get-Date) -lt $until -and -not (((Last-Buttons) -match ('(^|\s)' + [regex]::Escape($id) + '@')) -and ((Last-State) -match 'top=(?!0{8})\w+ top_vtable=(?!8202E9F8)82'))) { Nav-Keys 'enter' | Out-Null; Start-Sleep -Milliseconds 3000 }   # (the buttons line stays after a menu closes: the state's top dialog says it is open)
         }
         elseif ($s -like 'waitbtn:*' -or $s -like 'waitlog:*') {   # wait (up to the seconds given, default 30) for a button on the screen / a text in the game's log
-            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             $what, $arg = $s -split ':', 2
             $arg, $secs = ($arg -split ',(?=\d+$)')
             $until = (Get-Date).AddSeconds($(if ($secs) { [int]$secs } else { 30 }))
@@ -87,16 +80,16 @@ function Run-Steps([string]$steps) {
             }
         }
         elseif ($s -like 'pad2:*') {   # keys of a second virtual pad (player 2: the split-screen's START, a second player's menus)
-            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             Pad2-Keys $s.Substring(5)
         }
         elseif ($s -like 'pad:*') {
-            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             Nav-Keys $s.Substring(4) | Out-Null
         }
         else { $mouse += $s }
     }
-    if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null }
+    if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null }
 }
 
 function State-Lines { return @(ReadLog | Where-Object { $_ -match '\[ac4\] state:' }) }
@@ -117,40 +110,52 @@ function Back-To([string]$id, [int]$max = 5) {
 
 # A fingerprint of a part of the picture (x, y, w, h in the screenshot's coordinates: menu space plus 220 across), for cases that must see
 # a screen part change (the chapter plate, a category name) or stay the same. Samples every 6th pixel.
+# The parts are given as they were on a 3440x1440 screen, full screen: half of that picture (1720x720), with the 16:9 menu from 220 across.
+# Grab takes such a part from the game as it is now (a window of any size, or full screen) and scales it to that same size, so the counts
+# below mean the same everywhere.
+function Grab([int]$x, [int]$y, [int]$w, [int]$h) {
+    $r = Nav-Rect
+    $cw = $r.R - $r.L; $ch = $r.B - $r.T
+    $s = [math]::Min($cw / 1280.0, $ch / 720.0)
+    $sx = $r.L + ($cw - 1280 * $s) / 2 + ($x - 220) * $s; $sy = $r.T + ($ch - 720 * $s) / 2 + $y * $s
+    $sw = [math]::Max(1, [int][math]::Round($w * $s)); $sh = [math]::Max(1, [int][math]::Round($h * $s))
+    $raw = New-Object Drawing.Bitmap $sw, $sh
+    $g = [Drawing.Graphics]::FromImage($raw)
+    $g.CopyFromScreen([int]$sx, [int]$sy, 0, 0, $raw.Size)
+    $g.Dispose()
+    if ($sw -eq 2 * $w -and $sh -eq 2 * $h) { return $raw }
+    $bmp = New-Object Drawing.Bitmap $raw, (2 * $w), (2 * $h)
+    $raw.Dispose()
+    return $bmp
+}
 function Region-Hash([string]$region) {
     $r = Nav-Rect
     if (-not $r) { return '' }
     if ($region -like 'hl:*') {   # how many orange (highlight) points a part of the picture has: 'hl:x,y,w,h' (a row or tile that is selected is orange)
         $x, $y, $w, $h = $region.Substring(3) -split ',' | ForEach-Object { [int]$_ }
-        $bmp = New-Object Drawing.Bitmap ($w * 2), ($h * 2)
-        $g = [Drawing.Graphics]::FromImage($bmp)
-        $g.CopyFromScreen($r.L + 2 * $x, $r.T + 2 * $y, 0, 0, $bmp.Size)
+        $bmp = Grab $x $y $w $h
         $n = 0
         for ($yy = 0; $yy -lt $bmp.Height; $yy += 4) { for ($xx = 0; $xx -lt $bmp.Width; $xx += 4) { $px = $bmp.GetPixel($xx, $yy); if ($px.R -gt 150 -and $px.R - $px.B -gt 60 -and $px.G -gt 70) { $n++ } } }
-        $g.Dispose(); $bmp.Dispose()
+        $bmp.Dispose()
         return "L=$n"
     }
     if ($region -like 'bar:*') {   # a slider's fill: its length in picture pixels (the row's highlight does not change it): 'bar:x0,y,x1' in the screenshot's coordinates
         $x0, $y, $x1 = $region.Substring(4) -split ',' | ForEach-Object { [int]$_ }
-        $bmp = New-Object Drawing.Bitmap (($x1 - $x0) * 2), 3
-        $g = [Drawing.Graphics]::FromImage($bmp)
         $len = [int]::MaxValue
         foreach ($sample in 1..5) {   # (the focused row's highlight pulses, and at its brightest the empty end of the track counts as fill: the shortest of a few looks)
-            $g.CopyFromScreen($r.L + 2 * $x0, $r.T + 2 * $y, 0, 0, $bmp.Size)
+            $bmp = Grab $x0 $y ($x1 - $x0) 2
             $n = 0
             for ($xx = 0; $xx -lt $bmp.Width; $xx++) { $px = $bmp.GetPixel($xx, 1); if (($px.R + $px.G + $px.B) / 3 -gt 70) { $n = $xx + 1 } elseif ($xx -gt 12) { break } }   # (the fill runs on from the left end; the track's frame at the far end is not it)
             $len = [math]::Min($len, $n)
+            $bmp.Dispose()
             Start-Sleep -Milliseconds 130
         }
-        $g.Dispose(); $bmp.Dispose()
         return "L=$len"
     }
     $txt = $region -like 'txt:*'   # 'txt:x,y,w,h': only the light letters count (a row's orange highlight, which fades and pulses, does not)
     if ($txt) { $region = $region.Substring(4) }
     $x, $y, $w, $h = $region -split ',' | ForEach-Object { [int]$_ }
-    $bmp = New-Object Drawing.Bitmap ($w * 2), ($h * 2)
-    $g = [Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen($r.L + 2 * $x, $r.T + 2 * $y, 0, 0, $bmp.Size)
+    $bmp = Grab $x $y $w $h
     $sb = New-Object Text.StringBuilder
     $step = if ($txt) { 3 } else { 6 }
     for ($yy = 0; $yy -lt $bmp.Height; $yy += $step) {
@@ -160,7 +165,7 @@ function Region-Hash([string]$region) {
             else { [void]$sb.Append(('{0:X2}{1:X2}{2:X2};' -f ($px.R -shr 4), ($px.G -shr 4), ($px.B -shr 4))) }
         }
     }
-    $g.Dispose(); $bmp.Dispose()
+    $bmp.Dispose()
     return $sb.ToString()
 }
 # How many sampled points of two fingerprints differ (noise is a few points; a changed text or bar is dozens).
@@ -199,6 +204,7 @@ function Boot {
         Nav-Stop
         Nav-PadDisconnect
         Start-Sleep -Milliseconds 500
+        Reset-Log   # (the boot makes the log anew; Windows may even give the new file the old one's creation time)
         $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs ($gameArgs -replace ' ', ',') 2>&1 | Out-String
         Start-Sleep -Milliseconds 800
         if (-not (Nav-Game)) { continue }

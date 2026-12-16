@@ -316,11 +316,57 @@ function Nav-Strokes([string]$Keys) {
     if ($prev -ne [IntPtr]::Zero) { [Drv]::SetForegroundWindow($prev) | Out-Null }
 }
 
+# The game's log, read once: each call reads only what was written since the last one (the log of a whole run grows to megabytes, and it
+# is asked for several times a second). A log that got shorter is read from its start; a script that makes the log anew calls Nav-ResetLog.
+$script:logLines = New-Object System.Collections.Generic.List[string]
+$script:logPos = 0; $script:logRest = ''
+$script:logDecoder = [Text.Encoding]::UTF8.GetDecoder()
+function Nav-ResetLog { $script:logLines.Clear(); $script:logPos = 0; $script:logRest = ''; $script:logDecoder = [Text.Encoding]::UTF8.GetDecoder() }
+function Nav-ReadLog([string]$log) {
+    try {
+        $fs = New-Object IO.FileStream($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+    } catch { Nav-ResetLog; return @() }
+    try {
+        if ($fs.Length -lt $script:logPos) { Nav-ResetLog }
+        [void]$fs.Seek($script:logPos, [IO.SeekOrigin]::Begin)
+        $buf = New-Object byte[] ([math]::Max(0, $fs.Length - $script:logPos))
+        $n = 0; while ($n -lt $buf.Length) { $k = $fs.Read($buf, $n, $buf.Length - $n); if ($k -le 0) { break }; $n += $k }
+        if ($n -gt 0) {
+            $script:logPos += $n
+            $chars = New-Object char[] ($script:logDecoder.GetCharCount($buf, 0, $n))
+            [void]$script:logDecoder.GetChars($buf, 0, $n, $chars, 0)
+            $parts = ($script:logRest + (New-Object string (,$chars))) -split "`n"
+            for ($i = 0; $i -lt $parts.Count - 1; $i++) { $script:logLines.Add($parts[$i]) }
+            $script:logRest = $parts[-1]
+        }
+    } catch { } finally { $fs.Dispose() }
+    $a = $script:logLines.ToArray()
+    if ($script:logRest -ne '') { $a += $script:logRest }   # (a line still being written counts, as it did when the whole file was read)
+    return $a
+}
+
+# The game's picture on the screen: the window's inside (client area), in screen pixels. Without its title bar and frame, so a copy
+# in a window and one full screen are measured the same way.
+if (-not ('DrvClient' -as [type])) {
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class DrvClient {
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+}
+'@
+}
 function Nav-Rect {
     $p = Nav-Game
     if (-not $p) { return $null }
+    $c = New-Object DrvClient+RECT
+    [DrvClient]::GetClientRect($p.MainWindowHandle, [ref]$c) | Out-Null
+    $o = New-Object DrvClient+POINT
+    [DrvClient]::ClientToScreen($p.MainWindowHandle, [ref]$o) | Out-Null
     $r = New-Object Drv+RECT
-    [Drv]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+    $r.L = $c.L + $o.X; $r.R = $c.R + $o.X; $r.T = $c.T + $o.Y; $r.B = $c.B + $o.Y
     return $r
 }
 
@@ -351,7 +397,7 @@ function Nav-Shot([string]$Name, [switch]$Full) {
     $g = [Drawing.Graphics]::FromImage($bmp)
     # (from the window itself, 2 = what the graphics card draws too: whatever covers it on the screen is not the test's business)
     $dc = $g.GetHdc()
-    $drawn = [Drv]::PrintWindow((Nav-Game).MainWindowHandle, $dc, 2)
+    $drawn = [Drv]::PrintWindow((Nav-Game).MainWindowHandle, $dc, 3)   # (1: the inside only, as Nav-Rect)
     $g.ReleaseHdc($dc)
     if (-not $drawn) { $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size) }
     $out = "$script:Root\work\$Name.png"

@@ -32,16 +32,8 @@ $log = if ($env:NAV_LOG) { $env:NAV_LOG } else { "$root\ac4\run.log" }   # NAV_P
 $old = [Windows.Forms.Cursor]::Position
 $script:fg = $false
 $script:prevLines = 0
-# (The game keeps the log open for writing, so it is read with a shared handle.)
-function ReadLog {
-    if (-not (Test-Path $log)) { return @() }
-    try {
-        $fs = New-Object IO.FileStream($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
-        $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)
-        $t = $sr.ReadToEnd(); $sr.Dispose(); $fs.Dispose()
-        return $t -split "`n"
-    } catch { return @() }
-}
+# (The game keeps the log open for writing; Nav-ReadLog reads only what is new since its last call.)
+function ReadLog { return Nav-ReadLog $log }
 function LogLines { return @(ReadLog).Count }
 function LogSince($from, $pat) {
     $l = ReadLog
@@ -112,36 +104,44 @@ function LaunchToTitle {
     [void](WaitLog 0 'title: .*(menu|MULTIPLAYER)|top dialog is now 83' 4)   # the title menu is up
     Start-Sleep -Milliseconds 1200                # its fade-in
 }
-$t0 = Get-Date
-foreach ($raw in ($Steps -split ';')) {
-    $st = $raw.Trim()
-    if (-not $st) { continue }
-    $stepStart = Get-Date
-    Trace "step begin: $st"
-    $linesBefore = LogLines
-    $w = $st -split '\s+', 3
-    $verb = $w[0]
-    switch ($verb) {
-        'title'  { LaunchToTitle }
-        'go'     { $xy = $w[1] -split ','; $n0 = LogLines; MoveTo $xy[0] $xy[1]; [void](WaitLog $n0 'mouse menu: (focus|list row|mission tile|colour set)' 0.7); Start-Sleep -Milliseconds 80; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) }
-        'right'  { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $true $(if ($w[2]) { [int]$w[2] } else { 350 }) }
-        'middle' { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) 'middle' }
-        'x2'     { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) 'x2' }
-        'x1'     { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) 'x1' }
-        'hover'  { $xy = $w[1] -split ','; $n = LogLines; MoveTo $xy[0] $xy[1]; [void](WaitLog $n 'mouse menu: focus' 1.5); Start-Sleep -Milliseconds $(if ($w[2]) { [int]$w[2] } else { 250 }) }
-        'wheel'  { [NMs.Ms]::mouse_event(0x800, 0, 0, [int]$w[1] * 120, [UIntPtr]::Zero); Start-Sleep -Milliseconds $(if ($w[2]) { [int]$w[2] } else { 500 }) }
-        'wait'   { Start-Sleep -Milliseconds ([int]$w[1]) }
-        'until'  { $p = $st.Substring(6).Trim(); $sec = 8; if ($p -match '^(.*)\s+(\d+)s$') { $p = $Matches[1]; $sec = [int]$Matches[2] }; [void](WaitLog $script:prevLines ([regex]::Escape($p)) $sec) }
-        'untilnew' { $p = $st.Substring(8).Trim(); $sec = 8; if ($p -match '^(.*)\s+(\d+)s$') { $p = $Matches[1]; $sec = [int]$Matches[2] }; [void](WaitLog (LogLines) ([regex]::Escape($p)) $sec) }
-        'lit'    { $xy = $w[1] -split ','; $sec = if ($w[2]) { [int]($w[2] -replace 's','') } else { 20 }
-                   $r = Nav-Rect; $hw = ($r.R - $r.L) / 2.0; $hh = ($r.B - $r.T) / 2.0; $sc = [math]::Min($hw / 1280.0, $hh / 720.0)
-                   $px = [int](($hw - 1280 * $sc) / 2 + [double]$xy[0] * $sc); $py = [int](($hh - 720 * $sc) / 2 + [double]$xy[1] * $sc)
-                   $e = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $e -and -not (Nav-Lit $px $py)) { Start-Sleep -Milliseconds 60 } }
-        'shot'   { Nav-Shot $w[1] | Out-Null }
-        default  { "unknown step '$st'" }
+# Seq-Run runs the steps. A script that dot-sources this file with $SeqLibrary set gets the functions only and calls Seq-Run itself, in its
+# own process (tools\menu_suite.ps1: no new PowerShell, and no reading of the whole log, for every case).
+function Seq-Run([string]$Steps) {
+    $old = [Windows.Forms.Cursor]::Position
+    $script:prevLines = 0
+    $t0 = Get-Date
+    foreach ($raw in ($Steps -split ';')) {
+        $st = $raw.Trim()
+        if (-not $st) { continue }
+        $stepStart = Get-Date
+        Trace "step begin: $st"
+        $linesBefore = LogLines
+        $w = $st -split '\s+', 3
+        $verb = $w[0]
+        switch ($verb) {
+            'title'  { LaunchToTitle }
+            'go'     { $xy = $w[1] -split ','; $n0 = LogLines; MoveTo $xy[0] $xy[1]; [void](WaitLog $n0 'mouse menu: (focus|list row|mission tile|colour set)' 0.7); Start-Sleep -Milliseconds 80; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) }
+            'right'  { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $true $(if ($w[2]) { [int]$w[2] } else { 350 }) }
+            'middle' { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) 'middle' }
+            'x2'     { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) 'x2' }
+            'x1'     { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) 'x1' }
+            'hover'  { $xy = $w[1] -split ','; $n = LogLines; MoveTo $xy[0] $xy[1]; [void](WaitLog $n 'mouse menu: focus' 1.5); Start-Sleep -Milliseconds $(if ($w[2]) { [int]$w[2] } else { 250 }) }
+            'wheel'  { [NMs.Ms]::mouse_event(0x800, 0, 0, [int]$w[1] * 120, [UIntPtr]::Zero); Start-Sleep -Milliseconds $(if ($w[2]) { [int]$w[2] } else { 500 }) }
+            'wait'   { Start-Sleep -Milliseconds ([int]$w[1]) }
+            'until'  { $p = $st.Substring(6).Trim(); $sec = 8; if ($p -match '^(.*)\s+(\d+)s$') { $p = $Matches[1]; $sec = [int]$Matches[2] }; [void](WaitLog $script:prevLines ([regex]::Escape($p)) $sec) }
+            'untilnew' { $p = $st.Substring(8).Trim(); $sec = 8; if ($p -match '^(.*)\s+(\d+)s$') { $p = $Matches[1]; $sec = [int]$Matches[2] }; [void](WaitLog (LogLines) ([regex]::Escape($p)) $sec) }
+            'lit'    { $xy = $w[1] -split ','; $sec = if ($w[2]) { [int]($w[2] -replace 's','') } else { 20 }
+                       $r = Nav-Rect; $hw = ($r.R - $r.L) / 2.0; $hh = ($r.B - $r.T) / 2.0; $sc = [math]::Min($hw / 1280.0, $hh / 720.0)
+                       $px = [int](($hw - 1280 * $sc) / 2 + [double]$xy[0] * $sc); $py = [int](($hh - 720 * $sc) / 2 + [double]$xy[1] * $sc)
+                       $e = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $e -and -not (Nav-Lit $px $py)) { Start-Sleep -Milliseconds 60 } }
+            'shot'   { Nav-Shot $w[1] | Out-Null }
+            default  { "unknown step '$st'" }
+        }
+        $script:prevLines = $linesBefore
+        Trace ("step end: $st ({0:N1}s)" -f ((Get-Date) - $stepStart).TotalSeconds)
+        if ($env:SEQ_TIME) { Write-Host ("{0,6:N1}s  {1}" -f ((Get-Date) - $stepStart).TotalSeconds, $st) }
     }
-    $script:prevLines = $linesBefore
-    Trace ("step end: $st ({0:N1}s)" -f ((Get-Date) - $stepStart).TotalSeconds)
-    if ($env:SEQ_TIME) { Write-Host ("{0,6:N1}s  {1}" -f ((Get-Date) - $stepStart).TotalSeconds, $st) }
+    [NMs.Ms]::SetCursorPos($old.X, $old.Y) | Out-Null
 }
-[NMs.Ms]::SetCursorPos($old.X, $old.Y) | Out-Null
+if (-not $SeqLibrary) { Seq-Run $Steps }
+
