@@ -28,6 +28,7 @@
 #     -Mouse, -Keyboard   the menu suite's mouse tests too (-WithMouse; off unless asked for: they move the real mouse). The
 #                 suite has no keyboard tests: -Keyboard is taken and changes nothing.
 #     -ServerName <name>  the matchmaking server for the online tests (default acmp.duckdns.org, over HTTPS)
+#     -ShowTotals each test's total, counted as a run counts it before it starts (tools\test_counts.ps1), and stop
 #     -List       what would run, and how, and stop          -NoWindow   no status window (the console only)
 #     -Demo       no test, no game: the status window with made-up progress for -DemoSeconds (20), to look at
 #
@@ -35,7 +36,7 @@
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
 param([switch]$SelfTest, [switch]$OwnPad, [switch]$Menus, [switch]$SkipIntro, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Tunnel,
       [switch]$Https, [switch]$Server, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
-      [ValidateRange(1, 2)][int]$Copies = 1, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
+      [ValidateRange(1, 2)][int]$Copies = 1, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
 $dir = if ($env:RUN_TESTS_DIR) { $env:RUN_TESTS_DIR } else { "$root\work\run_tests" }   # (RUN_TESTS_DIR: the self-tests' runs, beside a real one)
 New-Item -ItemType Directory -Force $dir | Out-Null
@@ -80,22 +81,25 @@ $passLines = { param($code, $text) $f = @($text -split "`n" | Where-Object { $_ 
 $menuArgs = @(); if ($Mouse) { $menuArgs += '-WithMouse' }; if ($Copies -eq 2) { $menuArgs += '-Copies', '2' }
 $none = { param($what) { "no $what test in Armored Core 4 yet" }.GetNewClosure() }
 $tests = @(
-    @{ Name = 'selftest'; On = $SelfTest; File = 'tests\run_tests_selftest.ps1'; Args = @(); Pass = $byExit }
-    @{ Name = 'ownpad'; On = $OwnPad; File = 'tools\own_pad_test.ps1'; Args = @(); Pass = $byExit; Game = $true }
-    @{ Name = 'menus'; On = $Menus; File = 'tools\menu_suite.ps1'; Args = $menuArgs; Pass = $byExit; Game = $true }
-    @{ Name = 'skipintro'; On = $SkipIntro; File = 'tools\skip_intro_test.ps1'; Args = @(); Pass = $byExit; Game = $true }
-    @{ Name = 'online'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-NoForm', '-Server', $ServerName, '-Ready'); Pass = $bothInLobby; Game = $true }
-    @{ Name = 'lan'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight'); Pass = $bothInLobby; Game = $true
+    # (Total: how many results the test gives, counted from the test itself before the run starts; Rule: how its results are read
+    # as it runs. tools\test_counts.ps1)
+    @{ Name = 'selftest'; Row = 'Core'; On = $SelfTest; File = 'tests\run_tests_selftest.ps1'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tests\run_tests_selftest.ps1' } }
+    @{ Name = 'ownpad'; Row = 'Core'; On = $OwnPad; File = 'tools\own_pad_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\own_pad_test.ps1' } }
+    @{ Name = 'menus'; Row = 'Menus'; On = $Menus; File = 'tools\menu_suite.ps1'; Args = $menuArgs; Pass = $byExit; Game = $true; Rule = 'suite'
+       Total = { @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\menu_suite.ps1" -List @($script:suitePick) | Where-Object { $_ -match '^\s{4}\S' }).Count } }
+    @{ Name = 'skipintro'; Row = 'Menus'; On = $SkipIntro; File = 'tools\skip_intro_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\skip_intro_test.ps1' } }
+    @{ Name = 'online'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-NoForm', '-Server', $ServerName, '-Ready'); Pass = $bothInLobby; Game = $true; Rule = 'state'; Total = { 1 } }
+    @{ Name = 'lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight'); Pass = $bothInLobby; Game = $true; Rule = 'state'; Total = { 1 }
        Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there (tools\test_lan.ps1 adds it)' } } }
-    @{ Name = 'samesave-lan'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Lan'); Pass = $passLines; Game = $true
+    @{ Name = 'samesave-lan'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Lan'); Pass = $passLines; Game = $true; Rule = 'state'; Total = { 1 }
        Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there' } } }
-    @{ Name = 'samesave-online'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Server', $ServerName); Pass = $passLines; Game = $true }
-    @{ Name = 'fuzz'; On = $Fuzz; File = ''; Args = @(); Pass = $byExit; Skip = { 'no fuzz script in the repository yet (the old runs, work\ac4_fuzz_loop.ps1, went by address, which no longer counts)' } }
-    @{ Name = 'tunnel'; On = $Tunnel; File = 'tools\test_tunnel.bat'; Args = @(); Pass = $byExit }
-    @{ Name = 'https'; On = $Https; File = 'tools\test_https.bat'; Args = @(); Pass = $byExit }
-    @{ Name = 'server'; On = $Server; File = 'server\test_server.py'; Args = @(); Pass = $byExit }
-    @{ Name = 'server-relay'; On = $Server; File = 'server\test_relay.py'; Args = @(); Pass = $byExit }
-    @{ Name = 'server-https'; On = $Server; File = 'server\test_https_keeper.py'; Args = @(); Pass = $byExit }
+    @{ Name = 'samesave-online'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Server', $ServerName); Pass = $passLines; Game = $true; Rule = 'state'; Total = { 1 } }
+    @{ Name = 'fuzz'; Row = 'Network code'; On = $Fuzz; File = ''; Args = @(); Pass = $byExit; Rule = 'state'; Total = { 0 }; Skip = { 'no fuzz script in the repository yet (the old runs, work\ac4_fuzz_loop.ps1, went by address, which no longer counts)' } }
+    @{ Name = 'tunnel'; Row = 'Network code'; On = $Tunnel; File = 'tools\test_tunnel.bat'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tools\test_tunnel.bat' } }
+    @{ Name = 'https'; Row = 'Network code'; On = $Https; File = 'tools\test_https.bat'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'tools\test_https.bat' } }
+    @{ Name = 'server'; Row = 'Server'; On = $Server; File = 'server\test_server.py'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_server.py' } }
+    @{ Name = 'server-relay'; Row = 'Server'; On = $Server; File = 'server\test_relay.py'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_relay.py' } }
+    @{ Name = 'server-https'; Row = 'Server'; On = $Server; File = 'server\test_https_keeper.py'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_https_keeper.py' } }
 )
 $picked = $SelfTest -or $OwnPad -or $Menus -or $SkipIntro -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Tunnel -or $Https -or $Server
 $run = @($tests | Where-Object { ($All -or -not $picked -or $_.On) -and (-not $Only -or $_.Name -match $Only) })
@@ -126,6 +130,26 @@ if ($menusRun) {
 function Command-Of($t) { if ($t.File -like '*.py') { "python -I $($t.File)" } elseif ($t.File -like '*.bat') { "cmd /c $($t.File) $($t.Args -join ' ')" } elseif ($t.File) { "powershell -File $($t.File) $($t.Args -join ' ')" } else { '(none)' } }
 if ($List) { foreach ($t in $run) { '{0,-16} {1}' -f $t.Name, (Command-Of $t) }; if ($script:menuScope) { "menu suite: $($script:menuScope.Scope) ($($script:menuScope.Why))" }; return }
 if (-not $run.Count) { 'no test picked'; exit 0 }
+
+# --- every test's total, counted before the run starts (tools\test_counts.ps1) ---
+# Each test says how many results it gives, without running: a PowerShell test with -Count, a .bat with "count", a Python test
+# through tools\count_tests.py (its unittest cases), the menu suite by its list. Written to totals.txt once, before the status window
+# opens; nothing changes it during the run. A test that cannot be counted stops the run before anything is started.
+. "$PSScriptRoot\test_counts.ps1"
+function Count-Of([string]$file) {
+    $f = "$root\$file"
+    $o = if ($file -like '*.ps1') { & powershell -NoProfile -ExecutionPolicy Bypass -File $f -Count }
+         elseif ($file -like '*.bat') { & cmd /c "`"$f`" count" }
+         else { & python -I "$root\tools\count_tests.py" $f }
+    $n = @($o | Where-Object { "$_" -match '^\s*\d+\s*$' } | Select-Object -Last 1)
+    if (-not $n.Count) { throw "the total of $file could not be counted (it said: $($o -join ' '))" }
+    return [int]$n[0]
+}
+$script:totals = @{}
+foreach ($t in $run) { $script:totals[$t.Name] = @{ Total = [int](& $t.Total); Rule = $t.Rule; Row = $t.Row } }   # (Row: the status window's row it is shown in: Core, Menus, Network code, Server, Multiplayer)
+if ($ShowTotals) { foreach ($t in $run) { '{0,-16} {1}' -f $t.Name, $script:totals[$t.Name].Total }; return }
+Write-Totals $dir $script:totals
+"totals: $(($run | ForEach-Object { "$($_.Name) $($script:totals[$_.Name].Total)" }) -join ', ')"
 
 # (no lock between the games: Armored Core 4's network tests and For Answer's use addresses and ports of their own, so both
 # games' runs can play every test at the same time)
@@ -188,6 +212,10 @@ foreach ($t in $run) {
     if ($t.Game) { Stop-TestPads }
     $text = (@(Get-Content $log -ErrorAction SilentlyContinue) + @(Get-Content "$log.err" -ErrorAction SilentlyContinue)) -join "`n"
     $why = & $t.Pass $p.ExitCode $text
+    # (its results must come to exactly the total counted before the run: one more or fewer is a failure of its own, so a total that is
+    # wrong, or a test that stopped part way, never passes unseen)
+    $c = Get-Counts $dir $name $script:totals[$name].Rule $(if ($why) { 'FAIL' } else { 'PASS' })
+    if ($c.Done -ne $script:totals[$name].Total) { $why = ("$why; $($c.Done) results, $($script:totals[$name].Total) counted before the run").TrimStart('; ') }
     $rows[$name].State = if ($why) { 'FAIL' } else { 'PASS' }
     if ($text -match 'game launches in this run: (\d+)') { $why = ("game launches: $($Matches[1]). " + $why).Trim() }   # (the menu suite starts its game once; again only after a crash)
     $rows[$name].Why = $why

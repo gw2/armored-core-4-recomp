@@ -11,7 +11,10 @@
 #   OFF  the default: the opening movie must still be opened (the option is off unless the settings file turns it on).
 # Screenshots go to work\skip_intro\ (ON every 0.4 s until PRESS START, PRESS START and the title menu of ON, the movie of OFF). Results go to work\skip_intro_test.txt;
 # the exit code is the number of failures.
-param([int]$Seconds = 90)
+#   ... -Count   prints how many results it gives (7), and runs nothing (tools\run_tests.ps1 counts every total before a run)
+param([int]$Seconds = 90, [switch]$Count)
+$Declared = 7
+if ($Count) { $Declared; exit 0 }
 
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\nav.ps1"
@@ -97,4 +100,5 @@ Result 'OFF (default): nothing skipped by the option' (-not (Has $off 'intro: (o
 $text = @("skip_intro_test $(Get-Date -Format 'yyyy-MM-dd HH:mm')") + $results
 $text | Set-Content $out
 $text
+if ($results.Count -ne $Declared) { "this run gave $($results.Count) results, but the script declares $Declared"; exit 1000 }
 exit @($results | Where-Object { $_ -like 'FAIL*' }).Count

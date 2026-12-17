@@ -385,11 +385,19 @@ Add-Type -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct 
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);' -Name NavFrame -Namespace NavNative
 }
 # Moves a window so that its visible frame's top left is at (x, y). Returns the visible width.
+# Brings a test window in front of the other windows when it opens, without giving it the focus: put above all windows and back
+# among the ordinary ones (HWND_TOPMOST then HWND_NOTOPMOST, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE), so it is on top until the
+# person puts something over it, and the person keeps the window they are typing in.
+function Nav-ToFront([IntPtr]$h) {
+    [Drv]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x13) | Out-Null
+    [Drv]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 0x13) | Out-Null
+}
 function Nav-PlaceVisible([IntPtr]$h, [int]$x, [int]$y) {
     $o = New-Object NavNative.NavFrame+R; $v = New-Object NavNative.NavFrame+R
     [void][NavNative.NavFrame]::GetWindowRect($h, [ref]$o)
     if ([NavNative.NavFrame]::DwmGetWindowAttribute($h, 9, [ref]$v, 16) -ne 0) { $v = $o }   # (9: the visible frame)
     [Drv]::SetWindowPos($h, [IntPtr]::Zero, $x - ($v.L - $o.L), $y - ($v.T - $o.T), 0, 0, 0x15) | Out-Null   # (place only: no size, no z-order, not activated)
+    Nav-ToFront $h   # (in front of the other windows as it opens, without the focus)
     return ($v.Rt - $v.L)
 }
 function Nav-WindowOf([int]$Id) {

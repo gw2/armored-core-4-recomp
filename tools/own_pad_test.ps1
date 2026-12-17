@@ -8,7 +8,10 @@
 #
 #   powershell -File tools\own_pad_test.ps1 [-KeepRunning]
 # Prints each check and "n checks, n failed" (work\own_pad_test.txt); the exit code is the number of failures.
-param([switch]$KeepRunning, [int]$BootSeconds = 90)
+#   ... -Count   prints how many checks it makes (6), and runs nothing (tools\run_tests.ps1 counts every total before a run)
+param([switch]$KeepRunning, [int]$BootSeconds = 90, [switch]$Count)
+$Declared = 6
+if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $dir = "$root\work\own_pad"
 New-Item -ItemType Directory -Force $dir | Out-Null
@@ -70,4 +73,5 @@ try {
 $res + "$($res.Count) checks, $fails failed" | Set-Content $out
 "$($res.Count) checks, $fails failed"
 if (-not $KeepRunning) { if ($env:NAV_PID) { Stop-Process -Id ([int]$env:NAV_PID) -Force -ErrorAction SilentlyContinue }; Nav-PadsStop }
+if ($res.Count -ne $Declared) { "this run made $($res.Count) checks, but the script declares $Declared"; exit ($fails + 1000) }
 exit $fails

@@ -220,18 +220,18 @@ Check 'the menu suite, its cases and these rules are menu paths' ((Test-MenuPath
 Check 'the game''s menu code is a menu path' (Test-MenuPath $(if ($fa) { 'acfa/src/acfa_mouse_menu.cpp' } else { 'ac4/src/ac4_mouse_menu.cpp' }) $listed)
 "  menu paths: $($listed -join ', ')"
 Check 'the status window is given -Short for the short suite (its case count)' ($rtText -match [regex]::Escape("elseif (`$script:menuScope.Scope -eq 'Short') { `$script:suitePick = @('-Short')"))
-# (the status window counts the cases of the suite it is given, with -SuiteArgs)
-$sd = "$tmp\status"; New-Item -ItemType Directory -Force $sd | Out-Null
-@('param([switch]$List, [switch]$Short)', '"[g1]"', 'if ($Short) { 1..2 | % { "    case $_" } } else { 1..5 | % { "    case $_" } }') | Set-Content "$sd\suite.ps1"
-@('Tests', 'running menus (0.1 min): x', 'passed 0   failed 0   of 1   elapsed 0:05', '', 'menus            running') | Set-Content "$sd\status.txt"
-$v = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests_status.ps1" -StatusFile "$sd\status.txt" -Title 'T' -Suite "$sd\suite.ps1" -SuiteArgs '-Short' -Once)
-Check 'status window: the short suite''s case count' (($v -match '^  case 0 of 2 ').Count -eq 1) ($v -join ' | ')
-$v = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests_status.ps1" -StatusFile "$sd\status.txt" -Title 'T' -Suite "$sd\suite.ps1" -Once)
-@('param([switch]$List, [string]$Only = '''', [string]$CasesFile = '''')', '"[g1]"', 'if ($Only -eq ''a b|c$'' -and $CasesFile -eq ''C:\x y\r.ps1'') { 1..3 | % { "    case $_" } } else { "    wrong" }') | Set-Content "$sd\suite2.ps1"
-$v = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests_status.ps1" -StatusFile "$sd\status.txt" -Title 'T' -Suite "$sd\suite2.ps1" -SuiteArgs "-Only`ta b|c$`t-CasesFile`tC:\x y\r.ps1" -Once)
-Check 'status window: the picked cases'' count (switches with spaces and | given whole)' (($v -match '^  case 0 of 3 ').Count -eq 1) ($v -join ' | ')
-$v = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests_status.ps1" -StatusFile "$sd\status.txt" -Title 'T' -Suite "$sd\suite.ps1" -Once)
-Check 'status window: the full suite''s case count' (($v -match '^  case 0 of 5 ').Count -eq 1) ($v -join ' | ')
+# (the menu suite's total is counted before the run, by run_tests, from the suite's own list of the cases it will play: Short,
+# picked, Full; tools\run_tests.ps1 -Totals prints what a run counts)
+$suiteFile = "$root\$($suite.Replace('/', '\'))"
+function Listed([string[]]$a) { @(& powershell -NoProfile -ExecutionPolicy Bypass -File $suiteFile -List @a | Where-Object { $_ -match '^\s{4}\S' }).Count }
+function Counted([string[]]$a) { $l = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Menus -ShowTotals @a | Where-Object { $_ -match '^menus\s+(\d+)\s*$' }); if ($l.Count) { [int]($l[0] -replace '^menus\s+', '') } else { -1 } }
+$n = Listed @('-Short'); $c = Counted @('-Short')
+Check 'the short suite''s total is its list''s count, counted before the run' ($c -eq $n -and $n -gt 0) "counted $c, listed $n"
+$pick = $(if ($fa) { 'VIDEO' } else { '^(SCHEMATICS list|SYSTEM: GAME OPTIONS)$' })
+$n = Listed @('-Only', $pick); $c = Counted @('-MenuOnly', $pick)
+Check 'the picked cases'' total (a pick with spaces and |) is the list''s count, counted before the run' ($c -eq $n -and $n -gt 0) "counted $c, listed $n"
+$n = Listed @(); $c = Counted @('-Full')
+Check 'the full suite''s total is its list''s count, counted before the run' ($c -eq $n -and $n -gt 0) "counted $c, listed $n"
 if ($fa) {
     # (a run with a stand-in for the game: the status file, the results and the record say Short or Full and why)
     $env:RUN_TESTS_FAKE_GAME = '1'
