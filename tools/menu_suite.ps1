@@ -10,8 +10,9 @@
 #   powershell -File tools\menu_suite.ps1 -WithMouse      also the mouse tests (left out by default: the suite then needs no mouse at all)
 #   powershell -File tools\menu_suite.ps1 -CasesFile <f> the groups of another cases file (tests\menu_read.ps1: the reading pass that measures rows and pages)
 #   powershell -File tools\menu_suite.ps1 -Copies 2       two copies of the game at once, side by side, each with virtual pads of its own and a
-#                                                         folder of its own (%USERPROFILE%\ac4_test_w1 / _w2): the groups in two halves, one
-#                                                         half each, the results put together in work\menu_suite.txt (each half in _w1 / _w2)
+#                                                         folder of its own (%USERPROFILE%\ac4_test_w1 / _w2): one queue of the groups, each copy
+#                                                         takes the next group whenever it is free, until none is left; the results put
+#                                                         together in work\menu_suite.txt (each copy's in _w1 / _w2)
 #   powershell -File tools\menu_suite.ps1 -Short          only the short suite: the cases marked Short (tools\menu_scope.ps1 says which, and
 #                                                         when tools\run_tests.ps1 plays it); without -Short, every case
 #
@@ -46,12 +47,15 @@ if ($Only) { $groups = @($groups | ForEach-Object { $g = $_; if ($g.Name -match 
 if ($Short) { . "$PSScriptRoot\menu_scope.ps1"; $groups = @(Select-ShortGroups $groups) }
 if ($List) { foreach ($g in $groups) { "[$($g.Name)]"; foreach ($c in $g.Cases) { "    $($c.Name)" } }; return }
 
-# --- two copies: two workers, each its own copy, pads, folder, log and half of the screen; the groups in two halves ---
+# --- two copies: two workers, each its own copy, pads, folder, log and place on the screen; one queue of the groups ---
+# (the queue: work\menu_queue holds a file for each group a worker has taken; a worker takes the next group nobody has, by
+# creating its file, which only one can do. A group is the unit: its cases start from where the case before left the screen)
 if ($Copies -eq 2 -and -not $Worker) {
     if ($WithMouse) { throw '-Copies 2 is for the pad: the mouse is one' }
     $pass = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Workers', '2')
     if ($Only) { $pass += '-Only', "`"$Only`"" }; if ($Short) { $pass += '-Short' }; if ($KeepRunning) { $pass += '-KeepRunning' }
     if ($NoRetry) { $pass += '-NoRetry' }; if ($CasesFile) { $pass += '-CasesFile', "`"$CasesFile`"" }
+    Remove-Item "$root\work\menu_queue" -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force "$root\work\menu_queue" | Out-Null
     $w = @(); $seen = @{}
     foreach ($n in 1, 2) {
         $env:NAV_COPY = "w$n"; $env:NAV_PADS_DIR = "$root\work\pads_w$n"; $env:NAV_LOG = "$env:USERPROFILE\ac4_suite_run_w$n.log"
@@ -82,9 +86,9 @@ if ($Copies -eq 2 -and -not $Worker) {
     "game launches in this run: $launches"
     exit $fails
 }
-if ($Worker) {   # (a worker's half: the first worker the first half of the groups, the second the rest, each in the file's order)
-    $half = [math]::Ceiling(@($groups).Count / $Workers)
-    $groups = @($groups | Select-Object -Skip (($Worker - 1) * $half) -First $half)
+# (a worker takes group n of the queue: $true if it is the one that got it)
+function Take-Group([int]$n) {
+    try { $fs = [IO.File]::Open("$root\work\menu_queue\$n", [IO.FileMode]::CreateNew, [IO.FileAccess]::Write); $fs.Close(); return $true } catch { return $false }
 }
 
 # The virtual pads (tools\pads.ps1): pad 1 is the game's player 1, pad 2 its player 2 (SPLIT-SCREEN). The game is started tied to them
@@ -92,7 +96,8 @@ if ($Worker) {   # (a worker's half: the first worker the first half of the grou
 # its buttons, and these press nothing anywhere else.
 # (a worker of -Copies 2 whose half has no SPLIT-SCREEN group takes one pad only: the two copies' pads and another test's must fit in
 # Windows' four controller slots)
-$padCount = if ($Worker -and -not @($groups | Where-Object { $_.Name -match '^SPLIT-SCREEN' }).Count) { 1 } else { 2 }
+# With the queue, SPLIT-SCREEN (it needs player 2's pad) is only ever taken by copy 1, so copy 2 always has one pad: three at most in all.
+$padCount = if ($Worker -eq 2 -or ($Worker -and -not @($groups | Where-Object { $_.Name -match '^SPLIT-SCREEN' }).Count)) { 1 } else { 2 }
 if (-not $List) { $script:Slots = @(Nav-PadsStart $padCount); $env:NAV_PAD = '1' }
 $gameArgsPads = "--ac4_test_pad=$($script:Slots[0])" + $(if ($padCount -eq 2) { " --ac4_test_pad2=$($script:Slots[1])" })
 function Pad2-Off { }
@@ -476,6 +481,8 @@ $flaky = New-Object System.Collections.Generic.List[string]
 $gi = 0; $retry = $false
 while ($gi -lt @($groups).Count) {
     $g = @($groups)[$gi]
+    if ($Worker -eq 2 -and $g.Name -match '^SPLIT-SCREEN') { $gi++; continue }   # (copy 1's: it has player 2's pad)
+    if ($Worker -and -not $retry -and -not (Take-Group $gi)) { $gi++; continue }   # (the queue: another copy has this group)
     $startCount = $results.Count
     Say "[$($g.Name)]$(if ($retry) { '  (second try)' })"
     $script:backYes = [bool]$g.BackYes

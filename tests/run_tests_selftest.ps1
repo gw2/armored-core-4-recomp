@@ -51,6 +51,7 @@ Check 'hold_pad.ps1 refuses a pad with no slot and writes its slot for --ac4_tes
 Check 'mp_test.ps1 uses the pads of pads.ps1 and ties its game to them' ($mt2 -match 'Nav-PadsStart 2' -and $mt2 -match '--ac4_test_pad=\$\(\$slots\[0\]\)' -and $mt2 -notmatch 'CreateXbox360Controller')
 Check 'the menu suite and the skip-intro test stop their pads in a finally' ($suiteText -match '(?s)try \{.*\} finally \{ Nav-PadsStop \}' -and (Get-Content "$root\tools\skip_intro_test.ps1" -Raw) -match '(?s)\} finally \{.*?Nav-PadsStop')
 Check 'the same-save test owns mp2''s pads (NAV_PADS_OWNER), so they live through the fight' ((Get-Content "$root\tools\same_save_test.ps1" -Raw) -match 'NAV_PADS_OWNER = "\$PID"')
+Check 'menu_suite -Copies 2: one queue of the groups, each copy takes the next free one (only one can create its file); SPLIT-SCREEN only copy 1''s' ($suiteText -match 'FileMode\]::CreateNew' -and $suiteText -match "if \(\`$Worker -and -not \`$retry -and -not \(Take-Group \`$gi\)\)" -and $suiteText -match "\`$Worker -eq 2 -and \`$g\.Name -match '\^SPLIT-SCREEN'" -and $suiteText -notmatch 'Select-Object -Skip \(\(\$Worker - 1\)')
 $rtText2 = Get-Content $rt -Raw
 Check 'after a game test run_tests stops this repository''s pads (only pads.ps1 of this repository)' ($rtText2 -match 'if \(\$t\.Game\) \{ Stop-TestPads \}' -and $rtText2 -match '\$mine = "\$root\\tools\\pads\.ps1"')
 Check 'the same-save test lets go of mp2''s pads when it ends' ((Get-Content "$root\tools\same_save_test.ps1" -Raw) -match 'Stop-Process -Id \$ids[^\r\n]*\r?\nNav-PadsStop')
