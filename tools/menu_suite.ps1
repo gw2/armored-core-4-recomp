@@ -32,7 +32,7 @@ $SeqLibrary = $true
 . "$PSScriptRoot\seq.ps1"   # (the mouse steps run in this process: Seq-Run. Before $gameArgs, which seq.ps1's own parameters would overwrite.)
 $log = $env:NAV_LOG
 $out = if ($Worker) { "$root\work\menu_suite_w$Worker.txt" } else { "$root\work\menu_suite.txt" }
-$gameArgs = "--ac4_log_mouse_menu=true --ac4_log_state=true --log_file=$($log -replace '\\', '/') --fullscreen=false"
+$gameArgs = "--ac4_log_mouse_menu=true --ac4_log_state=true --log_file=$($log -replace '\\', '/') --fullscreen=false --ac4_skip_intro=true"   # (skip intro: straight to PRESS START, no logos or opening movie)
 
 
 function ReadLog { return Nav-ReadLog $log }
