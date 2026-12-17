@@ -151,6 +151,13 @@ function Pad-Press([double]$x, [double]$y, [int]$settle, [switch]$FocusOnly) {
         $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Mission-Pane) -eq 'list') { Start-Sleep -Milliseconds 50 }
     }
     if ((Mission-Pane) -eq 'list') { $script:pressProblems += "press $x,$y`: the mission list kept the input (pane=list)"; return }
+    # (PAINT's EDIT COLOR: while the rows of its panel have the input (pane=rows) focus= still names the mode tab; B takes the input
+    # back to the tabs, as a player on the pad does)
+    for ($i = 0; $i -lt 3 -and (Last-State) -match '\bpane=rows\b'; $i++) {
+        Nav-Keys 'backspace' | Out-Null
+        $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-State) -match '\bpane=rows\b') { Start-Sleep -Milliseconds 50 }
+    }
+    if ((Last-State) -match '\bpane=rows\b') { $script:pressProblems += "press $x,$y`: the colour rows kept the input (pane=rows)"; return }
     $script:padStill = 0; $lastKey = ''
     for ($i = 0; $i -lt 24; $i++) {
         $f = Pad-Focus $btns

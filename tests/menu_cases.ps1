@@ -187,7 +187,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'KEY TYPE: the right arrow changes the value'; Steps = 'go 797,191 900'; Settle = 500; LogRx = 'state: value 2333 TYPE A' }
             @{ Name = 'KEY TYPE: the left arrow changes it back'; Steps = 'go 592,191 900'; Settle = 500; LogRx = 'state: value 2333 CUSTOM B' }
             @{ Name = 'AUTO-SIGHTING: a hover lights the row'; Steps = 'hover 400,377 700'; Log = 'focus' }
-            @{ Name = 'AUTO-SIGHTING: the right arrow changes the value'; Steps = 'go 797,377 900'; Changes = 'txt:830,363,170,28'; Settle = 500; Mark = 'c2' }
+            @{ Name = 'AUTO-SIGHTING: the right arrow changes the value'; Steps = 'go 797,377 900'; Settle = 500; LogRx = 'state: value 2334 OFF' }
             @{ Name = 'AUTO-SIGHTING: the left arrow changes it back'; Steps = 'go 592,377 900'; Settle = 500; LogRx = 'state: value 2334 ON' }
             @{ Name = 'AUTO-BOOST: a hover lights the row'; Steps = 'hover 400,437 700'; Log = 'focus' }
             @{ Name = 'AUTO-BOOST: the right arrow changes the value'; Steps = 'go 797,437 900'; Settle = 500; LogRx = 'state: value 2335 OFF' }
@@ -196,15 +196,15 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'WEAPON AUTO-SWITCH: the right arrow changes the value'; Steps = 'go 797,496 900'; Settle = 500; LogRx = 'state: value 2336 ON' }
             @{ Name = 'WEAPON AUTO-SWITCH: the left arrow changes it back'; Steps = 'go 592,496 900'; Settle = 500; LogRx = 'state: value 2336 OFF' }
             @{ Name = 'INPUT DEVICE: a hover lights the row'; Steps = 'hover 400,549 700'; Log = 'focus' }
-            @{ Name = 'INPUT DEVICE: the right arrow changes the value'; Steps = 'go 797,549 900'; Settle = 500; LogRx = 'state: value 2430 KEY \+ CON' }
-            @{ Name = 'INPUT DEVICE: the left arrow changes it back'; Steps = 'go 592,549 900'; Settle = 500; LogRx = 'state: value 2430 KEYBOARD' }
+            @{ Name = 'INPUT DEVICE: the right arrow changes the value'; Steps = 'go 797,549 900'; Settle = 500; LogRx = 'state: value 2430 KEYBOARD' }
+            @{ Name = 'INPUT DEVICE: the left arrow changes it back'; Steps = 'go 592,549 900'; Settle = 500; LogRx = 'state: value 2430 CONTROLLER' }
             @{ Name = 'VIBRATION: a hover lights the row'; Steps = 'hover 400,300 700'; Log = 'focus' }
-            @{ Name = 'VIBRATION: the left arrow lowers the bar'; Steps = 'go 454,300 900'; Settle = 500; LogRx = @('state: value 2338 49', 'state: value 2338 x750') }
-            @{ Name = 'VIBRATION: the right arrow raises it back'; Steps = 'go 1060,300 900'; Settle = 500; LogRx = @('state: value 2338 50', 'state: value 2338 x756') }
+            @{ Name = 'VIBRATION: the left arrow lowers the bar'; Steps = 'go 454,300 900'; Settle = 500; LogRx = @('state: value 2338 99', 'state: value 2338 x1034') }
+            @{ Name = 'VIBRATION: the right arrow raises it back'; Steps = 'go 1060,300 900'; Settle = 500; LogRx = @('state: value 2338 100', 'state: value 2338 x1040') }
             @{ Name = 'VIBRATION: a click near the left end of the bar sets it'; Steps = 'go 500,300 900'; Settle = 500; LogRx = @('VIBRATION bar set to [4-6]', 'state: value 2338 5', 'mouse menu: VIBRATION bar set to 5') }
             @{ Name = 'VIBRATION: a click near the right end of the bar sets it'; Steps = 'go 1030,300 900'; Settle = 500; LogRx = @('VIBRATION bar set to 9[7-9]', 'state: value 2338 98', 'mouse menu: VIBRATION bar set to 98') }
             @{ Name = 'VIBRATION: a click in the middle goes to the nearest step'; Steps = 'go 756,300 900'; Settle = 500; LogRx = @('VIBRATION bar set to (49|50|51)', 'state: value 2338 50', 'mouse menu: VIBRATION bar set to 50') }
-            @{ Name = 'INPUT DEVICE: KEYBOARD wakes the MOUSE SPEED row'; Steps = 'hover 400,549 600; go 797,549 900'; Settle = 500; LogRx = @('mouse menu: focus 2430 at \(400,549\)', 'state: value 2430 KEY \+ CON') }
+            @{ Name = 'INPUT DEVICE: KEYBOARD wakes the MOUSE SPEED row'; Steps = 'hover 400,549 600; go 797,549 900'; Settle = 500; LogRx = @('mouse menu: focus 2430 at \(400,549\)', 'state: value 2430 KEYBOARD') }
             @{ Name = 'MOUSE SPEED: a hover lights the row'; Steps = 'hover 400,596 700'; Log = 'focus' }
             @{ Name = 'MOUSE SPEED: the left arrow lowers the bar'; Steps = 'go 454,596 900'; Settle = 500; LogRx = 'state: value 2431 4' }
             @{ Name = 'MOUSE SPEED: the right arrow raises it back'; Steps = 'go 1060,596 900'; Settle = 500; LogRx = 'state: value 2431 5' }
@@ -215,7 +215,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'CANCEL keeps the screen'; Steps = 'press 731,382 1800'; Buttons = @('232F', '2331') }
             @{ Name = 'DEFAULT asks to return to default settings'; Steps = 'press 375,644 1800'; Buttons = @('6', '7'); Shot = 'ctl_default' }
             @{ Name = 'NO keeps the screen'; Steps = 'press 731,382 1800'; Buttons = @('232F', '2331') }
-            @{ Name = 'DEFAULT, YES: INPUT DEVICE goes back to CONTROLLER'; Steps = 'press 375,644 1800; press 546,382 1500'; Buttons = @('232F', '2331'); Shot = 'ctl_default_yes'; Changes = 'txt:830,535,170,28'; Settle = 600 }
+            @{ Name = 'DEFAULT, YES: INPUT DEVICE goes back to CONTROLLER'; Steps = 'press 375,644 1800; press 546,382 1500'; Buttons = @('232F', '2331'); Shot = 'ctl_default_yes'; LogRx = 'control options: DEFAULT answered YES'; Settle = 600 }
             @{ Name = 'OK returns to the SYSTEM menu'; Steps = 'press 197,644 500; waitbtn:2328,15'; Buttons = @('2328', '2400'); Shot = 'ctl_ok' }
         )
     }
@@ -551,8 +551,8 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
         Cases = @(
             @{ Short = $true; Name = 'MAIN opens EDIT COLOR with RGB, HSV and PALLET'; Steps = 'press 200,343 2500'; ButtonsNot = @('1FBA'); Shot = 'ec_open' }
             @{ Name = 'hover Red enters the rows and marks it'; Steps = 'hover 415,528 1800'; Log = 'PAINT colour rows entered'; Shot = 'ec_h_red'; LogRx = 'mouse menu: PAINT colour rows entered' }
-            @{ Name = 'hover Green moves the mark'; Steps = 'hover 415,580 1800'; Changes = '325,554,584,50'; Shot = 'ec_h_green' }
-            @{ Name = 'hover Blue moves the mark'; Steps = 'hover 415,631 1800'; Changes = '325,605,584,50'; Shot = 'ec_h_blue' }
+            @{ Name = 'hover Green moves the mark'; Steps = 'hover 415,580 1800'; LogRx = 'state: paint colour mode 0 row 1FE1'; Shot = 'ec_h_green' }
+            @{ Name = 'hover Blue moves the mark'; Steps = 'hover 415,631 1800'; LogRx = 'state: paint colour mode 0 row 1FE2'; Shot = 'ec_h_blue' }
             @{ Name = 'hover the HSV tab lights the tabs again'; Steps = 'hover 394,476 1800'; Log = 'PAINT colour mode tabs entered'; Shot = 'ec_h_tabs'; LogRx = 'mouse menu: focus 0 at \(394,476\)' }
             @{ Name = 'a far click lands at once (the right end of Red)'; Steps = 'hover 415,528 800; go 590,528 250'; AllowMiss = $true; Shot = 'ec_instant'; LogRx = @('mouse menu: PAINT colour rows entered', 'mouse menu: PAINT slider row 0 clicked at 590') }
             @{ Name = 'and the value does not go on moving afterwards'; Steps = 'wait 3000'; NoLogRx = '(state: value |state: list |mouse menu: (list row|colour set|page dot|part picker arrow|tuning bar|VIBRATION bar|PAINT slider|page turn|controller configuration category|BRIGHTNESS bar|image grid tile)|keyboard keys:|control options:)' }
@@ -561,12 +561,12 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'a click near the right end of the Blue bar sets it'; Steps = 'go 580,631 1500'; Settle = 500; Shot = 'ec_blue'; AllowMiss = $true; LogRx = 'mouse menu: PAINT slider row 2 clicked at 580' }
             @{ Name = 'the Red right arrow steps the value'; Steps = 'go 612,528 1200'; Settle = 500; Shot = 'ec_rr'; AllowMiss = $true; LogRx = 'mouse menu: PAINT slider row 0 clicked at 612' }
             @{ Name = 'the Red left arrow steps it back'; Steps = 'go 218,528 1200'; Settle = 500; Shot = 'ec_rl'; AllowMiss = $true; LogRx = 'mouse menu: PAINT slider row 0 clicked at 218' }
-            @{ Name = 'HSV changes the rows to hue, saturation and value'; Steps = 'press 394,476 1500'; Changes = '330,515,100,28'; Settle = 500; Mark = 'ecm'; Shot = 'ec_hsv' }
+            @{ Name = 'HSV changes the rows to hue, saturation and value'; Steps = 'press 394,476 1500'; Settle = 500; LogRx = 'state: paint colour mode 1 row 1FE3'; Shot = 'ec_hsv' }
             @{ Name = 'a click on the first HSV bar sets it'; Steps = 'go 415,528 1500'; Settle = 500; Shot = 'ec_hsv_bar'; AllowMiss = $true; LogRx = 'mouse menu: PAINT slider row 0 clicked at 416' }
-            @{ Name = 'PALLET shows the grid of color tiles'; Steps = 'press 493,476 2000'; Changes = '330,500,600,160'; Shot = 'ec_pallet' }
-            @{ Name = 'RGB brings the three rows back'; Steps = 'press 296,476 1800'; Changes = '330,500,600,160'; Shot = 'ec_rgb' }
-            @{ Name = 'the mode right arrow goes to HSV'; Steps = 'go 561,476 1500'; Changes = '330,515,100,28'; Settle = 500; Mark = 'ecm2'; AllowMiss = $true; Shot = 'ec_mr' }
-            @{ Name = 'the mode left arrow goes back to RGB'; Steps = 'go 229,476 1500'; Changes = '330,515,100,28'; Settle = 500; Back = 'ecm2'; AllowMiss = $true; Shot = 'ec_ml' }
+            @{ Name = 'PALLET shows the grid of color tiles'; Steps = 'press 493,476 2000'; LogRx = 'state: paint colour mode 2 row'; Shot = 'ec_pallet' }
+            @{ Name = 'RGB brings the three rows back'; Steps = 'press 296,476 1800'; LogRx = 'state: paint colour mode 0 row 1FE0'; Shot = 'ec_rgb' }
+            @{ Name = 'the mode right arrow goes to HSV'; Steps = 'go 561,476 1500'; Settle = 500; AllowMiss = $true; LogRx = @('mouse menu: PAINT mode arrow right', 'state: paint colour mode 1 row 1FE3'); Shot = 'ec_mr' }
+            @{ Name = 'the mode left arrow goes back to RGB'; Steps = 'go 229,476 1500'; Settle = 500; AllowMiss = $true; LogRx = @('mouse menu: PAINT mode arrow left', 'state: paint colour mode 0 row 1FE0'); Shot = 'ec_ml' }
             @{ Name = 'B returns to the ALL list'; Steps = 'wait 100'; BackTo = '1FBA' }
             @{ Name = 'SUB opens EDIT COLOR'; Steps = 'press 200,397 2500'; ButtonsNot = @('1FBB'); Shot = 'ec_SUB' }
             @{ Name = 'SUB: a click on the Red bar sets it'; Steps = 'go 415,528 1500'; Settle = 500; AllowMiss = $true; LogRx = @('mouse menu: PAINT colour rows entered', 'mouse menu: PAINT slider row 0 clicked at 416') }
@@ -600,8 +600,8 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'the up arrow steps it back'; Steps = 'hover 200,218 600; go 200,218 1500'; Log = 'image list arrow up'; AllowMiss = $true; Shot = 'dc_au' }
             @{ Name = 'a click on a tile opens SELECT / MOVE / LEVEL UP / LEVEL DOWN / REMOVE'; Steps = 'go 200,380 2500'; Buttons = @('2B0C', '2B0D', '2B0E', '2B0F', '2B10'); Shot = 'dc_menu' }
             @{ Name = 'the tile menu: every button takes the focus on hover'; HoverAll = $true }
-            @{ Name = 'B closes the tile menu'; Steps = 'pad:backspace,wait:2'; Changes = '630,225,215,330'; Shot = 'dc_menu_b' }
-            @{ Name = 'B leaves the image list for the parts'; Steps = 'pad:backspace,wait:2'; Changes = '370,175,110,28'; Shot = 'dc_parts' }
+            @{ Name = 'B closes the tile menu'; Steps = 'pad:backspace,wait:2'; LogRx = '(?ms)state: image screen step 2.*state: image screen step 0'; Shot = 'dc_menu_b' }
+            @{ Name = 'B leaves the image list for the parts'; Steps = 'pad:backspace,wait:2'; LogRx = 'state: menu focus 2AF8 '; Shot = 'dc_parts' }
             @{ Name = 'REMOVE ALL asks to remove every decal'; Steps = 'press 200,600 2500'; Buttons = @('6', '7'); Shot = 'dc_ra' }
             @{ Name = 'NO keeps them'; Steps = 'wait 600; press 731,382 1800'; ButtonsNot = @('6'); Shot = 'dc_ra_no' }
             @{ Name = 'B returns to the PAINT menu'; Steps = 'wait 100'; BackTo = '1F40' }
@@ -887,10 +887,10 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'hover row 4 (9A) focuses it and shows its part'; Steps = 'hover 190,369 1200'; Shot = 'stm_h4'; LogRx = @('mouse menu: focus 9A at', 'mouse menu: focus 9A at \(190,369\)') }
             @{ Name = 'hover REMOVE ALL (9B) focuses it'; Steps = 'hover 200,416 800'; LogRx = 'mouse menu: focus 9B at'; Shot = 'stm_h5' }
             @{ Name = 'hover >>TUNE (9C) focuses it'; Steps = 'hover 200,465 800'; LogRx = 'mouse menu: focus 9C at'; Shot = 'stm_h6' }
-            @{ Name = 'the slot selector: the right arrow (from a row) shows the next group'; Steps = 'go 289,177 1800'; Settle = 600; Shot = 'stm_g1'; LogRx = @('mouse menu: focus 0 at \(289,177\)', 'mouse menu: focus 0 at \(289,177\)') }
-            @{ Name = 'the slot selector: the right arrow again renames the rows'; Steps = 'go 289,177 1800'; Settle = 600; Shot = 'stm_g2'; LogRx = @('mouse menu: focus 0 at \(289,177\)', 'mouse menu: focus 0 at \(289,177\)') }
-            @{ Name = 'the slot selector: the left arrow steps back'; Steps = 'go 110,177 1800'; Changes = '325,205,190,180'; Settle = 600; AllowMiss = $true; Shot = 'stm_g3' }
-            @{ Name = 'the slot selector: the left arrow comes back to the first group'; Steps = 'go 110,177 1800'; Changes = '355,165,140,25'; Settle = 600; AllowMiss = $true; Shot = 'stm_g0' }
+            @{ Name = 'the slot selector: the right arrow (from a row) shows the next group'; Steps = 'go 289,177 1800'; Settle = 600; Shot = 'stm_g1'; LogRx = @('STABILIZER group selector arrow -> key 5813', 'garage_page=3 garage_focus=443 ') }
+            @{ Name = 'the slot selector: the right arrow again renames the rows'; Steps = 'go 289,177 1800'; Settle = 600; Shot = 'stm_g2'; LogRx = @('STABILIZER group selector arrow -> key 5813', 'garage_page=3 garage_focus=445 ') }
+            @{ Name = 'the slot selector: the left arrow steps back'; Steps = 'go 110,177 1800'; Settle = 600; LogRx = @('STABILIZER group selector left arrow -> key 5812', 'garage_page=3 garage_focus=443 '); Shot = 'stm_g3' }
+            @{ Name = 'the slot selector: the left arrow comes back to the first group'; Steps = 'go 110,177 1800'; Settle = 600; LogRx = @('STABILIZER group selector left arrow -> key 5812', 'garage_page=3 garage_focus=442 '); Shot = 'stm_g0' }
             @{ Name = 'hover row 2 opens the part window'; Steps = 'hover 190,268 1500'; Shot = 'stm_pw'; LogRx = 'mouse menu: focus 98 at \(190,268\)' }
             @{ Name = 'the part window: the right arrow shows the next option'; Steps = 'go 693,578 1500'; LogRx = 'STABILIZER part window arrow right'; Changes = 'txt:950,540,470,135'; Settle = 500; Mark = 'pw1'; AllowMiss = $true; Shot = 'stm_pwr' }
             @{ Name = 'the part window: the left arrow shows the equipped one again'; Steps = 'go 412,578 1500'; LogRx = 'STABILIZER part window arrow left'; Changes = 'txt:950,540,470,135'; Settle = 500; Back = 'pw1'; AllowMiss = $true; Shot = 'stm_pwl' }

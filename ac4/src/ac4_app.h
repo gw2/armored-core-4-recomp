@@ -245,7 +245,11 @@ class Ac4App : public rex::ReXApp {
       rex::cvar::SetFlagByName("gpu_plugin", "xenos");
     }
 
-    if (REXCVAR_GET(user_data_root).empty()) {
+    if (!REXCVAR_GET(user_data_root).empty()) {
+      // A data folder given on the command line (the test copies, tools\nav.ps1) keeps its settings file there too: without this the
+      // copies' OK in a settings screen wrote the file beside the executable, which every copy and every later run then read.
+      paths.config_path = std::filesystem::path(REXCVAR_GET(user_data_root)) / paths.config_path.filename();
+    } else {
       if (auto user_root = Ac4UserDataRoot(); !user_root.empty()) {
         std::filesystem::create_directories(user_root, ec);
         if (!ec) {

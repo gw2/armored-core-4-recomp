@@ -916,7 +916,7 @@ static uint32_t StabFocusDialog(const uint8_t* base) {
   // The dialog of that vtable that holds the group selector's control (id 0x442) and is in the game's list of open dialogs (one
   // is built per group, and the others stay in memory).
   uint32_t last = 0;
-  for (const auto& [d, list] : Ac4AllDialogs()) {
+  for (const auto& [list, d] : Ac4AllDialogs()) {
     (void)list;
     if (Load32(base, d) != 0x82023508) continue;
     const uint32_t arr = Load32(base, d + 0x18), cnt = Load32(base, d + 0x1C);
@@ -1123,6 +1123,32 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
   }
   if (REXCVAR_GET(ac4_log_state)) {
+    // For the menu test suite: EDIT COLOR changes that no focus or value line shows, one line when they change: its mode (+0x148:
+    // 0 RGB, 1 HSV, 2 PALLET) and the row the mark is on, the focused button of the mode's panel (+0x138 RGB, +0x13C HSV, +0x140
+    // PALLET): "state: paint colour mode <n> row <id>".
+    static std::string s_colour = "-";
+    std::string colour = "-";
+    for (const auto& [list, d] : Ac4AllDialogs()) {
+      (void)list;
+      if (!PlausibleGuestPointer(d) || Load32(base, d) != 0x82023FD0) continue;
+      const uint32_t mode = Load32(base, d + 0x148);
+      const uint32_t panel = mode < 3 ? Load32(base, d + 0x138 + 4 * mode) : 0;
+      const uint32_t pf = PlausibleGuestPointer(panel) ? Load32(base, panel + 0x68) : 0;
+      colour = fmt::format("{} row {:X}", mode, PlausibleGuestPointer(pf) ? Load32(base, pf + 4) : 0);
+    }
+    if (colour != s_colour && colour != "-") REXLOG_INFO("[ac4] state: paint colour mode {}", colour);
+    s_colour = colour;
+    // The DECAL / EMBLEM image screen's step (its scene, 82028090, +0x28: 0 on the image list, 1 with a tile's menu (SELECT, MOVE, ...)
+    // open, 2 while that menu closes): "state: image screen step <n>". (Closing the tile menu changes no focus or button the other lines show.)
+    {
+      static int s_step = -1;
+      const uint32_t sc = g_image_scene.load();
+      const int step = PlausibleGuestPointer(sc) && Load32(base, sc) == 0x82028090u ? int(Load32(base, sc + 0x28)) : -1;
+      if (step != s_step && step >= 0) REXLOG_INFO("[ac4] state: image screen step {}", step);
+      s_step = step;
+    }
+  }
+  if (REXCVAR_GET(ac4_log_state)) {
     // For the menu test suite (tools\menu_suite.ps1): one line whenever the screen's state changes, so a test can read where the
     // game is (the top dialog, and on the garage screen the page and the page's focused button) instead of guessing from pixels.
     static uint32_t s_top = 1, s_page = 99, s_focus = 1, s_top_focus = 1, s_title = 1;
@@ -1165,7 +1191,10 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     // (pane: which pane of the mission menu has the input, the mission list or the buttons; the buttons dialog's own focus
     // (focus=) still names its last button while the list has the input)
-    const int pane = g_mission_pane.load();
+    // (and which part of PAINT's EDIT COLOR has it: its mode tabs or the rows of the mode's panel (+0x14C: 0 the tabs, 1 the rows); the
+    // dialog's focus= stays on the tab while the rows have the input)
+    int pane = g_mission_pane.load();
+    if (PlausibleGuestPointer(top) && Load32(base, top) == 0x82023FD0) pane = Load32(base, top + 0x14C) == 1 ? 3 : 2;
     static int s_pane = -2;
     if (top != s_top || page_no != s_page || focus_id != s_focus || top_focus != s_top_focus || title_focus != s_title || pane != s_pane) {
       s_pane = pane;
@@ -1175,7 +1204,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       s_page = page_no;
       s_focus = focus_id;
       REXLOG_INFO("[ac4] state: top={:08X} top_vtable={:08X} garage_page={} garage_focus={:X} title={:X} pane={} focus={:X}", top, top ? Load32(base, top) : 0,
-                  page_no == 99 ? -1 : int(page_no), focus_id, title_focus, pane == 0 ? "list" : pane == 1 ? "buttons" : "-", top_focus);
+                  page_no == 99 ? -1 : int(page_no), focus_id, title_focus, pane == 0 ? "list" : pane == 1 ? "buttons" : pane == 2 ? "tabs" : pane == 3 ? "rows" : "-", top_focus);
     }
   }
   {

@@ -58,7 +58,7 @@ using Bytes = std::vector<uint8_t>;
 
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 29";
+constexpr char kStamp[] = "ac4-system-menu-patch 30";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -991,6 +991,17 @@ bool AddControlRows(Layout& layout) {
     Object& o = objects[find(name)];
     if (o.ctrl.size() < 12 || Be32(o.ctrl, 8) != 0x2336) return false;
     Put32(o.ctrl, 8, kAc4ControlRowButtonBase + kAc4ControlRowCount - 1);
+  }
+  // Their links sideways (words 4 and 5: left, right). OK's right and DEFAULT's left are 150, "the nearest control that way": the
+  // game scores each control by its distance from the button's corner and how far off the direction it lies, and with the new rows
+  // just above the buttons, MOUSE SPEED's corner (11 to the right of OK's, 50 up) beat DEFAULT's (177 to the right): Right on OK went
+  // up to MOUSE SPEED. Found by the menu test suite. The two buttons now name each other, as their other sides already do.
+  {
+    Object& ok = objects[find(u"OK")];
+    Object& def = objects[find(u"DEFAULT")];
+    if (ok.ctrl.size() < 24 || def.ctrl.size() < 24 || Be32(ok.ctrl, 20) != 150 || Be32(def.ctrl, 16) != 150) return false;
+    Put32(ok.ctrl, 20, Be32(def.ctrl, 0));
+    Put32(def.ctrl, 16, Be32(ok.ctrl, 0));
   }
 
   struct Part {
