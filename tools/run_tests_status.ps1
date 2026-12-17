@@ -258,7 +258,7 @@ $timer.Add_Tick({
                 Add-Text ('{0,-16} {1,-8} ' -f $r.Name, $r.State) $c $fn
                 $nums = "$($r.Done)" -split ' / '
                 if ($nums.Count -eq 3) {
-                    Add-Text $nums[0] $cPass $fn; Add-Text ' / ' $cText $mono; Add-Text $nums[1] $cFail $fn; Add-Text ' / ' $cText $mono; Add-Text $nums[2] $cText $fn
+                    Add-Text $nums[0] $cPass $fn; Add-Text ' / ' $cText $mono; Add-Text $nums[1] $(if ([int]$nums[1]) { $cFail } else { $cText }) $fn; Add-Text ' / ' $cText $mono; Add-Text $nums[2] $cText $fn
                     Add-Text (' ' * [math]::Max(1, 24 - "$($r.Done)".Length)) $cText $mono
                 } else { Add-Text ('{0,-23} ' -f $r.Done) $cText $mono }
                 Add-Text (('{0,-8}  {1}' -f $r.Time, $r.Why) + "`n") $cText $mono   # (TIME and NOTE always white)
