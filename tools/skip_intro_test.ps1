@@ -35,6 +35,7 @@ function Shot([int]$id, [string]$name) { $env:NAV_PID = "$id"; Nav-Shot "skip_in
 # Each copy has a virtual pad of its own and listens to no other controller (--ac4_test_pad): pad 1 is ON's, pad 2 OFF's.
 $slots = Nav-PadsStart 2
 $env:NAV_PAD = '1'
+try {   # (the pads are stopped however this ends: the finally below)
 $copies = [ordered]@{ on = @('--ac4_skip_intro=true', "--ac4_test_pad=$($slots[0])"); off = @("--ac4_test_pad=$($slots[1])") }
 $procs = @{}
 foreach ($k in $copies.Keys) {
@@ -89,8 +90,10 @@ Result 'ON: START on the pad reaches the title menu' ([bool]$menu) $(if ($menu) 
 Result 'OFF (default): the opening movie still plays' ([bool]$movieOff) $(if ($movieOff) { "opened after {0:N1} s" -f $movieOff } else { "not within $Seconds s" })
 Result 'OFF (default): nothing skipped by the option' (-not (Has $off 'intro: (opening movie|logo scene \w+) skipped')) ''
 
-foreach ($p in $procs.Values) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
-Nav-PadsStop
+} finally {
+    foreach ($p in @($procs.Values)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    Nav-PadsStop
+}
 $text = @("skip_intro_test $(Get-Date -Format 'yyyy-MM-dd HH:mm')") + $results
 $text | Set-Content $out
 $text

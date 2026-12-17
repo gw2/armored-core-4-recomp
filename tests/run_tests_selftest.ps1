@@ -41,7 +41,16 @@ Check '-Copies 2 gives the menu suite -Copies 2 (two copies, pads of their own)'
 $suiteText = Get-Content "$root\tools\menu_suite.ps1" -Raw
 Check 'menu_suite -Copies 2: each copy its own folder, pads, log and half of the screen; no mouse' ($suiteText -match 'NAV_COPY = "w\$n"' -and $suiteText -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\$n"' -and $suiteText -match 'ac4_suite_run_w\$n\.log' -and $suiteText -match 'NAV_PLACE_LEFT' -and $suiteText -match "-Copies 2 is for the pad")
 Check 'a pad with no controller slot (255) is refused, and its pads are stopped' ((Get-Content "$root\tools\nav.ps1" -Raw) -match '(?s)function Nav-PadsStart.*?\$_ -lt 0 -or \$_ -gt 3.*?Nav-PadsStop\s*\r?\n\s*throw')
-Check 'the menu suite stops its pads on every way out' (@([regex]::Matches($suiteText, 'exit 99')).Count -eq @([regex]::Matches($suiteText, 'Nav-PadsStop; exit 99')).Count -and $suiteText -match 'Nav-PadsStop\s*\r?\nexit \$fail')
+Check 'the menu suite stops its pads on every way out' (@([regex]::Matches($suiteText, 'exit 99')).Count -eq @([regex]::Matches($suiteText, 'Nav-PadsStop; exit 99')).Count -and $suiteText -match 'finally \{ Nav-PadsStop \}\s*\r?\nexit \$fail')
+$padsText = Get-Content "$root\tools\pads.ps1" -Raw; $navText3 = Get-Content "$root\tools\nav.ps1" -Raw
+Check 'the pads quit by themselves when their owner is gone (pads.ps1 -Owner, given by Nav-PadsStart)' ($padsText -match '\[int\]\$Owner = 0' -and $padsText -match 'Get-Process -Id \$Owner' -and $navText3 -match "'-Owner', \$\(if \(\$env:NAV_PADS_OWNER\)")
+Check 'the one-pad path (Nav-PadConnect) refuses a pad with no controller slot' ($navText3 -match '(?s)function Nav-PadConnect.*?UserIndex.*?\$slot -gt 3.*?throw')
+Check 'Nav-Stop closes only test copies (a test folder or a test pad), never every ac4.exe' ($navText3 -match '(?s)function Nav-Stop \{.*?ac4_test_\[A-Za-z0-9\]\+\|--ac4_test_pad=' -and $navText3 -notmatch 'Get-Process \$script:Game -ErrorAction SilentlyContinue \| Stop-Process')
+$hp = Get-Content "$root\tools\hold_pad.ps1" -Raw; $mt2 = Get-Content "$root\tools\mp_test.ps1" -Raw
+Check 'hold_pad.ps1 refuses a pad with no slot and writes its slot for --ac4_test_pad' ($hp -match '\$slot -gt 3' -and $hp -match 'padhold_slot\.txt')
+Check 'mp_test.ps1 uses the pads of pads.ps1 and ties its game to them' ($mt2 -match 'Nav-PadsStart 2' -and $mt2 -match '--ac4_test_pad=\$\(\$slots\[0\]\)' -and $mt2 -notmatch 'CreateXbox360Controller')
+Check 'the menu suite and the skip-intro test stop their pads in a finally' ($suiteText -match '(?s)try \{.*\} finally \{ Nav-PadsStop \}' -and (Get-Content "$root\tools\skip_intro_test.ps1" -Raw) -match '(?s)\} finally \{.*?Nav-PadsStop')
+Check 'the same-save test owns mp2''s pads (NAV_PADS_OWNER), so they live through the fight' ((Get-Content "$root\tools\same_save_test.ps1" -Raw) -match 'NAV_PADS_OWNER = "\$PID"')
 $rtText2 = Get-Content $rt -Raw
 Check 'after a game test run_tests stops this repository''s pads (only pads.ps1 of this repository)' ($rtText2 -match 'if \(\$t\.Game\) \{ Stop-TestPads \}' -and $rtText2 -match '\$mine = "\$root\\tools\\pads\.ps1"')
 Check 'the same-save test lets go of mp2''s pads when it ends' ((Get-Content "$root\tools\same_save_test.ps1" -Raw) -match 'Stop-Process -Id \$ids[^\r\n]*\r?\nNav-PadsStop')

@@ -135,7 +135,7 @@ function Nav-PadServerAlive {
 $script:PadsDir = if ($env:NAV_PADS_DIR) { $env:NAV_PADS_DIR } else { "$script:Root\work\pads" }   # (NAV_PADS_DIR: the pads of one of two copies of a run, tools\menu_suite.ps1 -Copies 2)
 function Nav-PadsStart([int]$Count = 2) {
     Nav-PadsStop
-    Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\pads.ps1`"", '-Count', $Count, '-Dir', "`"$script:PadsDir`""
+    Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\pads.ps1`"", '-Count', $Count, '-Dir', "`"$script:PadsDir`"", '-Owner', $(if ($env:NAV_PADS_OWNER) { $env:NAV_PADS_OWNER } else { "$PID" })   # (NAV_PADS_OWNER: a caller that needs the pads after this script ends, tools\same_save_test.ps1)
     $end = (Get-Date).AddSeconds(20)
     while (-not (Test-Path "$script:PadsDir\slots.txt") -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }
     $slots = @(Get-Content "$script:PadsDir\slots.txt" -ErrorAction SilentlyContinue | ForEach-Object { [int]$_ })
@@ -191,6 +191,12 @@ function Nav-PadConnect {
     $script:PadClient = New-Object Nefarius.ViGEm.Client.ViGEmClient
     $script:Pad = $script:PadClient.CreateXbox360Controller()
     $script:Pad.Connect()
+    $slot = -1; $end = (Get-Date).AddSeconds(5)
+    while ($slot -lt 0 -and (Get-Date) -lt $end) { try { $slot = $script:Pad.UserIndex } catch { Start-Sleep -Milliseconds 100 } }
+    if ($slot -lt 0 -or $slot -gt 3) {   # (255: Windows gave it no controller slot, all four are taken)
+        $script:Pad.Disconnect(); $script:Pad = $null
+        throw "the virtual pad got no controller slot ($slot): Windows has four, and other pads hold them"
+    }
     Start-Sleep -Milliseconds 800     # the game notices a new pad on its next poll
 }
 function Nav-PadDisconnect {
@@ -247,9 +253,13 @@ function Nav-Game {
     if ($c) { return Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue }
 }
 
+# (only test copies: started on a test folder (ac4_test_*, Nav-TestData) or tied to a test pad (--ac4_test_pad). A copy the player
+# started himself, or one of another run's named copies (NAV_COPY), is never closed here)
 function Nav-Stop {
     if ($env:NAV_COPY) { Nav-CopyProcs | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; $script:CopyPid = 0; return }
-    Get-Process $script:Game -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-CimInstance Win32_Process -Filter "Name='$script:Game.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match 'ac4_test_[A-Za-z0-9]+|--ac4_test_pad=' -and $_.CommandLine -notmatch 'ac4_test_w\d' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
 # The tests never play from the player's own folder (Saved Games\Armored Core 4: saves, settings, online identity): every

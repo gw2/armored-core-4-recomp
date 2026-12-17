@@ -7,6 +7,7 @@ param([switch]$Lan, [string]$Server = '', [int]$MatchMinutes = 7)
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $Lan -and -not $Server) { throw 'give -Lan or -Server' }
 $mp = @('-SameSave', '-Ready', '-Fight') + $(if ($Lan) { @('-Lan') } else { @('-Online', '-Server', $Server) })
+$env:NAV_PADS_OWNER = "$PID"   # (mp2.ps1's pads hold the fight after mp2 has returned: they are this script's, and quit when it ends)
 $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\mp2.ps1" @mp 2>&1
 $out | ForEach-Object { "  $_" }
 $fail = @()

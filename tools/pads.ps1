@@ -6,7 +6,9 @@
 #                             <n>.press   "Button ms": pressed once, then the file is gone
 #                             <n>.hold    "LX LY RX RY LT RT [Button,Button]": held until it changes (sticks -32768..32767, triggers 0..255)
 #                             quit        ends it
-param([int]$Count = 2, [string]$Dir = "$(Split-Path $PSScriptRoot -Parent)\work\pads")
+#   -Owner <pid>  the script the pads are for: once that process is gone the pads quit by themselves (a test that failed,
+#                 was stopped or forgot to stop them holds no controller slot afterwards). 0: only "quit" ends them.
+param([int]$Count = 2, [string]$Dir = "$(Split-Path $PSScriptRoot -Parent)\work\pads", [int]$Owner = 0)
 $root = Split-Path $PSScriptRoot -Parent
 Add-Type -Path "$root\work\vigem\lib\netstandard2.0\Nefarius.ViGEm.Client.dll"
 New-Item -ItemType Directory -Force $Dir | Out-Null
@@ -25,7 +27,9 @@ for ($n = 1; $n -le $Count; $n++) {
 Set-Content "$Dir\slots.txt" ($pads | % { $_.Slot }) -Encoding ascii
 $parent = $PID
 try {
+    $lastLook = Get-Date
     while (-not (Test-Path "$Dir\quit")) {
+        if ($Owner -and ((Get-Date) - $lastLook).TotalSeconds -ge 1) { $lastLook = Get-Date; if (-not (Get-Process -Id $Owner -ErrorAction SilentlyContinue)) { break } }   # (the owner is gone)
         for ($i = 0; $i -lt $pads.Count; $i++) {
             $p = $pads[$i]; $n = $i + 1
             $press = "$Dir\$n.press"

@@ -462,7 +462,8 @@ $results = New-Object System.Collections.Generic.List[object]
 $summary = New-Object System.Collections.Generic.List[string]
 function Say([string]$s) { Write-Host $s; $summary.Add($s) }
 
-# (every way out stops this suite's pads, so none is left holding a controller slot)
+# (every way out stops this suite's pads, so none is left holding a controller slot: also an error, by the finally at the end)
+try {
 if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not start'; Nav-PadsStop; exit 99 } }
 if (-not (Nav-Game)) { Say 'no game running'; Nav-PadsStop; exit 99 }
 $hub = Last-State
@@ -594,5 +595,5 @@ Say "game launches in this run: $script:launches$(if ($script:plannedRestarts) {
 Say ("`n{0} cases, {1} passed, {2} failed, {4} skipped ({3:N0} s)" -f $results.Count, ($results.Count - $fail), $fail, ((Get-Date) - $t0).TotalSeconds, $script:skipped)
 $summary | Set-Content -Path $out -Encoding utf8
 if (-not $KeepRunning -and -not $NoBoot) { Nav-Stop }
-Nav-PadsStop
+} finally { Nav-PadsStop }
 exit $fail
