@@ -10,7 +10,7 @@
 #   ... -NoForm        without the connect form (the server and port settings are used at once)
 #   ... -Trust         -Server without the fingerprint: each copy answers the question about it
 #   ... -Ready         then READY on both and START: the match (-Fight: both pads forward and firing once it starts, so that it ends sooner)
-#   ... -Mouse         the old way, with the mouse, for tests of the mouse: do not touch it meanwhile
+#   ... -Mouse         with the mouse, for tests of the mouse: each copy's own (--ac4_test_input), never the person's pointer
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1152x648 (game area), side by side in the test layout's row (tools\nav.ps1), and need not be in front.
 param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [int]$JoinWait = 30, [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
@@ -105,6 +105,9 @@ if ($DefaultA) { $extraA += "--user_data_root=$user/ac4_prof_a", "--log_file=$us
 . "$PSScriptRoot\ac4_pad.ps1"
 $slots = if ($Mouse) { @(-1, -1) } else { Nav-PadsStart 2 }
 $extraA += "--ac4_test_pad=$($slots[0])"; $extraB += "--ac4_test_pad=$($slots[1])"
+# (and a mouse and keyboard of its own, --ac4_test_input: the real ones are ignored; -Mouse drives these, never the person's pointer)
+foreach ($c in 'a', 'b') { New-Item -ItemType Directory -Force "$root\work\input_mp2$c" | Out-Null }
+$extraA += "--ac4_test_input=`"$($root -replace '\\', '/')/work/input_mp2a`""; $extraB += "--ac4_test_input=`"$($root -replace '\\', '/')/work/input_mp2b`""
 if (-not $DefaultA) { $extraA += "--log_file=`"$($root -replace '\\','/')/ac4/run.log`"", '--log_level=debug' }   # (on the player's own settings the log would be with the saves)
 $a = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + "--ac4_net_ip=$ipA" + $extraA)
 $b = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + "--user_data_root=$user/ac4_prof_b", "--log_file=$user/ac4_prof_b/b.log", '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', "--ac4_net_ip=$ipB" + $(if (-not ($Lan -or $Online)) { '--ac4_xuid_offset=1' }) + $extraB)

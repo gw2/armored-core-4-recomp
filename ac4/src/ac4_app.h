@@ -36,6 +36,7 @@
 #include "ac4_keys_menu.h"
 #include "ac4_mouse_look.h"
 #include "ac4_mouse_menu.h"
+#include "ac4_test_input.h"
 #include "ac4_menu_patch.h"
 #include "ac4_regulations.h"
 #include "ac4_relaunch.h"
@@ -484,6 +485,7 @@ class Ac4App : public rex::ReXApp {
     // start the game again, then close this copy.
     window()->AddInputListener(&key_capture_, 1000);
     window()->AddInputListener(Ac4MouseMenuListener(), 1100);
+    Ac4TestInputStart(window(), [this](std::function<void()> f) { app_context().CallInUIThread(std::move(f)); });  // (testing, ac4_test_input: this copy's own mouse and keyboard; nothing without the setting)
     Ac4MouseMenuSetHost({[this]() -> std::pair<uint32_t, uint32_t> {
       return window() ? std::make_pair(window()->GetActualPhysicalWidth(), window()->GetActualPhysicalHeight())
                       : std::make_pair(0u, 0u);

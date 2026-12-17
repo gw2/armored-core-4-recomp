@@ -25,15 +25,10 @@ function WaitTop($id, $stableMs = 700, $timeoutS = 6) {
 function LogCount($pat) { @(Select-String -Path $log -Pattern $pat -ErrorAction SilentlyContinue).Count }
 function Go($x, $y, $right = $false, $settle = 700, $waitFor = '', $waitMore = 900) {
     $m = if ($waitFor) { LogCount $waitFor } else { 0 }
-    $r = Nav-Rect; $w = $r.R - $r.L; $h = $r.B - $r.T
-    $scale = [math]::Min($w / 1280.0, $h / 720.0)
-    $sx = [int]($r.L + ($w - 1280 * $scale) / 2 + $x * $scale); $sy = [int]($r.T + ($h - 720 * $scale) / 2 + $y * $scale)
+    $c = Nav-ClientPoint $x $y
     $n = Clicks
-    [Drv]::SetForegroundWindow((Nav-Game).MainWindowHandle) | Out-Null
-    for ($i = 1; $i -le 3; $i++) { [NMs.Ms]::SetCursorPos($sx - 6 + 2 * $i, $sy - 6 + 2 * $i) | Out-Null; Start-Sleep -Milliseconds 25 }
-    [NMs.Ms]::SetCursorPos($sx, $sy) | Out-Null; Start-Sleep -Milliseconds 150     # the hover lands first
-    if ($right) { [NMs.Ms]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50; [NMs.Ms]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero) }
-    else { [NMs.Ms]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50; [NMs.Ms]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+    # (the copy's own mouse, --ac4_test_input: the person's pointer is never moved, the window need not be in front)
+    Nav-Input @("move $($c[0]) $($c[1])", 'wait 150', "click $(if ($right) { 'right' } else { 'left' })") | Out-Null
     $e = (Get-Date).AddSeconds(4)
     while ((Get-Date) -lt $e -and (Clicks) -le $n) { Start-Sleep -Milliseconds 40 }
     if ($waitFor) {   # a dialog that fades in ignores presses until it is up: wait for it to open, then a moment more
@@ -43,10 +38,8 @@ function Go($x, $y, $right = $false, $settle = 700, $waitFor = '', $waitMore = 9
     }
     Start-Sleep -Milliseconds $settle
 }
-$old = [Windows.Forms.Cursor]::Position
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag mt -KeepRunning -GameArgs $GameArgs | Select-Object -Last 1
 Go 1119 424 $false 2500   # ACSIS (the screen loads)
 Go 180 234 $false 2600   # ASSEMBLY (the prompt fades in; it flickers in the dialog list, so wait a fixed time)
 Go 546 397 $false 1500    # YES (create a copy; the copy dialog opens)
 Go 644 484 $false 2200    # OK (the copy dialog); the screen loads
-[NMs.Ms]::SetCursorPos($old.X, $old.Y) | Out-Null

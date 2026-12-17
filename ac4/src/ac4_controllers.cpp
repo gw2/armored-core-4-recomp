@@ -24,6 +24,7 @@
 #include <rex/logging.h>
 
 #include "ac4_regulations.h"
+#include "ac4_test_input.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -77,6 +78,9 @@ class Ac4DeviceAssignment final : public rex::input::DeviceAssignment {
       constexpr uint32_t kXInput = 0x58490000;  // ("XI", then the slot)
       out.clear();
       if (user_index == 0) out.push_back(static_cast<rex::input::DeviceId>(kXInput + uint32_t(pad)));
+      // (a copy with its own test mouse and keyboard, ac4_test_input, has the keyboard emulation as player 1 too: the real keyboard
+      // never reaches it, only the test's)
+      if (user_index == 0 && Ac4TestInputOn()) out.insert(out.end(), synthetic_.begin(), synthetic_.end());
       if (const int32_t pad2 = REXCVAR_GET(ac4_test_pad2); user_index == 1 && pad2 >= 0)
         out.push_back(static_cast<rex::input::DeviceId>(kXInput + uint32_t(pad2)));
       return;

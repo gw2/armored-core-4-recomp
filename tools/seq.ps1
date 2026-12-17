@@ -58,34 +58,18 @@ function Focus {
     if ([Drv]::GetForegroundWindow() -ne $g.MainWindowHandle) { [Drv]::SetForegroundWindow($g.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 60 }
     return $true
 }
+# The mouse steps go to the copy's own mouse (--ac4_test_input, tools\nav.ps1 Nav-Input): the person's pointer is never moved, and
+# the window need not be in front. A copy without it is refused (Nav-Input throws) rather than driven with the real pointer.
 function MoveTo([double]$x, [double]$y) {
-    if (-not (Focus)) { return }
-    $p = Pt $x $y
-    for ($i = 1; $i -le 3; $i++) { [NMs.Ms]::SetCursorPos($p[0] - 8 + 3 * $i, $p[1] - 8 + 3 * $i) | Out-Null; Start-Sleep -Milliseconds 15 }
-    [NMs.Ms]::SetCursorPos($p[0], $p[1]) | Out-Null
-    # (diagnostic: where the pointer really is and whose window is under it)
-    Start-Sleep -Milliseconds 15
-    $at = [Windows.Forms.Cursor]::Position
-    $under = [uint32]0; [void][NMs.Ms]::GetWindowThreadProcessId([NMs.Ms]::WindowFromPoint($at), [ref]$under)
-    Trace ("moved to menu $x,$y = screen $($p[0]),$($p[1]); pointer $($at.X),$($at.Y); window under it: " + (Get-Process -Id $under -ErrorAction SilentlyContinue).ProcessName)
+    $c = Nav-ClientPoint $x $y
+    Nav-Input @("move $($c[0]) $($c[1])") | Out-Null
+    Trace "moved to menu $x,$y = client $($c[0]),$($c[1]) (the copy's own mouse)"
 }
 $pressPat = 'mouse menu: (pressed|click on|right click|list row|colour set|mission tile|key |page arrow|part |PAINT mode|click at)'
-# A click is only ever sent while the pointer is inside the game window: anywhere else (another screen, the taskbar, a corner of
-# the desktop) it would hit something that is not ours.
-function PointerInGame {
-    $r = Nav-Rect
-    if (-not $r) { return $false }
-    $c = [Windows.Forms.Cursor]::Position
-    return ($c.X -gt $r.L + 2 -and $c.X -lt $r.R - 2 -and $c.Y -gt $r.T + 2 -and $c.Y -lt $r.B - 2)
-}
 function Click($right, $settle, $which = '') {
-    if (-not (PointerInGame)) { Write-Host 'click skipped: the pointer is not inside the game window'; return }
     $n = LogLines
-    if ($which -eq 'middle') { [NMs.Ms]::mouse_event(0x20, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [NMs.Ms]::mouse_event(0x40, 0, 0, 0, [UIntPtr]::Zero) }
-    elseif ($which -eq 'x2') { [NMs.Ms]::mouse_event(0x80, 0, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [NMs.Ms]::mouse_event(0x100, 0, 0, 2, [UIntPtr]::Zero) }
-    elseif ($which -eq 'x1') { [NMs.Ms]::mouse_event(0x80, 0, 0, 1, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [NMs.Ms]::mouse_event(0x100, 0, 0, 1, [UIntPtr]::Zero) }
-    elseif ($right) { [NMs.Ms]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [NMs.Ms]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero) }
-    else { [NMs.Ms]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40; [NMs.Ms]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+    $b = if ($which) { $which } elseif ($right) { 'right' } else { 'left' }
+    Nav-Input @("click $b") | Out-Null
     [void](WaitLog $n $pressPat 1.2)
     Start-Sleep -Milliseconds $settle
 }
@@ -95,7 +79,7 @@ function LaunchToTitle {
     $e = (Get-Date).AddSeconds(90)
     while (-not (Nav-Game) -and (Get-Date) -lt $e) { Start-Sleep -Milliseconds 100 }
     while ((Get-Date) -lt $e -and -not (LogSince 0 'skipping the Xbox Live regulation check')) {
-        if (Nav-Game) { MoveTo 640 360; Start-Sleep -Milliseconds 40; [NMs.Ms]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30; [NMs.Ms]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+        if (Nav-Game -and (Nav-InputDir)) { MoveTo 640 360; Nav-Input @('click left') | Out-Null }
         Nav-Keys "enter" | Out-Null
         Start-Sleep -Milliseconds 250
     }
@@ -126,7 +110,7 @@ function Seq-Run([string]$Steps) {
             'x2'     { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) 'x2' }
             'x1'     { $xy = $w[1] -split ','; MoveTo $xy[0] $xy[1]; Start-Sleep -Milliseconds 100; Click $false $(if ($w[2]) { [int]$w[2] } else { 350 }) 'x1' }
             'hover'  { $xy = $w[1] -split ','; $n = LogLines; MoveTo $xy[0] $xy[1]; [void](WaitLog $n 'mouse menu: focus' 1.5); Start-Sleep -Milliseconds $(if ($w[2]) { [int]$w[2] } else { 250 }) }
-            'wheel'  { [NMs.Ms]::mouse_event(0x800, 0, 0, [int]$w[1] * 120, [UIntPtr]::Zero); Start-Sleep -Milliseconds $(if ($w[2]) { [int]$w[2] } else { 500 }) }
+            'wheel'  { Nav-Input @("wheel $([int]$w[1])") | Out-Null; Start-Sleep -Milliseconds $(if ($w[2]) { [int]$w[2] } else { 500 }) }
             'wait'   { Start-Sleep -Milliseconds ([int]$w[1]) }
             'until'  { $p = $st.Substring(6).Trim(); $sec = 8; if ($p -match '^(.*)\s+(\d+)s$') { $p = $Matches[1]; $sec = [int]$Matches[2] }; [void](WaitLog $script:prevLines ([regex]::Escape($p)) $sec) }
             'untilnew' { $p = $st.Substring(8).Trim(); $sec = 8; if ($p -match '^(.*)\s+(\d+)s$') { $p = $Matches[1]; $sec = [int]$Matches[2] }; [void](WaitLog (LogLines) ([regex]::Escape($p)) $sec) }
@@ -141,7 +125,6 @@ function Seq-Run([string]$Steps) {
         Trace ("step end: $st ({0:N1}s)" -f ((Get-Date) - $stepStart).TotalSeconds)
         if ($env:SEQ_TIME) { Write-Host ("{0,6:N1}s  {1}" -f ((Get-Date) - $stepStart).TotalSeconds, $st) }
     }
-    [NMs.Ms]::SetCursorPos($old.X, $old.Y) | Out-Null
 }
 if (-not $SeqLibrary) { Seq-Run $Steps }
 

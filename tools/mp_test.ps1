@@ -31,14 +31,10 @@ foreach ($line in (Get-Content $Steps)) {
     if ($line -like 'kb:*') { Nav-Strokes $line.Substring(3); continue }
     if ($line -like 'click:*') {
         $xy = $line.Substring(6).Split(',')
+        # (half-size screenshot pixels, as before; the copy's own mouse, never the person's pointer)
         $r = Nav-Rect
-        Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint d, UIntPtr e);' -Name Mc -Namespace NMc -ErrorAction SilentlyContinue
-        $old = [Windows.Forms.Cursor]::Position
-        [Drv]::SetForegroundWindow((Nav-Game).MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 300
-        [NMc.Mc]::SetCursorPos($r.L + 2 * [int]$xy[0], $r.T + 2 * [int]$xy[1]) | Out-Null; Start-Sleep -Milliseconds 200
-        [NMc.Mc]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [NMc.Mc]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+        Nav-Input @("move $(2 * [int]$xy[0]) $(2 * [int]$xy[1])", 'wait 200', 'click left') | Out-Null
         Start-Sleep -Milliseconds 400
-        [NMc.Mc]::SetCursorPos($old.X, $old.Y) | Out-Null
         continue
     }
     if ($line -like 'mark:*') { Add-Content work\marks.txt ("{0} {1}" -f $line.Substring(5), @(Get-Content $log).Count); continue }

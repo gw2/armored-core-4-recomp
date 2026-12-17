@@ -39,7 +39,7 @@ Check '-Short with -Full is refused' (($l -join ' ') -match 'not both') ($l -joi
 $l = @(Run-List @('-Menus', '-Copies', '2'))
 Check '-Copies 2 gives the menu suite -Copies 2 (two copies, pads of their own)' ($l[0] -match 'menu_suite\.ps1 -Copies 2') ($l -join ' | ')
 $suiteText = Get-Content "$root\tools\menu_suite.ps1" -Raw
-Check 'menu_suite -Copies 2: each copy its own folder, pads, log and half of the screen; no mouse' ($suiteText -match 'NAV_COPY = "w\$n"' -and $suiteText -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\$n"' -and $suiteText -match 'ac4_suite_run_w\$n\.log' -and $suiteText -match 'NAV_PLACE_LEFT' -and $suiteText -match "-Copies 2 is for the pad")
+Check 'menu_suite -Copies 2: each copy its own folder, pads, log and place; the mouse groups too (-WithMouse passed on)' ($suiteText -match 'NAV_COPY = "w\$n"' -and $suiteText -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\$n"' -and $suiteText -match 'ac4_suite_run_w\$n\.log' -and $suiteText -match 'NAV_PLACE_LEFT' -and $suiteText -match "if \(\$WithMouse\) { \$pass \+= '-WithMouse' }")
 Check 'a pad with no controller slot (255) is refused, and its pads are stopped' ((Get-Content "$root\tools\nav.ps1" -Raw) -match '(?s)function Nav-PadsStart.*?\$_ -lt 0 -or \$_ -gt 3.*?Nav-PadsStop\s*\r?\n\s*throw')
 Check 'the menu suite stops its pads on every way out' (@([regex]::Matches($suiteText, 'exit 99')).Count -eq @([regex]::Matches($suiteText, 'Nav-PadsStop; exit 99')).Count -and $suiteText -match 'finally \{ Nav-PadsStop \}\s*\r?\nexit \$fail')
 $padsText = Get-Content "$root\tools\pads.ps1" -Raw; $navText3 = Get-Content "$root\tools\nav.ps1" -Raw
@@ -52,6 +52,12 @@ Check 'mp_test.ps1 uses the pads of pads.ps1 and ties its game to them' ($mt2 -m
 Check 'the menu suite and the skip-intro test stop their pads in a finally' ($suiteText -match '(?s)try \{.*\} finally \{ Nav-PadsStop \}' -and (Get-Content "$root\tools\skip_intro_test.ps1" -Raw) -match '(?s)\} finally \{.*?Nav-PadsStop')
 Check 'the same-save test owns mp2''s pads (NAV_PADS_OWNER), so they live through the fight' ((Get-Content "$root\tools\same_save_test.ps1" -Raw) -match 'NAV_PADS_OWNER = "\$PID"')
 Check 'menu_suite -Copies 2: one queue of the groups, each copy takes the next free one (only one can create its file); SPLIT-SCREEN only copy 1''s' ($suiteText -match 'FileMode\]::CreateNew' -and $suiteText -match "if \(\`$Worker -and -not \`$retry -and -not \(Take-Group \`$gi\)\)" -and $suiteText -match "\`$Worker -eq 2 -and \`$g\.Name -match '\^SPLIT-SCREEN'" -and $suiteText -notmatch 'Select-Object -Skip \(\(\$Worker - 1\)')
+# --- the copies' own mouse and keyboard (--ac4_test_input): no script moves the real pointer or presses a real key ---
+Check 'every copy Nav-Launch starts gets its own test input (work\input_<copy>)' ($navText3 -match '(?s)function Nav-Launch\(.*?--ac4_test_input=.*?input_\$script:TestCopy')
+Check 'mp2''s two copies get their own test input' ((Get-Content "$root\tools\mp2.ps1" -Raw) -match 'input_mp2a' -and (Get-Content "$root\tools\mp2.ps1" -Raw) -match 'input_mp2b')
+$realUse = @(foreach ($f in 'seq', 'mouse_test', 'garage_goto', 'copy_goto', 'tune_goto', 'mp_test', 'menu_suite') { Select-String "$root\tools\$f.ps1" -Pattern '\]::(SetCursorPos|mouse_event|keybd_event)\(' | Where-Object { $_.Line -notmatch '^\s*#' } | ForEach-Object { "$f`:$($_.LineNumber)" } })
+Check 'no test script moves the real pointer or presses a real key' ($realUse.Count -eq 0) ($realUse -join ', ')
+Check 'the mouse and key steps refuse a copy without test input (never the real pointer or keyboard)' ($navText3 -match "refusing to use the real mouse or keyboard" -and $navText3 -match "(?s)function Nav-Strokes.*?refusing to press real keys")
 $rtText2 = Get-Content $rt -Raw
 Check 'after a game test run_tests stops this repository''s pads (only pads.ps1 of this repository)' ($rtText2 -match 'if \(\$t\.Game\) \{ Stop-TestPads \}' -and $rtText2 -match '\$mine = "\$root\\tools\\pads\.ps1"')
 Check 'the same-save test lets go of mp2''s pads when it ends' ((Get-Content "$root\tools\same_save_test.ps1" -Raw) -match 'Stop-Process -Id \$ids[^\r\n]*\r?\nNav-PadsStop')

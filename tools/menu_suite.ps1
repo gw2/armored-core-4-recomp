@@ -7,7 +7,8 @@
 #   powershell -File tools\menu_suite.ps1 -Split          only the split-screen group (needs the second virtual pad it makes itself)
 #   powershell -File tools\menu_suite.ps1 -NoBoot         use a game that is already at the mission menu (NAV_PID / NAV_LOG as seq.ps1)
 #   powershell -File tools\menu_suite.ps1 -List           print the cases and stop
-#   powershell -File tools\menu_suite.ps1 -WithMouse      also the mouse tests (left out by default: the suite then needs no mouse at all)
+#   powershell -File tools\menu_suite.ps1 -WithMouse      also the mouse tests (left out by default). They use the copy's own mouse
+#                                                         (--ac4_test_input, tools\nav.ps1 Nav-Input): the person's pointer is never moved
 #   powershell -File tools\menu_suite.ps1 -CasesFile <f> the groups of another cases file (tests\menu_read.ps1: the reading pass that measures rows and pages)
 #   powershell -File tools\menu_suite.ps1 -Copies 2       two copies of the game at once, side by side, each with virtual pads of its own and a
 #                                                         folder of its own (%USERPROFILE%\ac4_test_w1 / _w2): one queue of the groups, each copy
@@ -51,9 +52,8 @@ if ($List) { foreach ($g in $groups) { "[$($g.Name)]"; foreach ($c in $g.Cases) 
 # (the queue: work\menu_queue holds a file for each group a worker has taken; a worker takes the next group nobody has, by
 # creating its file, which only one can do. A group is the unit: its cases start from where the case before left the screen)
 if ($Copies -eq 2 -and -not $Worker) {
-    if ($WithMouse) { throw '-Copies 2 is for the pad: the mouse is one' }
     $pass = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Workers', '2')
-    if ($Only) { $pass += '-Only', "`"$Only`"" }; if ($Short) { $pass += '-Short' }; if ($KeepRunning) { $pass += '-KeepRunning' }
+    if ($Only) { $pass += '-Only', "`"$Only`"" }; if ($Short) { $pass += '-Short' }; if ($KeepRunning) { $pass += '-KeepRunning' }; if ($WithMouse) { $pass += '-WithMouse' }
     if ($NoRetry) { $pass += '-NoRetry' }; if ($CasesFile) { $pass += '-CasesFile', "`"$CasesFile`"" }
     Remove-Item "$root\work\menu_queue" -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force "$root\work\menu_queue" | Out-Null
     $w = @(); $seen = @{}
@@ -362,9 +362,6 @@ function Region-Diff([string]$a, [string]$b) {
 }
 function Last-State { $s = State-Lines; if ($s.Count) { return $s[-1] } else { return '' } }
 
-# The boot keys select the rows under the pointer if it rests over the game window (a hover moves the selection), so the pointer is
-# put out of the way first (a corner of the game's own screen; other screens are never used).
-Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);' -Name SuiteMs -Namespace NSuite -ErrorAction SilentlyContinue
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);' -Name SuiteFg -Namespace NSuite -ErrorAction SilentlyContinue
 function Where-Now {
@@ -372,19 +369,11 @@ function Where-Now {
     $at = [Windows.Forms.Cursor]::Position
     return "$(Get-Date -Format 'HH:mm:ss.fff') pointer $($at.X),$($at.Y); front window: $((Get-Process -Id $procId -ErrorAction SilentlyContinue).ProcessName)"
 }
-function Park-Pointer {
-    # (never on another screen: the person may be working there) the left edge of the main screen, which is the game's own
-    # window and outside the 16:9 menu area
-    $p = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-    [NSuite.SuiteMs]::SetCursorPos($p.Left + 40, $p.Top + [int]($p.Height / 2)) | Out-Null   # (the left edge, in the pillarbox; NOT a corner: the bottom right one is the taskbar's Show Desktop button)
-}
 # The game's window goes to the left half of the leftmost screen (the right half is for another test's copies), without taking the focus.
 # (The game's window is placed once by Nav-Launch, as soon as it exists: tools\nav.ps1, Nav-PlaceOnce.)
 $script:launches = 0
 function Boot {
     Pad2-Off
-    $saved = [Windows.Forms.Cursor]::Position   # (put back when the boot is over)
-    if ($WithMouse) { Park-Pointer }   # (without the mouse tests the pointer is never touched)
     Nav-PadDisconnect   # (the game's boot plugs in its own pad in another process; it must be the first, player 1)
     # (the boot to the mission menu now and then stops on the LOAD GAME screen: it is checked by the menu's own buttons, and tried again)
     foreach ($try in 1..3) {
@@ -399,7 +388,7 @@ function Boot {
         $end = (Get-Date).AddSeconds(25)
         while ((Get-Date) -lt $end -and (Last-Buttons) -notmatch '(^|\s)BC2@') { Start-Sleep -Milliseconds 500 }
         # (this script's pad is plugged in now, not at its first press: the game takes a moment to notice a new pad, and that press was lost)
-        if ((Last-Buttons) -match '(^|\s)BC2@') { Nav-PadConnect; Start-Sleep -Seconds 5; if ($WithMouse) { [NSuite.SuiteMs]::SetCursorPos($saved.X, $saved.Y) | Out-Null }; return $true }   # (the mission menu takes no input for a few seconds after it appears)
+        if ((Last-Buttons) -match '(^|\s)BC2@') { Nav-PadConnect; Start-Sleep -Seconds 5; return $true }   # (the mission menu takes no input for a few seconds after it appears)
         Say "    (the boot did not reach the mission menu: $(Last-Buttons); trying again)"
     }
     return $false

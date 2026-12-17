@@ -298,6 +298,13 @@ function Nav-Launch([string[]]$GameArgs = @()) {
             if (-not @($GameArgs | Where-Object { $_ -like "$name=*" }).Count) { $GameArgs += $o }
         }
     }
+    # (the copy's own mouse and keyboard: it ignores the real ones; Nav-Input writes to the folder)
+    # (NAV_NO_TEST_INPUT: a copy that hears the real mouse and keyboard, for the control in tests\test_input_check.ps1 only)
+    if (-not $env:NAV_NO_TEST_INPUT -and -not @($GameArgs | Where-Object { $_ -like '--ac4_test_input=*' }).Count) {
+        $in = "$script:Root\work\input_$script:TestCopy"
+        New-Item -ItemType Directory -Force $in | Out-Null
+        $GameArgs = @($GameArgs) + "--ac4_test_input=`"$($in -replace '\\', '/')`""
+    }
     $launch = @{ FilePath = "$script:Build\$script:Game.exe"; WorkingDirectory = $script:Build }
     if ($GameArgs.Count) { $launch.ArgumentList = $GameArgs }
     $game = Start-Process @launch -PassThru
@@ -411,28 +418,57 @@ function Nav-Focus {
 # The game only listens to the keyboard while Windows says it has the focus, so
 # the script takes the focus for the moment of each key press and hands it back to
 # the window the person was using (waits and polling in between leave it alone).
+# --- the copy's own mouse and keyboard (--ac4_test_input, ac4\src\ac4_test_input.cpp) ---
+# Every copy Nav-Launch starts gets a folder (work\input_<copy>) whose input.cmd the game reads as its mouse and keyboard; it then
+# ignores the real ones. The steps below write there, so a test never moves the person's pointer or presses a real key. A copy
+# started without it (by another script) is driven the same way when its command line has the setting; without it, the mouse and
+# keyboard steps refuse to run rather than take the real pointer or keyboard.
+$script:InputOf = @{}
+function Nav-InputDir {
+    $g = Nav-Game
+    if (-not $g) { return '' }
+    if ($script:InputOf.ContainsKey($g.Id)) { return $script:InputOf[$g.Id] }
+    $c = (Get-CimInstance Win32_Process -Filter "ProcessId=$($g.Id)" -ErrorAction SilentlyContinue).CommandLine
+    $d = if ($c -match '--ac4_test_input="([^"]+)"') { $Matches[1] } elseif ($c -match '--ac4_test_input=(\S+)') { $Matches[1] } else { '' }
+    $d = $d -replace '/', '\'
+    $script:InputOf[$g.Id] = $d
+    return $d
+}
+# Hands lines to the copy (see the commands in ac4\src\ac4_test_input.cpp) and waits until it has done them all.
+function Nav-Input([string[]]$Lines) {
+    $d = Nav-InputDir
+    if (-not $d) { throw 'this game copy has no test input (--ac4_test_input): refusing to use the real mouse or keyboard' }
+    Set-Content "$d\input.cmd.new" $Lines
+    Move-Item "$d\input.cmd.new" "$d\input.cmd" -Force
+    $end = (Get-Date).AddSeconds(15)
+    while ((Test-Path "$d\input.cmd") -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 10 }
+    if (Test-Path "$d\input.cmd") { "the game did not take its test input (work: $d)" }
+}
+# A point of the 1280x720 menu space (drawn 16:9 in the middle of the window) in the window's client area, in pixels.
+function Nav-ClientPoint([double]$x, [double]$y) {
+    $r = Nav-Rect
+    if (-not $r) { return @(0, 0) }
+    $w = $r.R - $r.L; $h = $r.B - $r.T
+    $s = [math]::Min($w / 1280.0, $h / 720.0)
+    return @([int](($w - 1280 * $s) / 2 + $x * $s), [int](($h - 720 * $s) / 2 + $y * $s))
+}
+# The key names of Nav-Keys' kb: items as SDL names (what the test input takes).
+$script:SdlKey = @{ enter = 'Return'; space = 'Space'; backspace = 'Backspace'; esc = 'Escape'; tab = 'Tab'; up = 'Up'; down = 'Down'; left = 'Left'; right = 'Right' }
+1..12 | ForEach-Object { $script:SdlKey["f$_"] = "F$_" }
 function Nav-Strokes([string]$Keys) {
-    $prev = [IntPtr]::Zero
-    foreach ($item in $Keys.Split(',')) {
-        $k = $item.Trim().ToLower()
-        $game = Nav-Game
-        if (-not $game) { "game is not running (stopped at '$item')"; break }
-        if ($k -like 'wait:*') {
-            if ($prev -ne [IntPtr]::Zero) { [Drv]::SetForegroundWindow($prev) | Out-Null; $prev = [IntPtr]::Zero }
-            Start-Sleep -Milliseconds ([int]([double]$k.Substring(5) * 1000)); continue
+    if (Nav-InputDir) {   # (the copy's own keyboard: the window need not be in front, and no real key is pressed)
+        $lines = @('focus')
+        foreach ($item in $Keys.Split(',')) {
+            $k = $item.Trim().ToLower()
+            if ($k -like 'wait:*') { $lines += "wait $([int]([double]$k.Substring(5) * 1000))"; continue }
+            $n = if ($script:SdlKey.ContainsKey($k)) { $script:SdlKey[$k] } elseif ($k.Length -eq 1) { $k.ToUpper() } else { $null }
+            if (-not $n) { "unknown key '$item'"; continue }
+            $lines += "key $n", 'wait 140'
         }
-        $code = if ($script:Vk.ContainsKey($k)) { $script:Vk[$k] } elseif ($k.Length -eq 1) { [int][char]$k.ToUpper() } else { $null }
-        if ($null -eq $code) { "unknown key '$item'"; continue }
-        $now = [Drv]::GetForegroundWindow()
-        if ($now -ne $game.MainWindowHandle) {
-            if ($prev -eq [IntPtr]::Zero) { $prev = $now }
-            [Drv]::SetForegroundWindow($game.MainWindowHandle) | Out-Null
-            Start-Sleep -Milliseconds 120
-        }
-        [Drv]::Press([byte]$code, ($script:Extended -contains $k), 70)
-        Start-Sleep -Milliseconds 140
+        Nav-Input $lines
+        return
     }
-    if ($prev -ne [IntPtr]::Zero) { [Drv]::SetForegroundWindow($prev) | Out-Null }
+    throw 'this game copy has no test input (--ac4_test_input): refusing to press real keys'
 }
 
 # The game's log, read once: each call reads only what was written since the last one (the log of a whole run grows to megabytes, and it
