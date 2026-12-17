@@ -67,7 +67,7 @@ if ($Copies -eq 2 -and -not $Worker) {
     foreach ($v in 'NAV_COPY', 'NAV_PADS_DIR', 'NAV_LOG', 'NAV_PLACE_LEFT') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
     $w | ForEach-Object { $null = $_.Handle }
     # (the workers' lines as they come, each marked with its copy: tools\run_tests.ps1's status window counts the cases from them)
-    $echo = { foreach ($n in 1, 2) { $l = @(Get-Content "$root\work\menu_suite_w$n.out" -ErrorAction SilentlyContinue); for ($i = $seen[$n]; $i -lt $l.Count; $i++) { if ($l[$i] -match '^\[') { $l[$i] } else { "$($l[$i])  (copy $n)" } }; $seen[$n] = $l.Count } }
+    $echo = { foreach ($n in 1, 2) { $l = @(Get-Content "$root\work\menu_suite_w$n.out" -ErrorAction SilentlyContinue); for ($i = $seen[$n]; $i -lt $l.Count; $i++) { "$($l[$i])  (copy $n)" }; $seen[$n] = $l.Count } }
     while (@($w | Where-Object { -not $_.HasExited }).Count) { & $echo; Start-Sleep -Seconds 1 }
     & $echo
     $fails = 0; $merged = @()
@@ -554,6 +554,12 @@ while ($gi -lt @($groups).Count) {
                 if (-not $savedLogs[$keep]) { $savedLogs[$keep] = $true; Copy-Item $log $keep -Force -ErrorAction SilentlyContinue } }
             Say ("    {0}  {1}{4}{3}{2}" -f $(if ($ok) { 'ok  ' } elseif ($known) { 'KNOWN' } else { 'FAIL' }), $c.Name, $(if ($ok) { '' } else { "`n          " + ($problems -join "`n          ") }), $(if ($late -gt 1.5) { ('   (the game took {0:N1} s to answer)' -f $late) } else { '' }), $diffNote)
             if ($c.Show) { Say ("          buttons: " + (Last-Buttons)) }
+            # (MENU_CASE_LOG: a reading aid, not a check: the game's own [ac4] lines of each case that compares a picture, to replace
+            # that check with one on the log)
+            if ($env:MENU_CASE_LOG -and $regionSpec) {
+                $lines = @(ReadLog); $mine = @(if ($from -lt $lines.Count) { $lines[$from..($lines.Count - 1)] | Where-Object { $_ -match '\[ac4\]' -and $_ -notmatch 'window move|working on' } | ForEach-Object { ($_ -replace '^.*?\[ac4\] ', '').TrimEnd() } })
+                Add-Content -Path "$env:MENU_CASE_LOG\cases_$(if ($Worker) { $Worker } else { 1 }).txt" -Value (@("=== $($g.Name) || $($c.Name) || $(if ($ok) { 'ok' } else { 'FAIL' })") + $mine) -Encoding utf8
+            }
             $results.Add([pscustomobject]@{ G = $g.Name; C = $c.Name; Ok = ($ok -or $known) })
         }
     }
