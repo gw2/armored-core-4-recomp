@@ -122,19 +122,8 @@ function Command-Of($t) { if ($t.File -like '*.py') { "python -I $($t.File)" } e
 if ($List) { foreach ($t in $run) { '{0,-16} {1}' -f $t.Name, (Command-Of $t) }; if ($script:menuScope) { "menu suite: $($script:menuScope.Scope) ($($script:menuScope.Why))" }; return }
 if (-not $run.Count) { 'no test picked'; exit 0 }
 
-# --- the network tests of both games, one at a time ---
-# The two-copy tests (ONLINE, SYSTEM LINK, same save) of Armored Core 4 and For Answer use the same local addresses and ports,
-# so while one game's run has them, the other game's waits: a lock file in the user's folder holds the run's process id.
-$script:netLock = "$env:USERPROFILE\ac_test_network.lock"
-function Enter-NetLock([string]$name) {
-    while ($true) {
-        $holder = Get-Content $script:netLock -ErrorAction SilentlyContinue | Select-Object -First 1
-        if (-not $holder -or $holder -eq "$PID" -or -not (Get-Process -Id ([int]$holder) -ErrorAction SilentlyContinue)) { Set-Content $script:netLock $PID; return }
-        Write-Status "waiting: the other game's network tests are running ($name next)"
-        Start-Sleep -Seconds 2
-    }
-}
-function Exit-NetLock { if ((Get-Content $script:netLock -ErrorAction SilentlyContinue | Select-Object -First 1) -eq "$PID") { Remove-Item $script:netLock -ErrorAction SilentlyContinue } }
+# (no lock between the games: Armored Core 4's network tests and For Answer's use addresses and ports of their own, so both
+# games' runs can play every test at the same time)
 
 # --- the status: a file the status window reads (tools\run_tests_status.ps1) ---
 $status = "$dir\status.txt"
@@ -155,7 +144,6 @@ if (-not $NoWindow) { Start-Process powershell -WindowStyle Hidden -ArgumentList
 foreach ($t in $run) {
     $name = $t.Name
     if ($t.Skip) { $why = & $t.Skip; if ($why) { $rows[$name].State = 'SKIP'; $rows[$name].Why = $why; Write-Status "skipped $name"; "SKIP  $name : $why"; continue } }
-    if ($name -match '^(online|lan|samesave)') { Enter-NetLock $name } else { Exit-NetLock }
     $rows[$name].State = 'running'; Write-Status "running $name"
     "...   $name  ($(Command-Of $t))"
     $log = "$dir\$name.txt"
@@ -199,7 +187,6 @@ foreach ($t in $run) {
     $tm[$name] = '{0:0.00}' -f $tt.Elapsed.TotalMinutes; $tm.Keys | Sort-Object | ForEach-Object { "$_ $($tm[$_])" } | Set-Content "$dir\times.txt"
     '{0,-5} {1} ({2}){3}' -f $rows[$name].State, $name, $rows[$name].Time, $(if ($why) { " : $why" })
 }
-Exit-NetLock
 $table = @('', 'test             result     time  why', '---------------- -------- -------  ---')
 foreach ($k in $rows.Keys) { $table += '{0,-16} {1,-8} {2,7}  {3}' -f $k, $rows[$k].State, $rows[$k].Time, $rows[$k].Why }
 $failed = @($rows.Values | Where-Object State -eq 'FAIL').Count
