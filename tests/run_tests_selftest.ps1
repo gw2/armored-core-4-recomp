@@ -32,6 +32,10 @@ foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menu
 }
 $l = @(Run-List @('-SameSave'))
 Check '-SameSave picks the same-save test over SYSTEM LINK and over ONLINE' ($l.Count -eq 2 -and $l[0] -match '^samesave-lan\s.*same_save_test\.ps1 -Lan' -and $l[1] -match '^samesave-online\s.*same_save_test\.ps1 -Server acmp\.duckdns\.org') ($l -join ' | ')
+$l = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Menus -Short -List)
+Check '-Short plays the short suite whatever the automatic pick says' ($l[0] -match 'menu_suite\.ps1 -Short\s*$' -and ($l -match '^menu suite: Short \(asked for with -Short\)').Count -eq 1) ($l -join ' | ')
+$l = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Menus -Short -Full -List 2>&1)
+Check '-Short with -Full is refused' (($l -join ' ') -match 'not both') ($l -join ' | ')
 $l = @(Run-List @('-Menus', '-Copies', '2'))
 Check '-Copies 2 gives the menu suite -Copies 2 (two copies, pads of their own)' ($l[0] -match 'menu_suite\.ps1 -Copies 2') ($l -join ' | ')
 $suiteText = Get-Content "$root\tools\menu_suite.ps1" -Raw
