@@ -287,7 +287,7 @@ function Nav-PlaceOnce([int]$Id) {
     Add-Type -AssemblyName System.Windows.Forms
     $h = Nav-WindowOf $Id
     if ($h -eq [IntPtr]::Zero) { return }
-    # (the test layout's row without its left copy: the visible right edge at 2564, where the status window begins; the top of the main screen)
+    # (the test layout's row without its left copy: the visible right edge at 2308, where the status window begins; the top of the main screen)
     $main = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $v = New-Object NavNative.NavFrame+R
     if ([NavNative.NavFrame]::DwmGetWindowAttribute($h, 9, [ref]$v, 16) -ne 0) { [void][NavNative.NavFrame]::GetWindowRect($h, [ref]$v) }
@@ -333,9 +333,9 @@ function Nav-SideBySide([int[]]$Ids) {
 
 # The test layout (2026-12-16): one row at the very top of the main screen, edge to edge with no gap or overlap (each window's visible
 # edge, without Windows' invisible resize borders). Two-copy tests (Nav-MultiLayout): A from the main screen's left edge, B right of it;
-# with 1280x720 copies A is 0..1282 and B 1282..2564, 752 tall. The status window is right of them, from 2564 (tools\run_tests_status.ps1).
-# A one-copy test (Nav-PlaceOnce) is the same row without A: its copy ends at 2564, where the status window begins.
-$script:RowRight = 2564
+# every test copy is 1152x648 (game area), so A is 0..1154 and B 1154..2308, 680 tall (visible frames). The status window is right of
+# them, from 2308 (tools\run_tests_status.ps1). A one-copy test (Nav-PlaceOnce) is the same row without A: its copy is in B's place.
+$script:RowRight = 2308
 if (-not ('NavFrame' -as [type])) {
 Add-Type -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
 [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out R r, int s);

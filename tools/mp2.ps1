@@ -12,7 +12,7 @@
 #   ... -Ready         then READY on both and START: the match (-Fight: both pads forward and firing once it starts, so that it ends sooner)
 #   ... -Mouse         the old way, with the mouse, for tests of the mouse: do not touch it meanwhile
 # Each copy has a virtual controller of its own.
-# Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1280x720, side by side, and need not be in front.
+# Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1152x648 (game area), side by side in the test layout's row (tools\nav.ps1), and need not be in front.
 param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [int]$JoinWait = 30, [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
@@ -81,7 +81,7 @@ if ($SameSave) {   # (A's folder is a throwaway copy: B's save is copied over it
 }
 Start-Sleep -Seconds 1
 Remove-Item "$root\ac4\run.log", "$env:USERPROFILE\ac4_prof_b\b.log", "$env:USERPROFILE\ac4_prof_a\a.log" -ErrorAction SilentlyContinue
-$common = '--fullscreen=false', '--window_width=1280', '--window_height=720', '--ac4_log_net=true', '--ac4_log_mouse_menu=true', '--ac4_log_state=true'
+$common = '--fullscreen=false', '--window_width=1152', '--window_height=648', '--ac4_log_net=true', '--ac4_log_mouse_menu=true', '--ac4_log_state=true'
 $common += $GameArgs
 if ($Online -and -not $Server) { throw 'ONLINE goes through a matchmaking server: give -Server' }
 if ($Lan) {
