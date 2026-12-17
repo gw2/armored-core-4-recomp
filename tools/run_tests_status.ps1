@@ -253,7 +253,15 @@ $timer.Add_Tick({
             foreach ($r in $v.Rows) {
                 $c = switch ($r.State) { 'PASS' { $cPass } 'FAIL' { $cFail } 'SKIP' { $cSkip } 'running' { $cRun } default { $cWait } }
                 $fn = if ($r.State -in 'FAIL', 'running') { $monoBold } else { $mono }
-                Add-Text (($script:TableRow -f $r.Name, $r.State, $r.Done, $r.Time, $r.Why) + "`n") $c $fn
+                # (PASSED / FAILED / TOTAL each in a colour of its own: passed green, failed red, total white; TIME and NOTE white; only the
+                # name and the status in the state's colour)
+                Add-Text ('{0,-16} {1,-8} ' -f $r.Name, $r.State) $c $fn
+                $nums = "$($r.Done)" -split ' / '
+                if ($nums.Count -eq 3) {
+                    Add-Text $nums[0] $cPass $fn; Add-Text ' / ' $cText $mono; Add-Text $nums[1] $cFail $fn; Add-Text ' / ' $cText $mono; Add-Text $nums[2] $cText $fn
+                    Add-Text (' ' * [math]::Max(1, 24 - "$($r.Done)".Length)) $cText $mono
+                } else { Add-Text ('{0,-23} ' -f $r.Done) $cText $mono }
+                Add-Text (('{0,-8}  {1}' -f $r.Time, $r.Why) + "`n") $cText $mono   # (TIME and NOTE always white)
             }
         }
     } catch {}
