@@ -6,11 +6,11 @@
 #
 #   powershell -File tools\run_tests.ps1 [switches]
 #     -SelfTest   this script's own tests, no game (tests\run_tests_selftest.ps1)
-#     -OwnPad     a copy hears its own virtual pad and no other (no such test in Armored Core 4 yet: listed as skipped)
-#     -Menus      the menu suite with the pad (tools\menu_suite.ps1); -Copies is For Answer's (one copy here)
+#     -OwnPad     a copy hears its own virtual pad and no other (tools\own_pad_test.ps1)
+#     -Menus      the menu suite with the pad (tools\menu_suite.ps1); -Copies 2 plays it on two copies at once, each with pads of its own
 #     -Online     two copies through ONLINE and the matchmaking server (tools\mp2.ps1 -Online -NoForm -Server <name> -Ready)
-#     -Lan        two copies through SYSTEM LINK (no LAN-adapter test in Armored Core 4 yet: listed as skipped)
-#     -SameSave   two identical pilots (no such test in Armored Core 4 yet: listed as skipped)
+#     -Lan        two copies through SYSTEM LINK on the test LAN adapter (tools\mp2.ps1 -Lan -Ready -Fight; tools\test_lan.ps1 adds the adapter)
+#     -SameSave   two identical pilots, over SYSTEM LINK and over ONLINE (tools\same_save_test.ps1)
 #     -SkipIntro  the game starts at the title with ac4_skip_intro, and with the movie without it (tools\skip_intro_test.ps1)
 #     -Fuzz       damaged online data (no script in the repository yet: listed as skipped)
 #     -Tunnel     ONLINE's protocol (tools\test_tunnel.bat)
@@ -76,16 +76,19 @@ $bothInLobby = { param($code, $text)
     if ($text -notmatch 'both ready') { $why += 'the match was not started' }
     $why -join '; ' }
 $passLines = { param($code, $text) $f = @($text -split "`n" | Where-Object { $_ -match '^FAIL' }); if ($f.Count) { $f -join '; ' } elseif ($text -match '(?m)^PASS') { '' } else { 'no PASS line' } }
-$menuArgs = @(); if ($Mouse) { $menuArgs += '-WithMouse' }
+$menuArgs = @(); if ($Mouse) { $menuArgs += '-WithMouse' }; if ($Copies -eq 2) { $menuArgs += '-Copies', '2' }
 $none = { param($what) { "no $what test in Armored Core 4 yet" }.GetNewClosure() }
 $tests = @(
     @{ Name = 'selftest'; On = $SelfTest; File = 'tests\run_tests_selftest.ps1'; Args = @(); Pass = $byExit }
-    @{ Name = 'ownpad'; On = $OwnPad; File = ''; Args = @(); Pass = $byExit; Skip = (& $none 'own-pad') }
+    @{ Name = 'ownpad'; On = $OwnPad; File = 'tools\own_pad_test.ps1'; Args = @(); Pass = $byExit; Game = $true }
     @{ Name = 'menus'; On = $Menus; File = 'tools\menu_suite.ps1'; Args = $menuArgs; Pass = $byExit; Game = $true }
     @{ Name = 'skipintro'; On = $SkipIntro; File = 'tools\skip_intro_test.ps1'; Args = @(); Pass = $byExit; Game = $true }
     @{ Name = 'online'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-NoForm', '-Server', $ServerName, '-Ready'); Pass = $bothInLobby; Game = $true }
-    @{ Name = 'lan'; On = $Lan; File = ''; Args = @(); Pass = $byExit; Skip = (& $none 'LAN-adapter') }
-    @{ Name = 'samesave'; On = $SameSave; File = ''; Args = @(); Pass = $byExit; Skip = (& $none 'same-save') }
+    @{ Name = 'lan'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight'); Pass = $bothInLobby; Game = $true
+       Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there (tools\test_lan.ps1 adds it)' } } }
+    @{ Name = 'samesave-lan'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Lan'); Pass = $passLines; Game = $true
+       Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there' } } }
+    @{ Name = 'samesave-online'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Server', $ServerName); Pass = $passLines; Game = $true }
     @{ Name = 'fuzz'; On = $Fuzz; File = ''; Args = @(); Pass = $byExit; Skip = { 'no fuzz script in the repository yet (the old runs, work\ac4_fuzz_loop.ps1, went by address, which no longer counts)' } }
     @{ Name = 'tunnel'; On = $Tunnel; File = 'tools\test_tunnel.bat'; Args = @(); Pass = $byExit }
     @{ Name = 'https'; On = $Https; File = 'tools\test_https.bat'; Args = @(); Pass = $byExit }

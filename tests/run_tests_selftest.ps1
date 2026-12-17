@@ -23,13 +23,23 @@ Check 'every script of tools\ and tests\ parses' $true
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (13)' ($all.Count -eq 13) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 13)
+Check 'with no switch every test is listed (14)' ($all.Count -eq 14) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 14)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-SkipIntro', 'skipintro'), @('-Online', 'online'),
-                    @('-Lan', 'lan'), @('-SameSave', 'samesave'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'))) {
+                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'))) {
     $l = @(Run-List @($pair[0]))
     Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
 }
+$l = @(Run-List @('-SameSave'))
+Check '-SameSave picks the same-save test over SYSTEM LINK and over ONLINE' ($l.Count -eq 2 -and $l[0] -match '^samesave-lan\s.*same_save_test\.ps1 -Lan' -and $l[1] -match '^samesave-online\s.*same_save_test\.ps1 -Server acmp\.duckdns\.org') ($l -join ' | ')
+$l = @(Run-List @('-Menus', '-Copies', '2'))
+Check '-Copies 2 gives the menu suite -Copies 2 (two copies, pads of their own)' ($l[0] -match 'menu_suite\.ps1 -Copies 2') ($l -join ' | ')
+$suiteText = Get-Content "$root\tools\menu_suite.ps1" -Raw
+Check 'menu_suite -Copies 2: each copy its own folder, pads, log and half of the screen; no mouse' ($suiteText -match 'NAV_COPY = "w\$n"' -and $suiteText -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\$n"' -and $suiteText -match 'ac4_suite_run_w\$n\.log' -and $suiteText -match 'NAV_PLACE_RIGHT' -and $suiteText -match "-Copies 2 is for the pad")
+$l = @(Run-List @('-OwnPad'))
+Check '-OwnPad runs the own-pad test' ($l[0] -match 'own_pad_test\.ps1') ($l -join ' | ')
+$l = @(Run-List @('-Lan'))
+Check '-Lan runs two copies over the test LAN adapter with a fight' ($l[0] -match 'mp2\.ps1 -Lan -Ready -Fight') ($l -join ' | ')
 $l = @(Run-List @('-Server'))
 Check '-Server picks the three server tests' ($l.Count -eq 3 -and -not @($l | Where-Object { $_ -notmatch '^server' }).Count) ($l -join ' | ')
 $l = @(Run-List @('-Menus'))
@@ -44,10 +54,10 @@ $l = @(Run-List @('-All', '-Only', '^(tunnel|https)$'))
 Check '-Only picks by name' ($l.Count -eq 2) ($l -join ' | ')
 
 # --- a run (of tests that are skipped: nothing is started) ---
-& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -OwnPad -Lan -SameSave -Fuzz -NoWindow | Out-Null
+& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Fuzz -NoWindow | Out-Null
 $code = $LASTEXITCODE
 $res = @(Get-Content "$root\work\run_tests_selftest\results.txt" -ErrorAction SilentlyContinue)
-Check 'a run writes its table; skipped tests are SKIP and say why' ($code -eq 0 -and @($res | Where-Object { $_ -match '^(ownpad|lan|samesave|fuzz)\s+SKIP\s+.*\S' }).Count -eq 4) "exit $code; $($res -join ' | ')"
+Check 'a run writes its table; skipped tests are SKIP and say why' ($code -eq 0 -and @($res | Where-Object { $_ -match '^fuzz\s+SKIP\s+.*\S' }).Count -eq 1) "exit $code; $($res -join ' | ')"
 Check 'a run leaves its status for the window ("done")' ((Get-Content "$root\work\run_tests_selftest\status.txt" -ErrorAction SilentlyContinue)[1] -eq 'done')
 
 # --- the status window's progress (run_tests_status.ps1 -Once: what it shows, from made-up files) ---
@@ -134,7 +144,8 @@ Remove-Item $td -Recurse -Force -ErrorAction SilentlyContinue
 $navText = Get-Content "$root\tools\nav.ps1" -Raw
 Check 'Nav-Launch gives every copy its own folder (--user_data_root) unless one is given; a planned restart keeps it' ($navText -match '(?s)function Nav-Launch\(.*?else \{ Nav-TestData \}.*?--user_data_root=\$data' -and $navText -match 'NAV_KEEP_DATA')
 $mt = Get-Content "$root\tools\menu_test.ps1" -Raw
-Check 'menu_test patches the menus of the copy''s cache, not the player''s' ($mt.Contains('ac4_test_a\cache') -and -not $mt.Contains('Saved Games\Armored Core 4\cache'))
+Check 'menu_test patches the menus of the copy''s cache, not the player''s' ($mt.Contains('Join-Path $script:TestDir ''cache') -and $navText.Contains('$script:TestDir = "$env:USERPROFILE\ac4_test_$script:TestCopy"') -and -not $mt.Contains('Saved Games\Armored Core 4\cache'))
+Check 'a copy named by NAV_COPY is the only one Nav-Game finds and Nav-Stop closes' ($navText -match '(?s)function Nav-Stop \{\s*if \(\$env:NAV_COPY\) \{ Nav-CopyProcs' -and $navText -match '(?s)function Nav-Game \{.*?NAV_COPY.*?Nav-CopyProcs')
 
 # --- Short or Full, and the short suite (tests\menu_scope_selftest.ps1, the same in both games) ---
 $ms = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\menu_scope_selftest.ps1")
