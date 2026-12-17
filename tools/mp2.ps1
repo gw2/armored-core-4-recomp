@@ -110,7 +110,7 @@ $a = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList
 $b = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + "--user_data_root=$user/ac4_prof_b", "--log_file=$user/ac4_prof_b/b.log", '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', "--ac4_net_ip=$ipB" + $(if (-not ($Lan -or $Online)) { '--ac4_xuid_offset=1' }) + $extraB)
 "A pid $($a.Id), B pid $($b.Id)"
 Set-Content "$root\work\mp2_pids.txt" $a.Id, $b.Id
-Nav-SideBySide $a.Id, $b.Id   # (A on the left, B on the right)
+Nav-MultiLayout $a.Id, $b.Id   # (the test layout: A at the top left of the main screen, B right of it, edge to edge; tools\nav.ps1)
 Nav-Mute $a.Id, $b.Id
 if ($NoDrive) { return }
 if (-not $Mouse) {   # --- with the pads -------------------------------------------------------------------------------------------

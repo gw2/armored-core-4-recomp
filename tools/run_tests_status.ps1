@@ -142,14 +142,16 @@ $f.Size = New-Object Drawing.Size(780, 420)
 $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $f.Location = New-Object Drawing.Point(($area.Right - 780), ($area.Bottom - 420 * (1 + $Row)))
 if (-not ('StatusWin' -as [type])) { Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class StatusWin { [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; } [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r); }' }
-# Where the window goes, once, when it opens, and never again (it does not follow anything): 420 pixels tall, right under
-# the place its game's test window is put: Armored Core 4's at the top of the left half of the main screen (its window is
-# 759 tall), For Answer's at the top of the right half (687 tall). Without -Game, or with no room there: the main screen's bottom right corner (never another screen).
+# Where the window goes, once, when it opens, and never again (it does not follow anything): Armored Core 4's at the very top of the
+# main screen, its visible left edge at 2564, right of the test copies' row (tools\nav.ps1: two copies 0..1282 and 1282..2564, one copy
+# ending at 2564); the form's invisible left border, 7 px, is left of that, so the visible edges meet (the top has none). For Answer's
+# under the place its game's test window is put (687 tall), at the top of the right half. Without -Game, or with no room there: the main screen's bottom right corner (never another screen).
 function Get-Place {
     $fallback = @(($area.Right - 780), ($area.Bottom - 420 * (1 + $Row)), 780, 420)   # (the main screen's corner)
     if (-not $Game) { return $fallback }
     $main = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-    $under = if ($Game -eq 'acfa') { @(($main.X + [int]($main.Width / 2)), ($main.Y + 687)) } else { @($main.X, ($main.Y + 759)) }
+    if ($Game -ne 'acfa') { return @(($main.X + 2564 - 7), $main.Y, 780, 420) }
+    $under = @(($main.X + [int]($main.Width / 2)), ($main.Y + 687))
     if ($main.Bottom - $under[1] -lt 420) { return $fallback }
     return @($under[0], $under[1], 780, 420)
 }

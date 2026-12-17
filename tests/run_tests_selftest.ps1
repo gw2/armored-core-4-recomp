@@ -103,8 +103,13 @@ $po = @(Select-String "$root\tools\*.ps1" -Pattern '\bNav-PlaceOnce\b' | Where-O
 Check 'Nav-PlaceOnce is called in one place only (Nav-Launch): once per launch' ($po.Count -eq 1 -and $po[0].Filename -eq 'nav.ps1') (($po | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')
 Check 'the menu suite no longer moves the window after the boot (no Place-Window)' ($ms -notmatch 'Place-Window')
 Check 'Nav-PlaceOnce places without activating or resizing (SetWindowPos flags 0x15)' ($nav -match '(?s)function Nav-PlaceOnce.*?SetWindowPos\([^\r\n]*0x15\)')
-$sbs = @(Select-String "$root\tools\mp2.ps1", "$root\tools\skip_intro_test.ps1" -Pattern 'Nav-SideBySide ' | Where-Object { $_.Line -notmatch '^\s*#' })
-Check 'the two-copy tests place their copies once (one Nav-SideBySide each)' ($sbs.Count -eq 2) (($sbs | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')
+$sbs = @(Select-String "$root\tools\mp2.ps1", "$root\tools\skip_intro_test.ps1" -Pattern 'Nav-MultiLayout ' | Where-Object { $_.Line -notmatch '^\s*#' })
+Check 'the two-copy tests place their copies once, in the test layout''s row (one Nav-MultiLayout each)' ($sbs.Count -eq 2) (($sbs | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')
+Check 'the test layout: copies edge to edge from the main screen''s top left by their visible frames; one copy ends at 2564' ($nav -match '\$script:RowRight = 2564' -and $nav -match '(?s)function Nav-MultiLayout.*?PrimaryScreen.*?Nav-PlaceVisible' -and $nav -match '(?s)function Nav-PlaceOnce.*?PrimaryScreen.*?\$script:RowRight' -and $nav -match 'DwmGetWindowAttribute\(\$h, 9')
+$pl = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests_status.ps1" -StatusFile "$root\work\run_tests_selftest\status.txt" -Game ac4 -Once | Where-Object { $_ -match '^place ' })
+Add-Type -AssemblyName System.Windows.Forms
+$pm = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+Check 'Armored Core 4''s status window: the top of the main screen, its visible left edge at 2564 (right of the copies)' ($pl.Count -eq 1 -and $pl[0] -eq "place $($pm.X + 2557),$($pm.Y),780,420") ($pl -join ' | ')
 Check 'the suite says how many times it started the game, and run_tests shows it' ($ms -match 'game launches in this run' -and (Get-Content $rt -Raw) -match 'game launches in this run: \(\\d\+\)')
 $sb = @(Select-String "$root\tools\run_tests_status.ps1" -Pattern 'SetBounds|SetWindowPos|\.Location\s*=' | Where-Object { $_.Line -notmatch '^\s*#' })
 Check 'the status window is placed once, before it is shown, and never moved (no placing in its timer)' ($sb.Count -eq 2 -and -not ((Get-Content "$root\tools\run_tests_status.ps1" -Raw) -match '(?s)Add_Tick\(\{[^}]*SetBounds')) (($sb | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" }) -join ' | ')
@@ -121,7 +126,7 @@ Start-Sleep -Milliseconds 500
 Check 'the status window opens' ($h -ne [IntPtr]::Zero)
 Check 'the status window does not take the focus' ([RtFg]::GetForegroundWindow() -ne $h -and [RtFg]::GetForegroundWindow() -eq $fg)
 Add-Type -AssemblyName System.Windows.Forms
-Check 'the status window is not on the main screen (where the game windows are), when there is another' ((@([Windows.Forms.Screen]::AllScreens).Count -lt 2) -or -not [Windows.Forms.Screen]::FromHandle($h).Primary)
+Check 'the status window is on the main screen, never on another' ([Windows.Forms.Screen]::FromHandle($h).Primary)
 Stop-Process -Id $sw.Id -Force -ErrorAction SilentlyContinue
 
 Remove-Item Env:RUN_TESTS_CHANGED -ErrorAction SilentlyContinue

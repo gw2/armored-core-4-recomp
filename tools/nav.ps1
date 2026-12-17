@@ -285,18 +285,13 @@ Add-Type -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct 
 }
 function Nav-PlaceOnce([int]$Id) {
     Add-Type -AssemblyName System.Windows.Forms
-    $end = (Get-Date).AddSeconds(30); $h = [IntPtr]::Zero
-    while ((Get-Date) -lt $end) {
-        $p = Get-Process -Id $Id -ErrorAction SilentlyContinue
-        if (-not $p) { return }
-        if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $h = $p.MainWindowHandle; break }
-        Start-Sleep -Milliseconds 100
-    }
+    $h = Nav-WindowOf $Id
     if ($h -eq [IntPtr]::Zero) { return }
-    $left = [Windows.Forms.Screen]::AllScreens | Sort-Object { $_.Bounds.X } | Select-Object -First 1
-    $w = New-Object Drv+RECT; [Drv]::GetWindowRect($h, [ref]$w) | Out-Null
-    $c = New-Object NavNative.NavPlace+PT; [NavNative.NavPlace]::ClientToScreen($h, [ref]$c) | Out-Null
-    [Drv]::SetWindowPos($h, [IntPtr]::Zero, $left.WorkingArea.X - ($c.X - $w.L), $left.WorkingArea.Y, 0, 0, 0x15) | Out-Null   # (place only: no size, no z-order, not activated)
+    # (the test layout's row without its left copy: the visible right edge at 2564, where the status window begins; the top of the main screen)
+    $main = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $v = New-Object NavNative.NavFrame+R
+    if ([NavNative.NavFrame]::DwmGetWindowAttribute($h, 9, [ref]$v, 16) -ne 0) { [void][NavNative.NavFrame]::GetWindowRect($h, [ref]$v) }
+    Nav-PlaceVisible $h ($main.X + $script:RowRight - ($v.Rt - $v.L)) $main.Y | Out-Null
 }
 
 # Puts the copies of a multiplayer test next to each other, in the order given: on the main screen as many as fit (in the middle of it), the
@@ -334,6 +329,41 @@ function Nav-SideBySide([int[]]$Ids) {
         $x = $area.X + [int][math]::Max(0, ($area.Width - $wide) / 2); $y = $area.Y + [int][math]::Max(0, ($area.Height - $high) / 2)
         foreach ($w in $row) { [Drv]::SetWindowPos($w[0], [IntPtr]::Zero, $x, $y, 0, 0, 0x15) | Out-Null; $x += $w[1]; $left.Remove($w[0]) | Out-Null }   # (place only)
     }
+}
+
+# The test layout (2026-12-16): one row at the very top of the main screen, edge to edge with no gap or overlap (each window's visible
+# edge, without Windows' invisible resize borders). Two-copy tests (Nav-MultiLayout): A from the main screen's left edge, B right of it;
+# with 1280x720 copies A is 0..1282 and B 1282..2564, 752 tall. The status window is right of them, from 2564 (tools\run_tests_status.ps1).
+# A one-copy test (Nav-PlaceOnce) is the same row without A: its copy ends at 2564, where the status window begins.
+$script:RowRight = 2564
+if (-not ('NavFrame' -as [type])) {
+Add-Type -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+[DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out R r, int s);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);' -Name NavFrame -Namespace NavNative
+}
+# Moves a window so that its visible frame's top left is at (x, y). Returns the visible width.
+function Nav-PlaceVisible([IntPtr]$h, [int]$x, [int]$y) {
+    $o = New-Object NavNative.NavFrame+R; $v = New-Object NavNative.NavFrame+R
+    [void][NavNative.NavFrame]::GetWindowRect($h, [ref]$o)
+    if ([NavNative.NavFrame]::DwmGetWindowAttribute($h, 9, [ref]$v, 16) -ne 0) { $v = $o }   # (9: the visible frame)
+    [Drv]::SetWindowPos($h, [IntPtr]::Zero, $x - ($v.L - $o.L), $y - ($v.T - $o.T), 0, 0, 0x15) | Out-Null   # (place only: no size, no z-order, not activated)
+    return ($v.Rt - $v.L)
+}
+function Nav-WindowOf([int]$Id) {
+    $end = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $end) {
+        $p = Get-Process -Id $Id -ErrorAction SilentlyContinue
+        if (-not $p) { return [IntPtr]::Zero }
+        if ($p.MainWindowHandle -ne [IntPtr]::Zero) { return $p.MainWindowHandle }
+        Start-Sleep -Milliseconds 100
+    }
+    return [IntPtr]::Zero
+}
+function Nav-MultiLayout([int[]]$Ids) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $main = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $x = $main.X
+    foreach ($id in $Ids) { $h = Nav-WindowOf $id; if ($h -ne [IntPtr]::Zero) { $x += Nav-PlaceVisible $h $x $main.Y } }
 }
 
 function Nav-Focus {

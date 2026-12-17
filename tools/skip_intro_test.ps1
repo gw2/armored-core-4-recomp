@@ -46,7 +46,7 @@ foreach ($k in $copies.Keys) {
 }
 $t0 = Get-Date
 Nav-Mute @($procs.Values | ForEach-Object { $_.Id })
-Nav-SideBySide @($procs['on'].Id, $procs['off'].Id)
+Nav-MultiLayout @($procs['on'].Id, $procs['off'].Id)   # (the two-copy test layout: tools\nav.ps1)
 
 $results = New-Object System.Collections.Generic.List[string]
 function Result([string]$name, [bool]$ok, [string]$detail) { $results.Add(("{0}  {1}  {2}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $detail)) }
