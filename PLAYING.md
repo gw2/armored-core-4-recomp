@@ -13,7 +13,8 @@ code or game files: you build it once from your disc image (see
    `ac4/out/build/win-amd64-release`).
 3. The first start downloads the regulation updates (1.00 to 1.60) into your own
    folder. Without an internet connection the game runs with the disc's rules.
-4. A click skips the logos and the intro movie. Press START (Esc or P with the
+4. A click skips the logos and the intro movie (`ac4_skip_intro = true` in the settings file
+   starts at the title screen without them). Press START (Esc or P with the
    keyboard) on the title screen.
 
 ## Controller

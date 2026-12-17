@@ -19,3 +19,4 @@ swap_post_effect = "fxaa_extreme"
 # game_data_root = "C:/path/to/game"      # found automatically if left out
 # ac4_auto_regulations = false            # don't download regulation files
 # ac4_skip_logos = false                  # a click no longer skips the logos before the intro movie (default: true)
+# ac4_skip_intro = true                   # start at the title screen: no logos and no opening movie (default: false)

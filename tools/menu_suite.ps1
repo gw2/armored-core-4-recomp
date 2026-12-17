@@ -7,61 +7,120 @@
 #   powershell -File tools\menu_suite.ps1 -Split          only the split-screen group (needs the second virtual pad it makes itself)
 #   powershell -File tools\menu_suite.ps1 -NoBoot         use a game that is already at the mission menu (NAV_PID / NAV_LOG as seq.ps1)
 #   powershell -File tools\menu_suite.ps1 -List           print the cases and stop
+#   powershell -File tools\menu_suite.ps1 -WithMouse      also the mouse tests (left out by default: the suite then needs no mouse at all)
+#   powershell -File tools\menu_suite.ps1 -CasesFile <f> the groups of another cases file (tests\menu_read.ps1: the reading pass that measures rows and pages)
+#   powershell -File tools\menu_suite.ps1 -Short          only the short suite: the cases marked Short (tools\menu_scope.ps1 says which, and
+#                                                         when tools\run_tests.ps1 plays it); without -Short, every case
 #
 # What a case can check (tests\menu_cases.ps1 explains the fields): log lines that must / must not appear after its steps,
 # and the game's state line ("[ac4] state: ... garage_page=N garage_focus=ID", written with --ac4_log_state=true).
 # Results go to work\menu_suite.txt, screenshots of failures to work\suite_<case>.png. The exit code is the number of failures.
 # The game's own FPS and animation make pixel checks fragile, so the suite reads the game's state and log, not the picture; a case
 # may take a screenshot ("Shot") for a person to look at afterwards.
-param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry, [switch]$Split)
+param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry, [switch]$Split, [switch]$WithMouse, [switch]$Short, [string]$CasesFile = '')
 
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\nav.ps1"
 # The game's own settings (Saved Games\Armored Core 4\ac4.toml) are the player's: the log and the window are set here instead, so the suite
 # neither depends on them nor changes them (a log_file there that names another folder made the suite wait for a log that never came).
 if (-not $env:NAV_LOG) { $env:NAV_LOG = "$env:USERPROFILE\ac4_suite_run.log" }
+$SeqLibrary = $true
+. "$PSScriptRoot\seq.ps1"   # (the mouse steps run in this process: Seq-Run. Before $gameArgs, which seq.ps1's own parameters would overwrite.)
 $log = $env:NAV_LOG
 $out = "$root\work\menu_suite.txt"
 $gameArgs = "--ac4_log_mouse_menu=true --ac4_log_state=true --log_file=$($log -replace '\\', '/') --fullscreen=false"
 
-function ReadLog {
-    if (-not (Test-Path $log)) { return @() }
-    try {
-        $fs = New-Object IO.FileStream($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
-        $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)
-        $t = $sr.ReadToEnd(); $sr.Dispose(); $fs.Dispose()
-        $a = @($t -split "`n")
-        if ($a.Count -and $a[-1] -eq '') { $a = $a[0..($a.Count - 2)] }   # (the text ends in a newline: not a line of its own, or a count would skip a line)
-        return $a
-    } catch { return @() }
-}
+
+function ReadLog { return Nav-ReadLog $log }
+function Reset-Log { Nav-ResetLog }
 function LogCount { return @(ReadLog).Count }
 
 # The cases.
-$groups = & "$root\tests\menu_cases.ps1"
+$groups = & $(if ($CasesFile) { $CasesFile } else { "$root\tests\menu_cases.ps1" })
 if ($Split) { $Only = '^SPLIT-SCREEN \(' }   # (the split-screen group alone)
 if ($Only) { $groups = @($groups | ForEach-Object { $g = $_; if ($g.Name -match $Only) { $g } else { $c = @($g.Cases | Where-Object { $_.Name -match $Only }); if ($c) { $h = $g.Clone(); $h.Cases = $c; $h } } }) }
+if ($Short) { . "$PSScriptRoot\menu_scope.ps1"; $groups = @(Select-ShortGroups $groups) }
 if ($List) { foreach ($g in $groups) { "[$($g.Name)]"; foreach ($c in $g.Cases) { "    $($c.Name)" } }; return }
 
-# A second virtual pad (the game's player 2). It is made when a step first needs it and unplugged after each group.
-$script:Pad2 = $null
-function Pad2-Off { if ($script:Pad2) { try { $script:Pad2.Disconnect() } catch {}; $script:Pad2 = $null; Start-Sleep -Milliseconds 500 } }
+# The virtual pads (tools\pads.ps1): pad 1 is the game's player 1, pad 2 its player 2 (SPLIT-SCREEN). The game is started tied to them
+# (--ac4_test_pad, --ac4_test_pad2), so it listens to no other controller: nothing else on the PC (another test's pads, a real pad) can press
+# its buttons, and these press nothing anywhere else.
+if (-not $List) { $script:Slots = Nav-PadsStart 2; $env:NAV_PAD = '1' }
+$gameArgsPads = "--ac4_test_pad=$($script:Slots[0]) --ac4_test_pad2=$($script:Slots[1])"
+function Pad2-Off { }
 function Pad2-Keys([string]$keys) {
-    Nav-PadConnect
-    if (-not $script:Pad2) { $script:Pad2 = $script:PadClient.CreateXbox360Controller(); $script:Pad2.Connect(); Start-Sleep -Milliseconds 1200 }
-    $btn = [Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button]
-    foreach ($k in ($keys -split ',')) {
-        $k = $k.Trim(); if (-not $k) { continue }
-        if ($k -like 'wait:*') { Start-Sleep -Milliseconds ([int](1000 * [double]$k.Substring(5))); continue }
-        $name = if ($script:PadMap.ContainsKey($k)) { $script:PadMap[$k] } else { $k }
-        $b = $null
-        foreach ($f in $btn.GetFields('Public,Static')) { if ($f.Name -ieq $name) { $b = $f.GetValue($null) } }
-        if ($null -eq $b) { continue }
-        $script:Pad2.SetButtonState($b, $true); Start-Sleep -Milliseconds 120; $script:Pad2.SetButtonState($b, $false); Start-Sleep -Milliseconds 180
-    }
+    $env:NAV_PAD = '2'
+    try { Nav-Keys $keys | Out-Null } finally { $env:NAV_PAD = '1' }
 }
 
-# Steps are seq.ps1 steps (mouse, in menu space) or "pad:<keys>" (Nav-Keys). Several can be chained with ';'.
+$script:skipped = 0; $script:plannedRestarts = 0
+function Steps-UseMouse([string]$steps) { return [bool]($steps -and ($steps -split ';' | Where-Object { $_.Trim() -match '^(go|hover|right|middle|x1|x2|wheel|lit)\b' })) }
+function Steps-OnlyHover([string]$steps) { return [bool]($steps) -and -not ($steps -split ';' | Where-Object { $_.Trim() -and $_.Trim() -notmatch '^(hover|wait)\b' }) }
+
+# "press x,y [settle]" ("focus x,y [settle]": the same without A): the button there (menu space, from the game's "buttons:" line), pressed with the controller as a player would: the
+# D-pad moves the focus towards it, one step at a time, until the game says it has the focus, and A presses it. For every case that only
+# needs to get somewhere or answer a question: the mouse is used only where the mouse itself is tested.
+$script:pressProblems = @()
+# Which of the buttons has the focus: the game's state line says so for a dialog; the mission menu's own buttons are no top dialog,
+# so there it is the "state: menu focus <id>" line the game writes for the dialog it shows (never the screen's pixels: the tests
+# must not depend on what is on the screen, a window over the game's included).
+function Pad-Focus($btns) {
+    # (an id that is not one of $btns, a row with no rectangle of its own such as VIBRATION's, is still returned: the caller goes on
+    # the same way past it)
+    $f = if ((Last-State) -match '\bfocus=([0-9A-F]+)\s*$') { [Convert]::ToInt32($Matches[1], 16) } else { -1 }
+    if ($btns.ContainsKey($f)) { return $f }
+    $m = @(ReadLog | Where-Object { $_ -match '\[ac4\] state: menu focus ([0-9A-F]+)' }) | Select-Object -Last 1
+    if ($m -and $m -match 'state: menu focus ([0-9A-F]+)') { $g = [Convert]::ToInt32($Matches[1], 16); if ($btns.ContainsKey($g) -or $f -le 0) { return $g } }
+    return $f
+}
+function Pad-Press([double]$x, [double]$y, [int]$settle, [switch]$FocusOnly) {
+    $btns = @{}
+    foreach ($m in [regex]::Matches((Last-Buttons), '([0-9A-F]+)@(\d+),(\d+),(\d+),(\d+)')) {
+        $btns[[Convert]::ToInt32($m.Groups[1].Value, 16)] = @([int]$m.Groups[2].Value, [int]$m.Groups[3].Value, [int]$m.Groups[4].Value, [int]$m.Groups[5].Value)
+    }
+    $target = $null
+    foreach ($k in $btns.Keys) { $b = $btns[$k]; if ($x -ge $b[0] -and $x -le $b[2] -and $y -ge $b[1] -and $y -le $b[3]) { $target = $k } }
+    # (a question's buttons are listed in the question's own coordinates, not the menu's: there they are told apart by their order, left to right,
+    # as they are on the screen: of two, left of the middle is the first; of three, the middle third is the second)
+    if ($null -eq $target -and (Last-Buttons) -match '^dialog_vtable=82047908 ' -and $btns.Count -ge 1 -and $btns.Count -le 3) {
+        $order = @($btns.Keys | Sort-Object { $btns[$_][0] })
+        $i = switch ($order.Count) { 1 { 0 } 2 { if ($x -lt 640) { 0 } else { 1 } } 3 { if ($x -lt 540) { 0 } elseif ($x -lt 740) { 1 } else { 2 } } }
+        $target = $order[$i]
+    }
+    if ($null -eq $target) { $script:pressProblems += "press $x,$y`: no button there ($(Last-Buttons))"; return }
+    $tb = $btns[$target]; $tx = ($tb[0] + $tb[2]) / 2; $ty = ($tb[1] + $tb[3]) / 2
+    $script:padStill = 0; $lastKey = ''
+    for ($i = 0; $i -lt 24; $i++) {
+        $f = Pad-Focus $btns
+        if ($f -eq -1) { Start-Sleep -Milliseconds 300; $f = Pad-Focus $btns }   # (a highlight still fading in: look again before guessing)
+        if ($f -eq $target) { break }
+        $key = if ($tx -gt 640) { 'd' } else { 'a' }   # (the focus on none of them, as on the mission list: towards the target's side)
+        if ($f -gt 0 -and -not $btns.ContainsKey($f) -and $lastKey -in @('w', 's')) { $key = $lastKey }   # (a row with no rectangle: on past it)
+        if ($btns.ContainsKey($f)) {
+            $fb = $btns[$f]; $dx = $tx - ($fb[0] + $fb[2]) / 2; $dy = $ty - ($fb[1] + $fb[3]) / 2
+            # (up or down first whenever the target is on another row: left and right on a settings row change its value)
+            $key = if ([math]::Abs($dy) -ge 20 -or [math]::Abs($dy) -ge [math]::Abs($dx)) { if ($dy -gt 0) { 's' } else { 'w' } } else { if ($dx -gt 0) { 'd' } else { 'a' } }
+            # (on the mission menu the highlight can be on the mission list while the menu still names the button it left: two presses
+            # that moved nothing mean that, and the way out of the list is towards the target's side)
+            if ($script:padStill -ge 2) { $key = if ($tx -gt 640) { 'd' } else { 'a' }; $script:padStill = 0 }
+        }
+        $lastKey = $key
+        $n = LogCount
+        Nav-Keys $key | Out-Null
+        $e = (Get-Date).AddMilliseconds(800)
+        while ((Get-Date) -lt $e -and (LogCount) -eq $n) { Start-Sleep -Milliseconds 30 }   # (the focus change is logged; a step that changes nothing logs nothing)
+        if ((Pad-Focus $btns) -eq $f) { $script:padStill++ } else { $script:padStill = 0 }
+        Start-Sleep -Milliseconds 60
+    }
+    $f = Pad-Focus $btns
+    if ($f -ne $target) { Start-Sleep -Milliseconds 300; $f = Pad-Focus $btns }
+    if ($f -ne $target) { $script:pressProblems += ("press $x,$y`: the controller did not get the focus to {0:X} (focus {1:X})" -f $target, $f); return }
+    if (-not $FocusOnly) { Nav-Keys 'space' | Out-Null }
+    Start-Sleep -Milliseconds $settle
+}
+
+# Steps are seq.ps1 steps (mouse, in menu space), "press x,y [settle]" (the controller, above) or "pad:<keys>" (Nav-Keys). Several can be
+# chained with ';'.
 function Run-Steps([string]$steps) {
     $mouse = @()
     $script:waitFrom = (LogCount)
@@ -69,13 +128,13 @@ function Run-Steps([string]$steps) {
         $s = $raw.Trim()
         if (-not $s) { continue }
         if ($s -like 'startuntil:*') {   # press START now and then (the pad) until the pause menu's button is on the screen (a mission takes input some seconds after it begins)
-            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             $id = $s.Substring(11)
             $until = (Get-Date).AddSeconds(60)
             while ((Get-Date) -lt $until -and -not (((Last-Buttons) -match ('(^|\s)' + [regex]::Escape($id) + '@')) -and ((Last-State) -match 'top=(?!0{8})\w+ top_vtable=(?!8202E9F8)82'))) { Nav-Keys 'enter' | Out-Null; Start-Sleep -Milliseconds 3000 }   # (the buttons line stays after a menu closes: the state's top dialog says it is open)
         }
         elseif ($s -like 'waitbtn:*' -or $s -like 'waitlog:*') {   # wait (up to the seconds given, default 30) for a button on the screen / a text in the game's log
-            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             $what, $arg = $s -split ':', 2
             $arg, $secs = ($arg -split ',(?=\d+$)')
             $until = (Get-Date).AddSeconds($(if ($secs) { [int]$secs } else { 30 }))
@@ -87,19 +146,84 @@ function Run-Steps([string]$steps) {
             }
         }
         elseif ($s -like 'pad2:*') {   # keys of a second virtual pad (player 2: the split-screen's START, a second player's menus)
-            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             Pad2-Keys $s.Substring(5)
         }
+        elseif ($s -match '^(press|focus)\s+([\d.]+),([\d.]+)(?:\s+(\d+))?$') {   # (focus: only moves the focus there, for a selector's row)
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            Pad-Press ([double]$Matches[2]) ([double]$Matches[3]) $(if ($Matches[4]) { [int]$Matches[4] } else { 350 }) -FocusOnly:($Matches[1] -eq 'focus')
+        }
+        elseif ($s -eq 'restart') {
+            # "restart" (a case that checks something is kept, an option after a restart): the game is closed and booted again to the
+            # mission menu, on the same copy of the save as it was left (NAV_KEEP_DATA). A planned restart, counted apart from a crash.
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $script:plannedRestarts++
+            $env:NAV_KEEP_DATA = '1'
+            try { if (-not (Boot)) { $script:pressProblems += 'the planned restart did not reach the mission menu' } } finally { Remove-Item Env:NAV_KEEP_DATA -ErrorAction SilentlyContinue }
+        }
+        elseif ($s -match '^(sweeplog|until):(\w+),(\d+),(.+)$') {
+            # "sweeplog:<key>,<max>,<regex>" (the reading pass): <key> again and again, each press as soon as the game has answered,
+            # until no new log line matches <regex> for two presses (the end) or a line comes back (it goes round); says what it read.
+            # "until:<key>,<max>,<regex>" (a case): <key> until a new log line matches <regex> (a value reached); a failure if not.
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $mode = $Matches[1]; $key = $Matches[2]; $max = [int]$Matches[3]; $rx = $Matches[4]
+            $vals = @(); $miss = 0; $how = 'stops'; $hit = $false; $n = 0
+            for ($n = 1; $n -le $max; $n++) {
+                $from = LogCount
+                Nav-Keys $key | Out-Null
+                $v = ''; $answered = $false; $e = (Get-Date).AddMilliseconds(1200)
+                while (-not $v -and -not $answered -and (Get-Date) -lt $e) {
+                    Start-Sleep -Milliseconds 50
+                    $all = @(ReadLog | Select-Object -Skip $from)
+                    $new = @($all | Where-Object { $_ -match $rx })
+                    if ($new.Count) { $v = ($new[-1] -replace '^.*?\] \[ac4\] ', '').Trim() }
+                    # (until: the next press as soon as the game has answered this one with a value line: a bar of 100 steps takes 100
+                    # quick presses, not 100 waits)
+                    elseif ($mode -eq 'until' -and @($all | Where-Object { $_ -match '\[ac4\] state: value ' }).Count) { $answered = $true }
+                }
+                if ($mode -eq 'until') { if ($v) { $hit = $true; break }; continue }
+                if (-not $v) { $miss++; if ($miss -ge 2) { break }; continue }
+                $miss = 0
+                if ($vals -contains $v) { $vals += $v; $how = 'goes round'; break }
+                $vals += $v
+            }
+            if ($mode -eq 'until') { if (-not $hit) { $script:pressProblems += "until ${key}: no log line matching '$rx' after $max presses" } }
+            else {
+                if ($n -gt $max -and $how -eq 'stops') { $how = "still changing after $max presses" }
+                Say ("    read: {0} x{1}: {2} ({3})" -f $key, [math]::Min($n, $max), ($vals -join ' | '), $how)
+            }
+        }
+        elseif ($s -match '^sweep:(\w+),(\d+),(\w+)$') {
+            # "sweep:<key>,<max>,<field>" (the reading pass): the pad's <key> again and again, each press as soon as the game has
+            # answered the last, until the state line's <field> (focus, garage_page) stops changing (two presses that change nothing)
+            # or comes back to a value it had (it goes round), at most <max> presses. Says what it read.
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $key = $Matches[1]; $max = [int]$Matches[2]; $field = $Matches[3]
+            $fieldOf = { if ((Last-State) -match "\b$field=(\S+)") { $Matches[1] } else { '' } }
+            $vals = @(& $fieldOf); $miss = 0; $how = 'stops'; $n = 0
+            for ($n = 1; $n -le $max; $n++) {
+                $before = & $fieldOf; $count = LogCount
+                Nav-Keys $key | Out-Null
+                $e = (Get-Date).AddMilliseconds(1500)
+                while ((Get-Date) -lt $e -and (& $fieldOf) -eq $before) { Start-Sleep -Milliseconds 60 }
+                $v = & $fieldOf
+                if ($v -eq $before) { $miss++; if ($miss -ge 2) { break }; continue }
+                $miss = 0
+                if ($vals -contains $v) { $vals += $v; $how = 'goes round'; break }
+                $vals += $v
+            }
+            Say ("    read: {0} x{1}, {2}: {3} ({4})" -f $key, [math]::Min($n, $max), $field, ($vals -join ' '), $how)
+        }
         elseif ($s -like 'pad:*') {
-            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null; $mouse = @() }
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             Nav-Keys $s.Substring(4) | Out-Null
         }
         else { $mouse += $s }
     }
-    if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\seq.ps1" -Steps ($mouse -join ';') | Out-Null }
+    if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null }
 }
 
-function State-Lines { return @(ReadLog | Where-Object { $_ -match '\[ac4\] state:' }) }
+function State-Lines { return @(ReadLog | Where-Object { $_ -match '\[ac4\] state: top=' }) }   # (not the "state: value" lines)
 function Last-Buttons { $b = @(ReadLog | Where-Object { $_ -match '\[ac4\] buttons:' }); if ($b.Count) { return ($b[-1] -replace '^.*buttons: ', '').Trim() } else { return '' } }
 # Press B until the button $id is on the screen (at most $max times). "Apply changes to schematic?" (buttons 6 7 2) is answered NO.
 # Returns true if it got there.
@@ -107,8 +231,8 @@ function Back-To([string]$id, [int]$max = 5) {
     for ($i = 0; $i -lt $max; $i++) {
         $bl = Last-Buttons
         if ($bl -match ("(^|\s)" + $id + "@")) { return $true }
-        if ($bl -match '^dialog_vtable=82047908 6@\d+,\d+,\d+,\d+ 7@\d+,\d+,\d+,\d+$') { Run-Steps $(if ($script:backYes) { 'wait 700; hover 546,382 700; go 546,382 2200' } else { 'wait 700; hover 731,382 700; go 731,382 2200' }) }   # (a YES / NO question of two buttons: NO leaves things as they are; a group that leaves a screen with "Cancel editing?" says BackYes)
-        elseif ($bl -match '(^|\s)6@\d+,\d+,\d+,\d+ 7@') { Run-Steps 'wait 700; hover 638,382 700; go 638,382 2200' }
+        if ($bl -match '^dialog_vtable=82047908 6@\d+,\d+,\d+,\d+ 7@\d+,\d+,\d+,\d+$') { Run-Steps $(if ($script:backYes) { 'wait 700; press 546,382 2200' } else { 'wait 700; press 731,382 2200' }) }   # (a YES / NO question of two buttons: NO leaves things as they are; a group that leaves a screen with "Cancel editing?" says BackYes)
+        elseif ($bl -match '(^|\s)6@\d+,\d+,\d+,\d+ 7@') { Run-Steps 'wait 700; press 638,382 2200' }
         elseif ($bl -match '^dialog_vtable=82047908 1@\d+,\d+,\d+,\d+ 2@') { Nav-Keys 'wait:0.8,space,wait:1.6' | Out-Null }   # a two-button question (OK / CANCEL, YES / NO): the first button, the one the game has focused
         else { Nav-Keys 'wait:0.8,backspace,wait:1.4' | Out-Null }
     }
@@ -117,40 +241,52 @@ function Back-To([string]$id, [int]$max = 5) {
 
 # A fingerprint of a part of the picture (x, y, w, h in the screenshot's coordinates: menu space plus 220 across), for cases that must see
 # a screen part change (the chapter plate, a category name) or stay the same. Samples every 6th pixel.
+# The parts are given as they were on a 3440x1440 screen, full screen: half of that picture (1720x720), with the 16:9 menu from 220 across.
+# Grab takes such a part from the game as it is now (a window of any size, or full screen) and scales it to that same size, so the counts
+# below mean the same everywhere.
+function Grab([int]$x, [int]$y, [int]$w, [int]$h) {
+    $r = Nav-Rect
+    $cw = $r.R - $r.L; $ch = $r.B - $r.T
+    $s = [math]::Min($cw / 1280.0, $ch / 720.0)
+    $sx = $r.L + ($cw - 1280 * $s) / 2 + ($x - 220) * $s; $sy = $r.T + ($ch - 720 * $s) / 2 + $y * $s
+    $sw = [math]::Max(1, [int][math]::Round($w * $s)); $sh = [math]::Max(1, [int][math]::Round($h * $s))
+    $raw = New-Object Drawing.Bitmap $sw, $sh
+    $g = [Drawing.Graphics]::FromImage($raw)
+    $g.CopyFromScreen([int]$sx, [int]$sy, 0, 0, $raw.Size)
+    $g.Dispose()
+    if ($sw -eq 2 * $w -and $sh -eq 2 * $h) { return $raw }
+    $bmp = New-Object Drawing.Bitmap $raw, (2 * $w), (2 * $h)
+    $raw.Dispose()
+    return $bmp
+}
 function Region-Hash([string]$region) {
     $r = Nav-Rect
     if (-not $r) { return '' }
     if ($region -like 'hl:*') {   # how many orange (highlight) points a part of the picture has: 'hl:x,y,w,h' (a row or tile that is selected is orange)
         $x, $y, $w, $h = $region.Substring(3) -split ',' | ForEach-Object { [int]$_ }
-        $bmp = New-Object Drawing.Bitmap ($w * 2), ($h * 2)
-        $g = [Drawing.Graphics]::FromImage($bmp)
-        $g.CopyFromScreen($r.L + 2 * $x, $r.T + 2 * $y, 0, 0, $bmp.Size)
+        $bmp = Grab $x $y $w $h
         $n = 0
         for ($yy = 0; $yy -lt $bmp.Height; $yy += 4) { for ($xx = 0; $xx -lt $bmp.Width; $xx += 4) { $px = $bmp.GetPixel($xx, $yy); if ($px.R -gt 150 -and $px.R - $px.B -gt 60 -and $px.G -gt 70) { $n++ } } }
-        $g.Dispose(); $bmp.Dispose()
+        $bmp.Dispose()
         return "L=$n"
     }
     if ($region -like 'bar:*') {   # a slider's fill: its length in picture pixels (the row's highlight does not change it): 'bar:x0,y,x1' in the screenshot's coordinates
         $x0, $y, $x1 = $region.Substring(4) -split ',' | ForEach-Object { [int]$_ }
-        $bmp = New-Object Drawing.Bitmap (($x1 - $x0) * 2), 3
-        $g = [Drawing.Graphics]::FromImage($bmp)
         $len = [int]::MaxValue
         foreach ($sample in 1..5) {   # (the focused row's highlight pulses, and at its brightest the empty end of the track counts as fill: the shortest of a few looks)
-            $g.CopyFromScreen($r.L + 2 * $x0, $r.T + 2 * $y, 0, 0, $bmp.Size)
+            $bmp = Grab $x0 $y ($x1 - $x0) 2
             $n = 0
             for ($xx = 0; $xx -lt $bmp.Width; $xx++) { $px = $bmp.GetPixel($xx, 1); if (($px.R + $px.G + $px.B) / 3 -gt 70) { $n = $xx + 1 } elseif ($xx -gt 12) { break } }   # (the fill runs on from the left end; the track's frame at the far end is not it)
             $len = [math]::Min($len, $n)
+            $bmp.Dispose()
             Start-Sleep -Milliseconds 130
         }
-        $g.Dispose(); $bmp.Dispose()
         return "L=$len"
     }
     $txt = $region -like 'txt:*'   # 'txt:x,y,w,h': only the light letters count (a row's orange highlight, which fades and pulses, does not)
     if ($txt) { $region = $region.Substring(4) }
     $x, $y, $w, $h = $region -split ',' | ForEach-Object { [int]$_ }
-    $bmp = New-Object Drawing.Bitmap ($w * 2), ($h * 2)
-    $g = [Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen($r.L + 2 * $x, $r.T + 2 * $y, 0, 0, $bmp.Size)
+    $bmp = Grab $x $y $w $h
     $sb = New-Object Text.StringBuilder
     $step = if ($txt) { 3 } else { 6 }
     for ($yy = 0; $yy -lt $bmp.Height; $yy += $step) {
@@ -160,7 +296,7 @@ function Region-Hash([string]$region) {
             else { [void]$sb.Append(('{0:X2}{1:X2}{2:X2};' -f ($px.R -shr 4), ($px.G -shr 4), ($px.B -shr 4))) }
         }
     }
-    $g.Dispose(); $bmp.Dispose()
+    $bmp.Dispose()
     return $sb.ToString()
 }
 # How many sampled points of two fingerprints differ (noise is a few points; a changed text or bar is dozens).
@@ -189,31 +325,47 @@ function Park-Pointer {
     $p = [Windows.Forms.Screen]::PrimaryScreen.Bounds
     [NSuite.SuiteMs]::SetCursorPos($p.Left + 40, $p.Top + [int]($p.Height / 2)) | Out-Null   # (the left edge, in the pillarbox; NOT a corner: the bottom right one is the taskbar's Show Desktop button)
 }
+# The game's window goes to the left half of the leftmost screen (the right half is for another test's copies), without taking the focus.
+# (The game's window is placed once by Nav-Launch, as soon as it exists: tools\nav.ps1, Nav-PlaceOnce.)
+$script:launches = 0
 function Boot {
     Pad2-Off
     $saved = [Windows.Forms.Cursor]::Position   # (put back when the boot is over)
-    Park-Pointer
+    if ($WithMouse) { Park-Pointer }   # (without the mouse tests the pointer is never touched)
     Nav-PadDisconnect   # (the game's boot plugs in its own pad in another process; it must be the first, player 1)
     # (the boot to the mission menu now and then stops on the LOAD GAME screen: it is checked by the menu's own buttons, and tried again)
     foreach ($try in 1..3) {
         Nav-Stop
         Nav-PadDisconnect
         Start-Sleep -Milliseconds 500
-        $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs ($gameArgs -replace ' ', ',') 2>&1 | Out-String
+        Reset-Log   # (the boot makes the log anew; Windows may even give the new file the old one's creation time)
+        $script:launches++
+        $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs (($gameArgs + ' ' + $gameArgsPads) -replace ' ', ',') 2>&1 | Out-String
         Start-Sleep -Milliseconds 800
         if (-not (Nav-Game)) { continue }
         $end = (Get-Date).AddSeconds(25)
         while ((Get-Date) -lt $end -and (Last-Buttons) -notmatch '(^|\s)BC2@') { Start-Sleep -Milliseconds 500 }
         # (this script's pad is plugged in now, not at its first press: the game takes a moment to notice a new pad, and that press was lost)
-        if ((Last-Buttons) -match '(^|\s)BC2@') { Nav-PadConnect; Start-Sleep -Seconds 5; [NSuite.SuiteMs]::SetCursorPos($saved.X, $saved.Y) | Out-Null; return $true }   # (the mission menu takes no input for a few seconds after it appears)
+        if ((Last-Buttons) -match '(^|\s)BC2@') { Nav-PadConnect; Start-Sleep -Seconds 5; if ($WithMouse) { [NSuite.SuiteMs]::SetCursorPos($saved.X, $saved.Y) | Out-Null }; return $true }   # (the mission menu takes no input for a few seconds after it appears)
         Say "    (the boot did not reach the mission menu: $(Last-Buttons); trying again)"
     }
     return $false
 }
 
+# Back to the mission menu (the hub) in the game as it is, with B: a group that failed or got lost is recovered so, never by
+# starting the game again. The game is started again only when it has closed (a crash), and that is said in the results.
+function Recover-Hub {
+    if ((Last-Buttons) -match '(^|\s)BC2@') { return $true }
+    if (-not (Nav-Game)) {
+        Say "    (the game closed: starting it again, launch $($script:launches + 1))"
+        return [bool](Boot)
+    }
+    return (Back-To 'BC2' 9)
+}
+
 # Does the log text since line $from satisfy the case? Returns a list of problems (empty = pass).
 function Check-Case($c, [int]$from, [string]$stateBefore) {
-    $problems = @()
+    $problems = @($script:pressProblems)
     $lines = @(ReadLog)
     $since = if ($from -lt $lines.Count) { $lines[$from..($lines.Count - 1)] } else { @() }
     $text = ($since -join "`n")
@@ -222,6 +374,11 @@ function Check-Case($c, [int]$from, [string]$stateBefore) {
     foreach ($p in @($c.NoLog)) { if ($p -and $text -match [regex]::Escape($p)) { $problems += "log has: $p" } }
     foreach ($p in @('click at \(\d+,\d+\) hit nothing')) { if ($c.AllowMiss -ne $true -and $text -match $p) { $problems += "a click hit nothing" } }
     if ($text -match 'Unhandled|access violation|CRASH|crash') { $problems += 'the log mentions a crash' }
+    # (Exists / Missing: what a save or delete really did, in the copy's own save folder (tools\nav.ps1, Nav-TestData), e.g.
+    # 'GAMEDAT0001' for slot 2; up to 8 s for the game to write it)
+    $saveDir = "$env:USERPROFILE\ac4_test_a\B13EBABEBABEBABE\465307D6\00000001"
+    foreach ($f in @($c.Exists)) { if (-not $f) { continue }; $e = (Get-Date).AddSeconds(8); while (-not (Test-Path "$saveDir\$f") -and (Get-Date) -lt $e) { Start-Sleep -Milliseconds 250 }; if (-not (Test-Path "$saveDir\$f")) { $problems += "no $f in the save folder" } }
+    foreach ($f in @($c.Missing)) { if (-not $f) { continue }; $e = (Get-Date).AddSeconds(8); while ((Test-Path "$saveDir\$f") -and (Get-Date) -lt $e) { Start-Sleep -Milliseconds 250 }; if (Test-Path "$saveDir\$f") { $problems += "$f is still in the save folder" } }
     if ($c.State) {
         $st = Last-State
         foreach ($k in $c.State.Keys) {
@@ -261,6 +418,7 @@ if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not start'; exit 99 } }
 if (-not (Nav-Game)) { Say 'no game running'; exit 99 }
 $hub = Last-State
 Say ("hub state: " + ($hub -replace '^.*state: ', ''))
+Say ("menu suite: {0} ({1} groups, {2} cases)" -f $(if ($Short) { 'Short' } else { 'Full' }), @($groups).Count, @($groups | ForEach-Object { $_.Cases }).Count)
 $t0 = Get-Date
 Remove-Item "$root\work\suite_failures.txt" -ErrorAction SilentlyContinue
 
@@ -272,17 +430,36 @@ while ($gi -lt @($groups).Count) {
     Say "[$($g.Name)]$(if ($retry) { '  (second try)' })"
     $script:backYes = [bool]$g.BackYes
     $ready = $true
+    if (-not $WithMouse -and ((Steps-UseMouse $g.Enter) -or (Steps-UseMouse $g.Leave))) {   # (a screen reached only with the mouse)
+        foreach ($c in $g.Cases) { Say ("    skip  {0}   (the screen is reached with the mouse)" -f $c.Name); $script:skipped++ }
+        $gi++; continue
+    }
     if ($g.Enter) {
         $from = LogCount
+        $script:pressProblems = @()
         Run-Steps $g.Enter
+        if ($script:pressProblems.Count) { $ready = $false }
         if ($g.EnterState) {
             $st = Last-State
             foreach ($k in $g.EnterState.Keys) { if ($st -notmatch ("\b$k=" + [regex]::Escape([string]$g.EnterState[$k]) + "(\s|$)")) { $ready = $false } }
         }
-        if (-not $ready) { Say "    FAIL  (could not enter the screen)  state: $((Last-State) -replace '^.*state: ','')"; Nav-Shot "suite_enter_$($g.Name -replace '\W','_')" | Out-Null; $results.Add([pscustomobject]@{ G = $g.Name; C = '(enter)'; Ok = $false }) }
+        if (-not $ready) { Say "    FAIL  (could not enter the screen)  state: $((Last-State) -replace '^.*state: ','') $($script:pressProblems -join '; ')"; Nav-Shot "suite_enter_$($g.Name -replace '\W','_')" | Out-Null; $results.Add([pscustomobject]@{ G = $g.Name; C = '(enter)'; Ok = $false }) }
     }
     if ($ready) {
+        $skipRest = $false
         foreach ($c in $g.Cases) {
+            # The mouse tests are left out unless -WithMouse: a case with a mouse step is skipped, and so is every case after it in its group
+            # when it leaves the screen changed (not only hovers, and no BackTo), since those start from where it ended.
+            if (-not $WithMouse) {
+                $mouseCase = $c.HoverAll -or (Steps-UseMouse $c.Steps) -or (Steps-UseMouse $c.Open)
+                if ($mouseCase -or $skipRest) {
+                    $why = if ($mouseCase) { 'a mouse test' } else { 'follows a skipped mouse test' }
+                    Say ("    skip  {0}   ({1})" -f $c.Name, $why)
+                    $script:skipped++
+                    if ($mouseCase -and -not $c.BackTo -and -not (Steps-OnlyHover $c.Steps)) { $skipRest = $true }
+                    continue
+                }
+            }
             $from = LogCount
             $before = Last-State
             if ($c.HoverAll) {
@@ -302,12 +479,13 @@ while ($gi -lt @($groups).Count) {
             $regBefore = $null
             $regionSpec = if ($c.Changes) { $c.Changes } elseif ($c.Same) { $c.Same } else { $null }
             if ($regionSpec) { $regBefore = Region-Hash $regionSpec; if ($c.Mark) { $script:marks[$c.Mark] = $regBefore } }
+            $script:pressProblems = @()
             Run-Steps $c.Steps
             Start-Sleep -Milliseconds $(if ($c.Settle) { $c.Settle } else { 300 })
             # (the game's log reaches the file a moment late, so a check that fails is repeated for a few seconds before it counts)
             $problems = Check-Case $c $from $before
             $tc = Get-Date; $until = $tc.AddSeconds(25)
-            while ($problems.Count -gt 0 -and (Get-Date) -lt $until -and -not ($problems | Where-Object { $_ -match 'log has|crash|hit nothing|state changed' })) { Start-Sleep -Milliseconds 300; $problems = Check-Case $c $from $before }
+            while ($problems.Count -gt 0 -and (Get-Date) -lt $until -and -not ($problems | Where-Object { $_ -match 'log has|crash|hit nothing|state changed|^press ' })) { Start-Sleep -Milliseconds 300; $problems = Check-Case $c $from $before }
             $late = ((Get-Date) - $tc).TotalSeconds
             $diffNote = ''
             if ($regionSpec) {
@@ -340,8 +518,8 @@ while ($gi -lt @($groups).Count) {
     Start-Sleep -Milliseconds 400
     if ($g.Leave -or $g.LeaveTo -or $g.Enter) {
         if ((Last-Buttons) -notmatch '(^|\s)BC2@' -and $gi -lt @($groups).Count - 1) {   # (nothing to restart for after the last group)
-            Say "    (did not come back to the mission menu: $(Last-Buttons); starting the game over)"
-            if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not restart'; break } }
+            Say "    (did not come back to the mission menu: $(Last-Buttons); going back with B)"
+            if (-not (Recover-Hub)) { Say "    (could not get back to the mission menu: $(Last-Buttons); the rest of the run is not done)"; break }
         }
     }
     # A group that failed is run once more from a fresh hub: the game's menus have timing the suite cannot always wait out (a pause menu not ready,
@@ -352,7 +530,7 @@ while ($gi -lt @($groups).Count) {
         $results.RemoveRange($startCount, $results.Count - $startCount)
         Say "    ($gf failed: running the group once more)"
         $retry = $true
-        if (-not (Boot)) { Say 'the game did not restart'; break }   # (a fresh game for the second try: what the first one left in the AC or the menus cannot fail it)
+        if (-not (Recover-Hub)) { Say "    (could not get back to the mission menu for the second try: $(Last-Buttons))"; break }   # (the same game, back at the hub: it is never started again for a retry)
         continue
     }
     if ($retry -and $gf -eq 0) { $flaky.Add($g.Name) }
@@ -363,7 +541,9 @@ while ($gi -lt @($groups).Count) {
 $fail = @($results | Where-Object { -not $_.Ok }).Count
 if ($flaky.Count) { Say "`n$($flaky.Count) groups failed the first time and passed the second (flaky: timing in the menus or the suite):"; foreach ($f in $flaky) { Say "    $f" } }
 if ($knownList.Count) { Say "`n$($knownList.Count) known bugs (written down in the cases, not counted as failures):"; foreach ($k in $knownList) { Say "    $k" } }
-Say ("`n{0} cases, {1} passed, {2} failed ({3:N0} s)" -f $results.Count, ($results.Count - $fail), $fail, ((Get-Date) - $t0).TotalSeconds)
+Say "game launches in this run: $script:launches$(if ($script:plannedRestarts) { " ($script:plannedRestarts of them planned restarts in the cases, not crashes)" })"
+Say ("`n{0} cases, {1} passed, {2} failed, {4} skipped ({3:N0} s)" -f $results.Count, ($results.Count - $fail), $fail, ((Get-Date) - $t0).TotalSeconds, $script:skipped)
 $summary | Set-Content -Path $out -Encoding utf8
 if (-not $KeepRunning -and -not $NoBoot) { Nav-Stop }
+Nav-PadsStop
 exit $fail

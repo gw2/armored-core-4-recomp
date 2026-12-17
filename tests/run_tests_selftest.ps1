@@ -1,0 +1,147 @@
+# Tests of tools\run_tests.ps1 (Armored Core 4's one script for the tests), with no game: which tests each switch picks and how
+# each is run, that the online test goes to the matchmaking server, that a run writes its table and status, and that the status
+# window opens without taking the focus and off the main screen. Starts no game, connects no pad, presses nothing.
+#
+#   powershell -File tests\run_tests_selftest.ps1        prints each check; the exit code is the number of failures
+$root = Split-Path $PSScriptRoot -Parent
+$fails = 0; $checks = 0
+function Check([string]$name, [bool]$ok, [string]$why = '') {
+    $script:checks++
+    if ($ok) { "ok    $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" }
+}
+$rt = "$root\tools\run_tests.ps1"
+$env:RUN_TESTS_DIR = "$root\work\run_tests_selftest"   # (never the files of a run going on)
+$env:RUN_TESTS_CHANGED = '-'   # (these checks do not depend on what this branch changes: tests\menu_scope_selftest.ps1 checks Short / Full)
+function Run-List([string[]]$a) { @(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt @a -List | Where-Object { $_ -notmatch '^menu suite:' }) }
+
+# --- every script parses ---
+foreach ($f in @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1")) {
+    $errs = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errs)
+    if ($errs) { Check "$($f.Name) parses" $false ($errs[0].Message) }
+}
+Check 'every script of tools\ and tests\ parses' $true
+
+# --- the switches (the same names as For Answer's) ---
+$all = @(Run-List @())
+Check 'with no switch every test is listed (13)' ($all.Count -eq 13) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 13)
+foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-SkipIntro', 'skipintro'), @('-Online', 'online'),
+                    @('-Lan', 'lan'), @('-SameSave', 'samesave'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'))) {
+    $l = @(Run-List @($pair[0]))
+    Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
+}
+$l = @(Run-List @('-Server'))
+Check '-Server picks the three server tests' ($l.Count -eq 3 -and -not @($l | Where-Object { $_ -notmatch '^server' }).Count) ($l -join ' | ')
+$l = @(Run-List @('-Menus'))
+Check 'the menu suite runs without the mouse by default' ($l[0] -match 'menu_suite\.ps1\s*$') ($l -join ' | ')
+$l = @(Run-List @('-Menus', '-Mouse'))
+Check '-Mouse gives the menu suite its mouse tests (-WithMouse)' ($l[0] -match 'menu_suite\.ps1 -WithMouse') ($l -join ' | ')
+$l = @(Run-List @('-Menus', '-Keyboard'))
+Check '-Keyboard is taken (the suite has no keyboard tests)' ($l.Count -eq 1)
+$l = @(Run-List @('-Online'))
+Check 'the online test goes through acmp.duckdns.org, not by address' ($l[0] -match '-Online -NoForm -Server acmp\.duckdns\.org') ($l -join ' | ')
+$l = @(Run-List @('-All', '-Only', '^(tunnel|https)$'))
+Check '-Only picks by name' ($l.Count -eq 2) ($l -join ' | ')
+
+# --- a run (of tests that are skipped: nothing is started) ---
+& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -OwnPad -Lan -SameSave -Fuzz -NoWindow | Out-Null
+$code = $LASTEXITCODE
+$res = @(Get-Content "$root\work\run_tests_selftest\results.txt" -ErrorAction SilentlyContinue)
+Check 'a run writes its table; skipped tests are SKIP and say why' ($code -eq 0 -and @($res | Where-Object { $_ -match '^(ownpad|lan|samesave|fuzz)\s+SKIP\s+.*\S' }).Count -eq 4) "exit $code; $($res -join ' | ')"
+Check 'a run leaves its status for the window ("done")' ((Get-Content "$root\work\run_tests_selftest\status.txt" -ErrorAction SilentlyContinue)[1] -eq 'done')
+
+# --- the status window's progress (run_tests_status.ps1 -Once: what it shows, from made-up files) ---
+$sd = "$root\work\run_tests_selftest_status"
+Remove-Item $sd -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $sd | Out-Null
+@('Tests', 'running menus (2.0 min): x', 'passed 1   failed 1   of 4   elapsed 5:00', '',
+  'selftest         PASS     0.5 min', 'tunnel           FAIL     1.0 min  exit code 1', 'menus            running', 'https            waiting') | Set-Content "$sd\status.txt"
+# (a pretend suite with 8 cases, and its output so far: both games' ways of writing results)
+@('param([switch]$List)', '"[g1]"', '1..5 | % { "    case $_" }', '"[g2]"', '1..3 | % { "    other $_" }') | Set-Content "$sd\suite.ps1"
+@('[g1]', '    ok  case 1', '    FAIL  case 2', 'ok    [g2] other 1', 'skip  [g2] other 2') | Set-Content "$sd\menus.txt"
+'https 3.00' | Set-Content "$sd\times.txt"
+$v = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests_status.ps1" -StatusFile "$sd\status.txt" -Title 'T' -Suite "$sd\suite.ps1" -Once)
+Check 'status: the test running and "test N of M"' ($v[0] -eq 'T: test 3 of 4: menus') $v[0]
+Check 'status: the suite''s group' ($v -contains '  group: g2') ($v -join ' | ')
+Check 'status: "case n of m" and the case''s name' ($v -contains '  case 4 of 8 : other 2') ($v -join ' | ')
+Check 'status: the suite''s ok / FAIL / skip so far' ($v -contains '  cases ok 2   FAIL 1   skip 1') ($v -join ' | ')
+Check 'status: passes and failures of the tests so far' ($v -contains 'tests: passed 1   failed 1   skipped 0   of 4') ($v -join ' | ')
+Check 'status: time so far and time left (the suite at its pace, the rest from earlier runs)' ($v -contains 'time: 5:00 so far, about 5:00 left') ($v -join ' | ')
+Check 'status: the bar of the whole run (2.5 of 4 tests)' ($v -contains 'whole 625') ($v -join ' | ')
+Check 'status: the bar of the test running (4 of 8 cases)' ($v -contains 'part 500') ($v -join ' | ')
+Check 'status: the test list has its heading row' ($v -contains ('{0,-16} {1,-8} {2,-13} {3,-8}  {4}' -f 'TEST', 'STATUS', 'DONE / TOTAL', 'TIME', 'NOTE')) ($v -join ' | ')
+Check 'status: DONE / TOTAL of the menu suite (live), of a finished test and of a waiting one' ((@($v | Where-Object { $_ -match '^menus\s+running\s+4 / 8\s' }).Count -eq 1) -and (@($v | Where-Object { $_ -match '^selftest\s+PASS\s+1 / 1\s' }).Count -eq 1) -and (@($v | Where-Object { $_ -match '^https\s+waiting\s+0 / 1\s' }).Count -eq 1)) ($v -join ' | ')
+Check 'status: the bar of the whole run is labelled (test N of M, percent, time left)' ($v -contains 'bar: ALL TESTS: test 3 of 4 - 62% - about 5:00 left') ($v -join ' | ')
+Check 'status: the bar of the test running is labelled (group, case n of m, percent, time left)' ($v -contains "bar: CURRENT: Menu suite - group 'g2' - case 4 of 8 - 50% - about 2:00 left") ($v -join ' | ')
+@('Tests', 'running tunnel (1.0 min): y', 'passed 0   failed 0   of 1   elapsed 1:00', '', 'tunnel           running') | Set-Content "$sd\status.txt"
+$v = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests_status.ps1" -StatusFile "$sd\status.txt" -Title 'T' -Once)
+Check 'status: a test with no measure of its own and no earlier time: its bar moves without a value, the time left is "?"-ish' (($v -contains 'part -2') -and ($v -match 'left$' | Where-Object { $_ -match '\+ left' })) ($v -join ' | ')
+@('Tests', 'done', 'passed 1   failed 0   of 1   elapsed 2:00', '', 'tunnel           PASS     2.0 min') | Set-Content "$sd\status.txt"
+$v = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests_status.ps1" -StatusFile "$sd\status.txt" -Title 'T' -Once)
+Check 'status: a finished run fills the bar' (($v -contains 'whole 1000') -and $v[0] -eq 'T: finished, 1 tests') ($v -join ' | ')
+Remove-Item $sd -Recurse -Force -ErrorAction SilentlyContinue
+$rtText = Get-Content $rt -Raw
+Check 'the network tests take the lock shared with For Answer''s run (one game''s network tests at a time)' ($rtText -match [regex]::Escape('$env:USERPROFILE\ac_test_network.lock') -and $rtText -match "if \(\`$name -match '\^\(online\|lan\|samesave\)'\) \{ Enter-NetLock" -and $rtText -match '(?s)Exit-NetLock\s*\r?\n\$table')
+# --- the menu suite: one game for the whole suite, placed once ---
+$ms = Get-Content "$root\tools\menu_suite.ps1" -Raw
+$boots = @([regex]::Matches($ms, '\(Boot\)') | ForEach-Object { $_.Index })
+Check 'the menu suite starts its game in three places only: at the start, when the game has closed (Recover-Hub), and a planned restart in a case ("restart")' ($boots.Count -eq 3 -and $ms -match "(?s)elseif \(\`$s -eq 'restart'\) \{.*?\(Boot\)" -and $ms -match "(?s)function Recover-Hub \{.*?if \(-not \(Nav-Game\)\) \{.*?\(Boot\)") "Boot calls: $($boots.Count)"
+Check 'a failed group is tried again in the same game (Recover-Hub), never by starting it again' ($ms -match '(?s)running the group once more.*?Recover-Hub' -and $ms -notmatch '(?s)running the group once more\)"\s*\r?\n\s*\$retry = \$true\s*\r?\n\s*if \(-not \(Boot\)\)')
+Check 'a group that leaves the game lost goes back with B, not a new game' ($ms -match 'going back with B' -and $ms -notmatch 'starting the game over')
+$nav = Get-Content "$root\tools\nav.ps1" -Raw
+Check 'every copy Nav-Launch starts is placed at once, before its boot (Nav-PlaceOnce in Nav-Launch)' ($nav -match '(?s)function Nav-Launch\(.*?Start-Process @launch -PassThru.*?Nav-PlaceOnce \$game\.Id\s*\r?\n\}')
+$po = @(Select-String "$root\tools\*.ps1" -Pattern '\bNav-PlaceOnce\b' | Where-Object { $_.Line -notmatch '^\s*#|function Nav-PlaceOnce' })
+Check 'Nav-PlaceOnce is called in one place only (Nav-Launch): once per launch' ($po.Count -eq 1 -and $po[0].Filename -eq 'nav.ps1') (($po | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')
+Check 'the menu suite no longer moves the window after the boot (no Place-Window)' ($ms -notmatch 'Place-Window')
+Check 'Nav-PlaceOnce places without activating or resizing (SetWindowPos flags 0x15)' ($nav -match '(?s)function Nav-PlaceOnce.*?SetWindowPos\([^\r\n]*0x15\)')
+$sbs = @(Select-String "$root\tools\mp2.ps1", "$root\tools\skip_intro_test.ps1" -Pattern 'Nav-SideBySide ' | Where-Object { $_.Line -notmatch '^\s*#' })
+Check 'the two-copy tests place their copies once (one Nav-SideBySide each)' ($sbs.Count -eq 2) (($sbs | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')
+Check 'the suite says how many times it started the game, and run_tests shows it' ($ms -match 'game launches in this run' -and (Get-Content $rt -Raw) -match 'game launches in this run: \(\\d\+\)')
+$sb = @(Select-String "$root\tools\run_tests_status.ps1" -Pattern 'SetBounds|SetWindowPos|\.Location\s*=' | Where-Object { $_.Line -notmatch '^\s*#' })
+Check 'the status window is placed once, before it is shown, and never moved (no placing in its timer)' ($sb.Count -eq 2 -and -not ((Get-Content "$root\tools\run_tests_status.ps1" -Raw) -match '(?s)Add_Tick\(\{[^}]*SetBounds')) (($sb | ForEach-Object { "$($_.LineNumber): $($_.Line.Trim())" }) -join ' | ')
+
+# --- the status window ---
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class RtFg { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }
+'@
+$fg = [RtFg]::GetForegroundWindow()
+$sw = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$root\tools\run_tests_status.ps1`"", '-StatusFile', "`"$root\work\run_tests_selftest\status.txt`""
+$h = [IntPtr]::Zero; for ($i = 0; $i -lt 40 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250; $h = (Get-Process -Id $sw.Id).MainWindowHandle }
+Start-Sleep -Milliseconds 500
+Check 'the status window opens' ($h -ne [IntPtr]::Zero)
+Check 'the status window does not take the focus' ([RtFg]::GetForegroundWindow() -ne $h -and [RtFg]::GetForegroundWindow() -eq $fg)
+Add-Type -AssemblyName System.Windows.Forms
+Check 'the status window is not on the main screen (where the game windows are), when there is another' ((@([Windows.Forms.Screen]::AllScreens).Count -lt 2) -or -not [Windows.Forms.Screen]::FromHandle($h).Primary)
+Stop-Process -Id $sw.Id -Force -ErrorAction SilentlyContinue
+
+Remove-Item Env:RUN_TESTS_CHANGED -ErrorAction SilentlyContinue
+
+# --- every test copy plays from a folder of its own, never the player's (Nav-TestData, tools\nav.ps1) ---
+. "$root\tools\nav.ps1"
+$td = Join-Path $env:TEMP "ac4_testdata_selftest_$PID"; Remove-Item $td -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$td\player\B13EBABEBABEBABE\465307D6", "$td\player\regulations", "$td\player\logs", "$td\player\cache" | Out-Null
+'save' | Set-Content "$td\player\B13EBABEBABEBABE\465307D6\GAMEDAT.DAT"; 'reg' | Set-Content "$td\player\regulations\r.bin"
+'settings' | Set-Content "$td\player\ac4.toml"; 'key' | Set-Content "$td\player\online_key.txt"; 'srv' | Set-Content "$td\player\online.txt"; 'db' | Set-Content "$td\player\gamecontrollerdb.txt"
+$before = Get-ChildItem "$td\player" -Recurse -File | ForEach-Object { "$($_.FullName) $($_.LastWriteTimeUtc.Ticks) $($_.Length)" }
+$copy = Nav-TestData -Copy 'x' -From "$td\player" -Seed "$td\seed" -To "$td\copy"
+Check 'a test copy''s folder has the saves, the regulations and the controller list' ((Test-Path "$copy\B13EBABEBABEBABE\465307D6\GAMEDAT.DAT") -and (Test-Path "$copy\regulations\r.bin") -and (Test-Path "$copy\gamecontrollerdb.txt"))
+Check 'and never the player''s settings, online identity, server file or logs' (-not (Test-Path "$copy\ac4.toml") -and -not (Test-Path "$copy\online_key.txt") -and -not (Test-Path "$copy\online.txt") -and -not (Test-Path "$copy\logs"))
+'changed by a test' | Set-Content "$copy\B13EBABEBABEBABE\465307D6\GAMEDAT.DAT"; New-Item -ItemType Directory -Force "$copy\cache\x" | Out-Null; 'new slot' | Set-Content "$copy\B13EBABEBABEBABE\new.dat"
+$copy = Nav-TestData -Copy 'x' -From "$td\player" -Seed "$td\seed" -To "$td\copy"
+Check 'each launch starts from the seed again (a test''s save is gone), the copy''s own cache is kept' ((Get-Content "$copy\B13EBABEBABEBABE\465307D6\GAMEDAT.DAT") -eq 'save' -and -not (Test-Path "$copy\B13EBABEBABEBABE\new.dat") -and (Test-Path "$copy\cache\x"))
+Check 'the player''s folder is left exactly as it was' ((@(Get-ChildItem "$td\player" -Recurse -File | ForEach-Object { "$($_.FullName) $($_.LastWriteTimeUtc.Ticks) $($_.Length)" }) -join '|') -eq ($before -join '|'))
+Remove-Item $td -Recurse -Force -ErrorAction SilentlyContinue
+$navText = Get-Content "$root\tools\nav.ps1" -Raw
+Check 'Nav-Launch gives every copy its own folder (--user_data_root) unless one is given; a planned restart keeps it' ($navText -match '(?s)function Nav-Launch\(.*?else \{ Nav-TestData \}.*?--user_data_root=\$data' -and $navText -match 'NAV_KEEP_DATA')
+$mt = Get-Content "$root\tools\menu_test.ps1" -Raw
+Check 'menu_test patches the menus of the copy''s cache, not the player''s' ($mt.Contains('ac4_test_a\cache') -and -not $mt.Contains('Saved Games\Armored Core 4\cache'))
+
+# --- Short or Full, and the short suite (tests\menu_scope_selftest.ps1, the same in both games) ---
+$ms = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\menu_scope_selftest.ps1")
+$ms | Where-Object { $_ -match '^(ok|FAIL|  )' }
+$script:checks += @($ms | Where-Object { $_ -match '^(ok|FAIL)' }).Count
+$script:fails += @($ms | Where-Object { $_ -match '^FAIL' }).Count
+
+""
+"$checks checks, $fails failed"
+exit $fails

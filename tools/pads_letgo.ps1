@@ -25,7 +25,7 @@ function Read-State([string]$path) {
             $from = if ($script:readTo.ContainsKey($path) -and $script:readTo[$path] -le $s.Length) { $script:readTo[$path] } else { 0 }
             $s.Seek($from, 'Begin') | Out-Null
             $r = New-Object IO.StreamReader($s)
-            while ($null -ne ($line = $r.ReadLine())) { if ($line.Contains('state: ')) { $script:lastState[$path] = $line } }
+            while ($null -ne ($line = $r.ReadLine())) { if ($line.Contains('state: top=')) { $script:lastState[$path] = $line } }   # (the "state: top=" lines, not "state: value")
             $script:readTo[$path] = $s.Length
         } finally { $s.Close() }
     } catch {}

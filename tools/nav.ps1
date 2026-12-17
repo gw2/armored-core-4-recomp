@@ -232,14 +232,71 @@ function Nav-Game { if ($env:NAV_PID) { Get-Process -Id ([int]$env:NAV_PID) -Err
 
 function Nav-Stop { Get-Process $script:Game -ErrorAction SilentlyContinue | Stop-Process -Force }
 
+# The tests never play from the player's own folder (Saved Games\Armored Core 4: saves, settings, online identity): every
+# copy Nav-Launch starts gets a folder of its own (--user_data_root), made anew from a seed at each launch. The seed is taken
+# once, read only, from the player's folder: the profiles' saves, the regulations and the controller list; never ac4.toml, the
+# online files or the logs. A real save or delete in a test changes only the copy. Its folder: %USERPROFILE%\ac4_test_a.
+$script:TestSeed = "$script:Root\work\ac4_test_seed"
+function Nav-TestData([string]$Copy = 'a', [string]$From = "$env:USERPROFILE\Saved Games\Armored Core 4", [string]$Seed = $script:TestSeed,
+                      [string]$To = "$env:USERPROFILE\ac4_test_$Copy") {
+    if (-not (Test-Path $Seed)) {
+        if (-not (Test-Path "$From\B13EBABEBABEBABE")) { throw "there is no save to make the test save from ($From)" }
+        New-Item -ItemType Directory -Force $Seed | Out-Null
+        foreach ($item in @(Get-ChildItem $From -Directory -Filter 'B13EBABE*') + @(Get-Item "$From\regulations", "$From\gamecontrollerdb.txt" -ErrorAction SilentlyContinue)) {
+            Copy-Item $item.FullName (Join-Path $Seed $item.Name) -Recurse
+        }
+    }
+    # (all but the copy's cache, the menus the game patched for itself: kept, so a launch does not install them again)
+    New-Item -ItemType Directory -Force $To | Out-Null
+    Get-ChildItem $To | Where-Object Name -ne 'cache' | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    Get-ChildItem $Seed | ForEach-Object { Copy-Item $_.FullName (Join-Path $To $_.Name) -Recurse }
+    return $To
+}
 function Nav-Launch([string[]]$GameArgs = @()) {
     Nav-Stop
     Start-Sleep -Milliseconds 500
     Remove-Item "$script:Root\$script:Game\run.log" -ErrorAction SilentlyContinue
+    if (-not @($GameArgs | Where-Object { $_ -like '--user_data_root=*' }).Count) {
+        # (NAV_KEEP_DATA: a planned restart inside a case, an option kept after a restart: the copy's folder as the last launch left it)
+        $data = if ($env:NAV_KEEP_DATA -and (Test-Path "$env:USERPROFILE\ac4_test_a")) { "$env:USERPROFILE\ac4_test_a" } else { Nav-TestData }
+        $GameArgs = @($GameArgs) + "--user_data_root=$data"
+        # (the copy has no settings file of its own, and the player's is never read: the test copies' settings are fixed here,
+        # each one only if the test gave none of its own; the game takes no option given twice)
+        foreach ($o in @('--fullscreen=false', '--window_width=1152', '--window_height=648', '--log_level=debug', '--gpu_plugin=xenos',
+                         '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', '--mnk_mode=false')) {
+            $name = ($o -split '=')[0]
+            if (-not @($GameArgs | Where-Object { $_ -like "$name=*" }).Count) { $GameArgs += $o }
+        }
+    }
     $launch = @{ FilePath = "$script:Build\$script:Game.exe"; WorkingDirectory = $script:Build }
     if ($GameArgs.Count) { $launch.ArgumentList = $GameArgs }
     $game = Start-Process @launch -PassThru
     Nav-Mute $game.Id
+    Nav-PlaceOnce $game.Id
+}
+
+# Places a test copy's window once, as soon as it exists (not after the boot), without making it the active window: its
+# client area at the top left of the leftmost screen's left half (another test's copies have the right half). Every copy a
+# test starts with Nav-Launch is placed so, once; nothing moves it afterwards. (Copies of the two-copy tests are placed
+# once by Nav-SideBySide instead.)
+if (-not ('NavPlace' -as [type])) {
+Add-Type -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }
+[DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref PT p);' -Name NavPlace -Namespace NavNative
+}
+function Nav-PlaceOnce([int]$Id) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $end = (Get-Date).AddSeconds(30); $h = [IntPtr]::Zero
+    while ((Get-Date) -lt $end) {
+        $p = Get-Process -Id $Id -ErrorAction SilentlyContinue
+        if (-not $p) { return }
+        if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $h = $p.MainWindowHandle; break }
+        Start-Sleep -Milliseconds 100
+    }
+    if ($h -eq [IntPtr]::Zero) { return }
+    $left = [Windows.Forms.Screen]::AllScreens | Sort-Object { $_.Bounds.X } | Select-Object -First 1
+    $w = New-Object Drv+RECT; [Drv]::GetWindowRect($h, [ref]$w) | Out-Null
+    $c = New-Object NavNative.NavPlace+PT; [NavNative.NavPlace]::ClientToScreen($h, [ref]$c) | Out-Null
+    [Drv]::SetWindowPos($h, [IntPtr]::Zero, $left.WorkingArea.X - ($c.X - $w.L), $left.WorkingArea.Y, 0, 0, 0x15) | Out-Null   # (place only: no size, no z-order, not activated)
 }
 
 # Puts the copies of a multiplayer test next to each other, in the order given: on the main screen as many as fit (in the middle of it), the
@@ -316,11 +373,57 @@ function Nav-Strokes([string]$Keys) {
     if ($prev -ne [IntPtr]::Zero) { [Drv]::SetForegroundWindow($prev) | Out-Null }
 }
 
+# The game's log, read once: each call reads only what was written since the last one (the log of a whole run grows to megabytes, and it
+# is asked for several times a second). A log that got shorter is read from its start; a script that makes the log anew calls Nav-ResetLog.
+$script:logLines = New-Object System.Collections.Generic.List[string]
+$script:logPos = 0; $script:logRest = ''
+$script:logDecoder = [Text.Encoding]::UTF8.GetDecoder()
+function Nav-ResetLog { $script:logLines.Clear(); $script:logPos = 0; $script:logRest = ''; $script:logDecoder = [Text.Encoding]::UTF8.GetDecoder() }
+function Nav-ReadLog([string]$log) {
+    try {
+        $fs = New-Object IO.FileStream($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+    } catch { Nav-ResetLog; return @() }
+    try {
+        if ($fs.Length -lt $script:logPos) { Nav-ResetLog }
+        [void]$fs.Seek($script:logPos, [IO.SeekOrigin]::Begin)
+        $buf = New-Object byte[] ([math]::Max(0, $fs.Length - $script:logPos))
+        $n = 0; while ($n -lt $buf.Length) { $k = $fs.Read($buf, $n, $buf.Length - $n); if ($k -le 0) { break }; $n += $k }
+        if ($n -gt 0) {
+            $script:logPos += $n
+            $chars = New-Object char[] ($script:logDecoder.GetCharCount($buf, 0, $n))
+            [void]$script:logDecoder.GetChars($buf, 0, $n, $chars, 0)
+            $parts = ($script:logRest + (New-Object string (,$chars))) -split "`n"
+            for ($i = 0; $i -lt $parts.Count - 1; $i++) { $script:logLines.Add($parts[$i]) }
+            $script:logRest = $parts[-1]
+        }
+    } catch { } finally { $fs.Dispose() }
+    $a = $script:logLines.ToArray()
+    if ($script:logRest -ne '') { $a += $script:logRest }   # (a line still being written counts, as it did when the whole file was read)
+    return $a
+}
+
+# The game's picture on the screen: the window's inside (client area), in screen pixels. Without its title bar and frame, so a copy
+# in a window and one full screen are measured the same way.
+if (-not ('DrvClient' -as [type])) {
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class DrvClient {
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+}
+'@
+}
 function Nav-Rect {
     $p = Nav-Game
     if (-not $p) { return $null }
+    $c = New-Object DrvClient+RECT
+    [DrvClient]::GetClientRect($p.MainWindowHandle, [ref]$c) | Out-Null
+    $o = New-Object DrvClient+POINT
+    [DrvClient]::ClientToScreen($p.MainWindowHandle, [ref]$o) | Out-Null
     $r = New-Object Drv+RECT
-    [Drv]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+    $r.L = $c.L + $o.X; $r.R = $c.R + $o.X; $r.T = $c.T + $o.Y; $r.B = $c.B + $o.Y
     return $r
 }
 
@@ -351,7 +454,7 @@ function Nav-Shot([string]$Name, [switch]$Full) {
     $g = [Drawing.Graphics]::FromImage($bmp)
     # (from the window itself, 2 = what the graphics card draws too: whatever covers it on the screen is not the test's business)
     $dc = $g.GetHdc()
-    $drawn = [Drv]::PrintWindow((Nav-Game).MainWindowHandle, $dc, 2)
+    $drawn = [Drv]::PrintWindow((Nav-Game).MainWindowHandle, $dc, 3)   # (1: the inside only, as Nav-Rect)
     $g.ReleaseHdc($dc)
     if (-not $drawn) { $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size) }
     $out = "$script:Root\work\$Name.png"

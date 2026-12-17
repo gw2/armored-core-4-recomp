@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <unordered_map>
 #include <map>
 #include <mutex>
 #include <string>
@@ -42,6 +43,8 @@ REXCVAR_DEFINE_BOOL(ac4_mouse_menus, true, "AC4",
                     "wheel to move up and down, right click to go back");
 REXCVAR_DEFINE_BOOL(ac4_skip_logos, true, "AC4",
                     "A click during the logos before the intro movie skips them (settings file only, not in the game's menus)");
+REXCVAR_DEFINE_BOOL(ac4_skip_intro, false, "AC4",
+                    "Start at the title screen: no logos and no opening movie (settings file only, not in the game's menus)");
 REXCVAR_DEFINE_BOOL(ac4_log_mouse_menu, false, "AC4", "Log what the mouse does in the menus (testing)");
 REXCVAR_DEFINE_BOOL(ac4_log_state, false, "AC4", "Log the menu state (top dialog, garage page and focus) whenever it changes (menu test suite)");
 
@@ -226,6 +229,7 @@ struct Hit {
 // +0xE8 (the rows follow, one cell height apart).
 constexpr uint32_t kTabId = 0xFFFFFFF0u;  // what a hit on that selector reports
 constexpr uint32_t kButtonVtable = 0x820438B8, kPlainVtable = 0x82041160;
+constexpr uint32_t kSaveListVtable = 0x82041EC0;  // the save list of SAVE / LOAD / DELETE GAME (id 23F0)
 struct ListGeometry {
   float left, top, right, pitch;
   uint32_t rows;
@@ -333,7 +337,7 @@ REX_HOOK_RAW(sub_824A6C08) {
 // first press, so a click there has to be recognised from the scene's own state.
 REX_EXTERN(__imp__sub_8235C930);
 REX_HOOK_RAW(sub_8235C930) {
-  g_title_state = ctx.r4.u32;
+  if (g_title_state.exchange(ctx.r4.u32) != ctx.r4.u32) REXLOG_INFO("[ac4] title: scene state {}", ctx.r4.u32);
   __imp__sub_8235C930(ctx, base);
 }
 
@@ -402,6 +406,8 @@ uint32_t g_logo_message = 0;
 // skipped, switch with no fade at all, so a click really takes the logo away.
 REX_EXTERN(__imp__sub_822F30C8);
 REX_HOOK_RAW(sub_822F30C8) {
+  // ac4_skip_intro: from the very first change of scene (to the first logo), so that one does not fade in either.
+  if (REXCVAR_GET(ac4_skip_intro) && !Ac4MovieActive() && g_title_state.load() == kNoTitleYet) g_skip_logos = true;
   if (g_skip_logos.load()) {
     if (Ac4MovieActive() || g_title_state.load() != kNoTitleYet) {
       g_skip_logos = false;
@@ -414,6 +420,21 @@ REX_HOOK_RAW(sub_822F30C8) {
 }
 REX_HOOK_RAW(sub_8234A4E0) {
   const uint32_t scene = ctx.r3.u32;
+  // ac4_skip_intro: each logo is given its full time (+0x50 seconds shown, +0x54 its time to live) on its first frame, so it ends the
+  // way it always does, at once and with no fade (g_skip_logos: see sub_822F30C8). START would not do: the rating's logo takes no
+  // button, and the others only once they have faded in. A logo with no time to live is left to START, as a click does.
+  if (REXCVAR_GET(ac4_skip_intro) && !Ac4MovieActive() && g_title_state.load() == kNoTitleYet && PlausibleGuestPointer(scene)) {
+    g_skip_logos = true;
+    uint32_t ttl;
+    std::memcpy(&ttl, base + scene + 0x54, 4);
+    if (ttl != 0) {
+      std::memcpy(base + scene + 0x50, base + scene + 0x54, 4);
+      static uint32_t said = 0;
+      if (std::exchange(said, scene) != scene) REXLOG_INFO("[ac4] intro: logo scene {:08X} skipped", scene);
+      __imp__sub_8234A4E0(ctx, base);
+      return;
+    }
+  }
   __imp__sub_8234A4E0(ctx, base);
   static uint32_t last_scene = 0;
   static std::chrono::steady_clock::time_point last_skip{};
@@ -438,8 +459,39 @@ REX_HOOK_RAW(sub_8234A4E0) {
       ctx.r4.u64 = g_logo_message;
       sub_8234A558(ctx, base);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: click skipped the logo scene {:08X}", scene);
+      else if (REXCVAR_GET(ac4_skip_intro)) REXLOG_INFO("[ac4] intro: logo scene {:08X} skipped by START", scene);
     }
   }
+}
+
+// The full-screen movies (the opening movie, chapter movies, ...) are scenes of one class: +0x14 is the movie's number (an index into
+// the game's table of movie files), +0x18 whether a button may skip it. Its start (sub_8233D060) opens the movie, and when the file
+// cannot be opened the game goes on as if it had ended (sub_822F2EE8(scene, 1)); ac4_skip_intro takes that way for the opening movie.
+// Its draw (sub_8233D120) is then left out for that scene, as a movie that was never opened is not drawn.
+REX_EXTERN(__imp__sub_8233D060);  // movie scene: start (scene)
+REX_EXTERN(__imp__sub_8233D120);  // movie scene: draw (scene, where)
+REX_EXTERN(sub_822F2EE8);         // a scene: tell its parent it is done (scene, how)
+namespace {
+constexpr uint32_t kMovieNumber = 0x14, kOpeningMovie = 0;
+std::atomic<uint32_t> g_skipped_movie_scene{0};
+}  // namespace
+REX_HOOK_RAW(sub_8233D060) {
+  const uint32_t scene = ctx.r3.u32;
+  const uint32_t movie = Load32(base, scene + kMovieNumber);
+  g_skipped_movie_scene = 0;
+  REXLOG_INFO("[ac4] intro: movie scene {:08X} starts movie {}", scene, movie);
+  if (REXCVAR_GET(ac4_skip_intro) && movie == kOpeningMovie) {
+    REXLOG_INFO("[ac4] intro: opening movie skipped");
+    g_skipped_movie_scene = scene;
+    ctx.r4.u64 = 1;
+    sub_822F2EE8(ctx, base);
+    return;
+  }
+  __imp__sub_8233D060(ctx, base);
+}
+REX_HOOK_RAW(sub_8233D120) {
+  if (ctx.r3.u32 == g_skipped_movie_scene.load()) return;
+  __imp__sub_8233D120(ctx, base);
 }
 
 // A slider's fraction is what the game hands its fill function; the mouse reads it to steer the slider.
@@ -458,6 +510,15 @@ REX_HOOK_RAW(sub_823AFC68) {
   if (changed || seen.size() == 1) {
     g_slider_value = fraction;
     ++g_slider_updates;
+  }
+  // For the menu test suite: a game bar that changed (VIBRATION, BRIGHTNESS, MUSIC, SOUND EFFECTS, VOICE) says its value, in
+  // percent, under the row that has the highlight: "[ac4] state: value <row> <percent>". (MOUSE SPEED, 2431, is the port's own
+  // bar and says its step itself.)
+  if (changed && REXCVAR_GET(ac4_log_state)) {
+    const uint32_t top = Ac4TopDialog(base);
+    const uint32_t f = PlausibleGuestPointer(top) ? Load32(base, top + 0x68) : 0;
+    const uint32_t row = PlausibleGuestPointer(f) ? Load32(base, f + 4) : 0;
+    if (row && row != 0x2431) REXLOG_INFO("[ac4] state: value {:X} {}", row, int(std::lround(fraction * 100.0)));
   }
 }
 
@@ -998,6 +1059,67 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
                   Load32(base, d), Load32(base, d + 0x14), Load32(base, d + 0x68), Load32(base, d + 0x1C));
   }
   if (REXCVAR_GET(ac4_log_state)) {
+    // For the menu test suite: a settings row whose value is a label beside it (CONTROL OPTIONS' KEY TYPE, the AUTO rows,
+    // INPUT DEVICE; REGULATIONS): when a label of the top dialog changes its text while the highlight stays on the same row, that
+    // row's value has changed (left / right on it): "[ac4] state: value <row> <text>". (A label is a plain control, its text at
+    // +0x80, UTF-16, ending with 0.)
+    static uint32_t s_vdialog = 0, s_vrow = 0;
+    static std::unordered_map<uint32_t, std::string> s_vtext;
+    // (on the assembly screen no dialog is on top: its page's dialog is looked at. Its parts are drawn by the scene, not by labels,
+    // so a part change says nothing here yet.)
+    uint32_t vd = Ac4TopDialog(base);
+    if (!PlausibleGuestPointer(vd)) {
+      const uint32_t scene = g_garage_scene.load();
+      if (PlausibleGuestPointer(scene) && Load32(base, scene) == 0x820234A0) {
+        const uint32_t page_no = Load32(base, scene + 0xAA0);
+        const uint32_t page = page_no < 6 ? Load32(base, scene + 0xAA4 + page_no * 4) : 0;
+        vd = PlausibleGuestPointer(page) ? Load32(base, page + 4) : 0;
+      }
+    }
+    const uint32_t vf = PlausibleGuestPointer(vd) ? Load32(base, vd + 0x68) : 0;
+    const uint32_t vrow = PlausibleGuestPointer(vf) ? Load32(base, vf + 4) : 0;
+    const uint32_t varr = PlausibleGuestPointer(vd) ? Load32(base, vd + 0x18) : 0, vcnt = PlausibleGuestPointer(vd) ? Load32(base, vd + 0x1C) : 0;
+    const bool vsame = vd == s_vdialog && vrow == s_vrow;
+    for (uint32_t i = 0; PlausibleGuestPointer(varr) && i < vcnt && i < 200; ++i) {
+      const uint32_t c = Load32(base, varr + i * 4);
+      if (!PlausibleGuestPointer(c)) continue;
+      if (Load32(base, c) == kSaveListVtable) {
+        // (a save list, SAVE / LOAD / DELETE GAME: the row selected, +0x34, which the pad's up / down move)
+        static std::unordered_map<uint32_t, uint32_t> s_rows;
+        const uint32_t sel = Load32(base, c + 0x34);
+        auto rit = s_rows.find(c);
+        if (rit == s_rows.end() || rit->second != sel) REXLOG_INFO("[ac4] state: list {:X} row {}", Load32(base, c + 4), sel);
+        s_rows[c] = sel;
+        continue;
+      }
+      if (Load32(base, c) != kPlainVtable) continue;
+      std::string t;
+      for (uint32_t k = 0; k < 40; ++k) {
+        const uint16_t ch = uint16_t(base[c + 0x80 + 2 * k] << 8 | base[c + 0x81 + 2 * k]);
+        if (ch == 0) break;
+        if (ch < 0x20 || ch > 0x7E) { t.clear(); break; }
+        t += char(ch);
+      }
+      auto it = s_vtext.find(c);
+      if (vsame && vrow && it != s_vtext.end() && !t.empty() && !it->second.empty() && t != it->second)
+        REXLOG_INFO("[ac4] state: value {:X} {}", vrow, t);
+      s_vtext[c] = std::move(t);
+      // (BRIGHTNESS shows its value as a marker that moves along a scale: a plain control's x, +0x6C, moving a few pixels while the
+      // highlight stays on the row; said as the marker's place, "state: value 2332 x<pixels>")
+      static std::unordered_map<uint32_t, float> s_vx;
+      const float x = LoadFloat(base, c + 0x6C);
+      auto xt = s_vx.find(c);
+      if (vsame && vrow && xt != s_vx.end() && std::abs(x - xt->second) > 0.5f && std::abs(x - xt->second) < 30.0f && x > 0.0f && x < 1280.0f)
+        REXLOG_INFO("[ac4] state: value {:X} x{}", vrow, int(std::lround(x)));
+      s_vx[c] = x;
+    }
+    if (!vsame) {
+      if (vd != s_vdialog) s_vtext.clear();
+      s_vdialog = vd;
+      s_vrow = vrow;
+    }
+  }
+  if (REXCVAR_GET(ac4_log_state)) {
     // For the menu test suite (tools\menu_suite.ps1): one line whenever the screen's state changes, so a test can read where the
     // game is (the top dialog, and on the garage screen the page and the page's focused button) instead of guessing from pixels.
     static uint32_t s_top = 1, s_page = 99, s_focus = 1, s_top_focus = 1, s_title = 1;
@@ -1391,6 +1513,19 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         g_extra_rects.push_back({c, Load32(base, c + 4), l, t, r, b});
     }
     if (REXCVAR_GET(ac4_log_state)) {
+      // For the menu test suite: the highlighted button of the dialog the mouse works on, which on the mission menu is not the top
+      // dialog's (the state line's focus= is 0 there): "[ac4] state: menu focus <id>", whenever it changes. The suite reads this
+      // instead of the screen.
+      {
+        static uint32_t s_menu_dialog = 0, s_menu_focus = 0xFFFFFFFFu;
+        const uint32_t mf = Load32(base, dialog + 0x68);
+        const uint32_t mid = PlausibleGuestPointer(mf) ? Load32(base, mf + 4) : 0;
+        if (dialog != s_menu_dialog || mid != s_menu_focus) {
+          s_menu_dialog = dialog;
+          s_menu_focus = mid;
+          REXLOG_INFO("[ac4] state: menu focus {:X} (dialog_vtable={:08X})", mid, Load32(base, dialog));
+        }
+      }
       static std::string last_buttons;
       static uint32_t last_dialog_vt = 0;
       const uint32_t vt = Load32(base, dialog);

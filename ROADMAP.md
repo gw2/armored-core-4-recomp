@@ -48,6 +48,130 @@ Status values: Not started · Researching · In progress · Done · Dropped.
 7. **Wider testing:** two separate PCs, and more than two players online.
 8. **Release rule:** each day's work is uploaded every night; a version is a release only once it passes all tests. AC4 0.5.40 and For Answer 0.5.28 have not passed all of them yet.
 9. **Known gaps:** traffic between players isn't encrypted, and there's no in-match cheat detection.
+10. **Server directory (decided 2026-12-15):** every matchmaking server registers with the project's master server, so players get an in-game list of servers without looking any address up. The list shows each server's ping from the player, so they can pick a server with a good connection for them and find matches there.
+
+Status of the list above on 2026-12-15: 1 is done (the server on the NAS over HTTPS since 2026-12-14). 2 was done, but those tests
+do not count (see below) and are owed again. 9: the match traffic is encrypted on branch `online-server-only`, which is not on main.
+
+## Development order (decided 2026-12-16)
+
+This is the order the work is done in, for both ports: ![The development order](docs/roadmap_order.png). Every item below is also in "Planned
+and owed"; this section says when it is done. Parity work (Armored Core 4 and For Answer catching up with each other) is marked
+"parity".
+
+1. **Decisions:** the go for the security re-runs (held since 2026-12-15); the two PCs, who and when.
+2. **Prove what is already built**, as a player through acmp.duckdns.org: the security re-runs through the NAS (strangers, a
+   hostile client, damage and replay on the way to the server); two PCs: ONLINE over the internet, SYSTEM LINK on one LAN (the real
+   broadcast), three or more players. Then **merge to main**: the encryption, ONLINE through the server only, the SYSTEM LINK fixes,
+   only once ALL of it passes.
+   Beside it, waiting on nothing, from today: parity: For Answer catches up with AC4; parity: AC4 catches up with For Answer, then
+   parity, both games: menus and settings.
+3. **Anti-cheat on the server**, before anything ranked counts (host vouching, unique pilot names, same-IP matches unrated, fewer
+   points for the same opponent, length and AP cross-checks, admin tools), then the security tests again on the new server, and the
+   private matches. Beside it, once the merge is done: parity (AC4): TRADE over ONLINE, check SYSTEM LINK pilot names.
+4. **What counts, and what is shown:** RANKED MATCH and PLAYER MATCH, then the leaderboard for more than two pilots and the
+   statistics. A decision on where the server for everybody runs, then the server directory.
+5. **Harder, using what came before:** cheat detection inside the match.
+6. **Release at parity:** parity tested in both games, as a player (all parity work from steps 2 and 3); the "in parallel" work done
+   (BUGS.md list, campaign testing, controllers and GPUs, documents; shared code stays an idea, not a required step); then the
+   whole test list on the release versions, as a player, and **both games 0.6.0 together** (then every release bumps both alike).
+7. **Last:** the flow chart of every menu in both games; after it, 0.7 modding framework (was 0.6); far future: the leaderboard
+   name from Steam.
+
+## Planned and owed (checked 2026-12-15)
+
+Everything planned so far, in one place, in both ports' roadmaps. **All multiplayer testing before 2026-12-15 is invalid** (two copies
+on one PC, by address or a local server: not as players play). A test counts only through the menus, as a player, against the real
+server (acmp.duckdns.org over HTTPS).
+
+### Testing owed
+
+- [ ] Security re-runs through the NAS, as a player: strangers at a host's port (`tests/tunnel/strangers.py`), a hostile client
+      against the server (`tests/https/hostile.py`), damaged and replayed match datagrams on the way to the server
+      (`tests/tunnel/path_proxy.py`). Held for now (2026-12-15)
+- [ ] ONLINE between two PCs on two internet connections, through the server
+- [ ] SYSTEM LINK between two real PCs on one LAN (the real broadcast)
+- [ ] Three or more players
+- [ ] The whole test list again on the versions to be released (every feature, every menu option)
+
+### Work not on main yet
+
+- [ ] Encrypted matches and ONLINE through the server only (branch `online-server-only`): taken off main on 2026-12-15 until all its
+      tests pass. Tested so far, as a player through acmp.duckdns.org: a match each way (direct and relayed) in both games, results counted
+- [ ] SYSTEM LINK as two PCs on one LAN, pilots' names in SYSTEM LINK lobbies, same-save tests (branch `system-link-broadcast`)
+
+### Ranked and player matches
+
+- [ ] RANKED MATCH: automatic matchmaking only, and only ranked results count on the leaderboard
+- [ ] PLAYER MATCH: matchmaking or the room list, unranked
+
+### Leaderboards and statistics
+
+- [ ] A leaderboard of its own for matches with more than two pilots
+- [ ] Player statistics: shots fired, parts and schematics used (and how often), wins and losses, kills and deaths, average AP
+      left on a win, and more
+- [ ] Far future: the leaderboard name taken from the player's Steam account
+
+### Anti-cheat (server)
+
+- [ ] The host vouches for who played: today any registered pilot can join a listed room without playing and report a win in the
+      real winner's place
+- [ ] Matches between players on the same IP address are not rated
+- [ ] Fewer points for playing the same opponent again and again
+- [ ] Unique pilot names (also fixes the bug in BUGS.md: a pilot's page shows only one of two pilots with the same name)
+- [ ] Reports cross-checked: match length and AP
+- [ ] Admin tools: ban a pilot, remove a result, reset a lost key
+- [ ] Cheat detection in the match itself
+
+### Servers
+
+- [ ] Server directory (decided 2026-12-15): every matchmaking server registers with the project's master server; the game lists the
+      servers with each one's ping, so players find matches on a server with a good connection, without looking anything up
+- [ ] Decide where a server for everybody runs, and make its address the game's default (today there is none: a player has to
+      type one)
+
+### Private matches (For Answer's PRIVATE setting; decided 2026-12-15)
+
+- [ ] A PRIVATE match is listed on the server like any other, marked with an icon (or similar) so players can tell it apart
+- [ ] Creating one makes a one-time password, shown to the creator, who gives it to the player or players they want; a joiner has
+      to type it to get in. (Until this is built, a PRIVATE room is not listed, and nobody can join it.)
+
+### Documents
+
+- [ ] A flow chart of every menu in both games, once the multiplayer, security and anti-cheat work is done
+- [ ] Known bugs are in [BUGS.md](BUGS.md) (on branch `system-link-broadcast` until it is merged)
+
+### Parity between Armored Core 4 and For Answer (2026-12-15)
+
+Both ports should offer the same things, wherever both games have them. Compared from the code on 2026-12-15 (branch
+`system-link-broadcast`, which holds all the latest work), not from older notes; nothing here was tested anew.
+
+For Answer behind Armored Core 4:
+- [ ] Mouse in the menus, the rest: the part's roll on APPLY DECAL, DESIGN's scroll bar and the tabs of the second DESIGN screen,
+      a mission's and AC TEST's pause menu, dragging sliders and scroll bars
+- [ ] SPLIT-SCREEN, the rest: player 2's schematic taken into a match, saving as player 2, PAINT for PLAYER 02, players 3 and 4
+- [ ] The menu test suite as wide as AC4's (AC4: 669 cases; For Answer's list ends with what it does not cover)
+- [ ] Checks still owed: the keyboard's keys in a mission, the release build past the mission menu
+
+Armored Core 4 behind For Answer:
+- [x] A setting to start straight at the title screen, with no logos and no opening movie (For Answer: `acfa_skip_intro`):
+      `ac4_skip_intro = true` in the settings file (branch `ac4-skip-intro`, `tools\skip_intro_test.ps1`). AC4 already skips the logos with a click (`ac4_skip_logos`) and has FRAME RATE above 60 (VIDEO OPTIONS, up to the display's
+      rate): those two are not gaps (checked in the code, 2026-12-16).
+- [ ] TRADE over ONLINE (For Answer trades through the matchmaking server; AC4 still says it needs Xbox Live)
+- [ ] To check: pilots' names in SYSTEM LINK lobbies, as For Answer shows them since branch `system-link-broadcast`
+
+Both, so that the two stay alike from then on:
+- [ ] An idea, not a required step: one shared core for both ports (input, performance overlay, relaunch, user data, crash log
+      and notices), like the network code, which is already the same files in both; it can work, with a module of its own in each
+      game for that game's differences
+- [ ] Hide the F-key overlays; decide the default of the logo/intro skip for the release
+
+How to get there: the gaps above, For Answer's mouse and SPLIT-SCREEN first (the most player-visible), each closed with a test
+in both games, as a player.
+
+**Version numbers once parity is reached (decided 2026-12-15):** today main has AC4 0.5.41 and For Answer 0.5.29 (the branches have
+0.5.42 and 0.5.30). At parity, both ports take the same version, 0.6.0, on the same day, and from then on every release bumps both
+to the same number and ships them together. AC4's milestone 0.6 (modding framework) would move to 0.7.
 
 ---
 
@@ -227,7 +351,6 @@ Goal: players can change the game without touching the original files.
 - [ ] Document the formats worth modding (regulation archives, part parameters, text)
 - [ ] Custom regulation files selectable from the Regulations menu
 - [ ] Possibly: script or code hooks for mods
-- [ ] Both ports: one mods folder that serves both games
 
 Feasibility: the file-override part is realistic and shares its mechanism with
 the regulation redirect in 0.2. Anything beyond that is open-ended.
@@ -297,7 +420,8 @@ Small items that become 0.x.y releases as they are done.
 
 Added 2026-12-14. Shared code and tools:
 
-- [ ] Both ports: one shared core (input, performance overlay, relaunch, user data, crash log and notices)
+- [ ] Both ports: one shared core (input, performance overlay, relaunch, user data, crash log and notices), with a module of its own
+      in each game for that game's differences
 - [ ] Bring For Answer's frame profiler, and maybe its settings page, to AC4
 - [ ] Both ports: decide whether the nightly job fixes clashes that are only in the changelog
 

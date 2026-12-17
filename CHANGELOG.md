@@ -2,11 +2,6 @@
 
 ## About the test claims in this file (checked 2026-12-14)
 
-**Invalid (2026-12-15): every multiplayer test claim in this file before 2026-12-15 counts for nothing.** ONLINE, SYSTEM LINK and
-the damaged-data ("fuzz") and security runs were tested with two copies on one PC, by address, through a relay script or a copy of the
-server on the same PC: not as a player uses the game. From 2026-12-15 a multiplayer test counts only when it runs as a player would
-(the menus, a virtual controller) through the real server (acmp.duckdns.org over HTTPS), and each line says what it ran against.
-
 The claims below were compared with what is kept on the PC the port is made on: test logs, the test servers' databases, screenshots and
 scripts. Wrong or unproven ones were corrected in place; those lines say "Correction".
 
@@ -28,6 +23,15 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   counted. Both also with the same save on both copies (two "Heero Yuy"): names right in both lobbies and on MATCH RESULTS.
   The lobby's "Unknown" seen before was a test copy whose pilot has no name: nothing was wrong. Found and listed in BUGS.md, not
   fixed: a pilot's page on the server by name reaches one of two same-named pilots.
+
+## Not released yet (branch `ac4-skip-intro`)
+
+- `ac4_skip_intro = true` in the settings file starts the game at the title screen: no logos and no opening movie, as For Answer's
+  `acfa_skip_intro`. Off by default, and not in the game's menus. Each logo is given its full time on its first frame and the opening
+  movie is not opened, so the game goes on the way it always does after them. `ac4_skip_logos` (a click skips the logos) is unchanged.
+- Tested with `tools\skip_intro_test.ps1` (two copies at once, windowed, muted, the virtual controller): with the option, PRESS START
+  came up 2.6 s after launch, the three logos passed in 0.15 s, nothing of them showed in pictures taken every 0.4 s, and START on the
+  controller reached the title menu; without it, the opening movie still played. 7 of 7 checks passed.
 
 ## 0.5.42
 
