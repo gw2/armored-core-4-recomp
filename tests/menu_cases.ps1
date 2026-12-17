@@ -829,19 +829,19 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'MANUAL: hover MOBILITY focuses it'; Steps = 'hover 178,546 1800'; LogRx = 'mouse menu: focus 434 at'; Changes = '306,531,188,30'; Shot = 'tune_h_MOBILITY' }
             @{ Name = 'MANUAL: hover STEADINESS focuses it'; Steps = 'hover 178,606 1800'; LogRx = 'mouse menu: focus 435 at'; Changes = '306,591,188,30'; Shot = 'tune_h_STEADINESS' }
             @{ Name = 'MANUAL: hover CAPACITY focuses it'; Steps = 'hover 178,183 1800'; LogRx = 'mouse menu: focus 42E at'; Changes = '306,168,188,30'; Shot = 'tune_h_CAPACITY' }
-            @{ Name = 'MANUAL: ATTACK opens its tuning panel'; Steps = 'press 178,245 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_ATTACK' }
+            @{ Name = 'MANUAL: ATTACK opens its tuning panel'; Steps = 'press 178,245 2000'; Buttons = @('43B', '43C', '43D', '43E'); State = @{ garage_focus = '42F' }; Shot = 'tune_p_ATTACK' }
             @{ Name = 'ATTACK panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_ATTACK' }
-            @{ Name = 'MANUAL: ACQUISITION opens its tuning panel'; Steps = 'press 178,307 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_ACQUISITION' }
+            @{ Name = 'MANUAL: ACQUISITION opens its tuning panel'; Steps = 'press 178,307 2000'; Buttons = @('43B', '43C', '43D', '43E'); State = @{ garage_focus = '430' }; Shot = 'tune_p_ACQUISITION' }
             @{ Name = 'ACQUISITION panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_ACQUISITION' }
-            @{ Name = 'MANUAL: PRIMAL ARMOR opens its tuning panel'; Steps = 'press 178,367 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_PRIMAL_ARMOR' }
+            @{ Name = 'MANUAL: PRIMAL ARMOR opens its tuning panel'; Steps = 'press 178,367 2000'; Buttons = @('43B', '43C', '43D', '43E'); State = @{ garage_focus = '431' }; Shot = 'tune_p_PRIMAL_ARMOR' }
             @{ Name = 'PRIMAL ARMOR panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_PRIMAL_ARMOR' }
-            @{ Name = 'MANUAL: BOOST opens its tuning panel'; Steps = 'press 178,427 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_BOOST' }
+            @{ Name = 'MANUAL: BOOST opens its tuning panel'; Steps = 'press 178,427 2000'; Buttons = @('43B', '43C', '43D', '43E'); State = @{ garage_focus = '432' }; Shot = 'tune_p_BOOST' }
             @{ Name = 'BOOST panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_BOOST' }
-            @{ Name = 'MANUAL: SPECIAL BOOST opens its tuning panel'; Steps = 'press 178,487 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_SPECIAL_BOOST' }
+            @{ Name = 'MANUAL: SPECIAL BOOST opens its tuning panel'; Steps = 'press 178,487 2000'; Buttons = @('43B', '43C', '43D', '43E'); State = @{ garage_focus = '433' }; Shot = 'tune_p_SPECIAL_BOOST' }
             @{ Name = 'SPECIAL BOOST panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_SPECIAL_BOOST' }
-            @{ Name = 'MANUAL: MOBILITY opens its tuning panel'; Steps = 'press 178,546 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_MOBILITY' }
+            @{ Name = 'MANUAL: MOBILITY opens its tuning panel'; Steps = 'press 178,546 2000'; Buttons = @('43B', '43C', '43D', '43E'); State = @{ garage_focus = '434' }; Shot = 'tune_p_MOBILITY' }
             @{ Name = 'MOBILITY panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_MOBILITY' }
-            @{ Name = 'MANUAL: STEADINESS opens its tuning panel'; Steps = 'press 178,606 2000'; Changes = '300,160,630,500'; Shot = 'tune_p_STEADINESS' }
+            @{ Name = 'MANUAL: STEADINESS opens its tuning panel'; Steps = 'press 178,606 2000'; Buttons = @('43B', '43C', '43D', '43E'); State = @{ garage_focus = '435' }; Shot = 'tune_p_STEADINESS' }
             @{ Name = 'STEADINESS panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_STEADINESS' }
             @{ Name = 'MANUAL: CAPACITY opens the tuning panel'; Steps = 'press 178,183 2000'; Shot = 'tune_panel2'; Show = $true }
             @{ Name = 'tuning panel: a click on a bar sets it'; Steps = 'go 300,298 1200'; Shot = 'tune_bar'; LogRx = 'tuning bar 0 \d+ -> \d+'; Changes = '770,255,125,30'; Settle = 500 }
