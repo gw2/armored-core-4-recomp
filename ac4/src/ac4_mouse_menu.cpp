@@ -77,6 +77,9 @@ constexpr uint32_t kKeyConfirm = 0x5800, kKeyBack = 0x5801, kKeyUp = 0x5810, kKe
 std::function<std::pair<uint32_t, uint32_t>()> g_window_size;
 std::atomic<int> g_x{-1}, g_y{-1};
 std::atomic<bool> g_moved{false};
+// Which pane of the mission menu has the input, from its scene's mode word (+0x11C): 0 the mission list, 1 the buttons on the
+// right, -1 not on the mission menu (or its scene not found yet). Written where the scene is found, said in the state line.
+std::atomic<int> g_mission_pane{-1};
 std::atomic<int> g_left_clicks{0}, g_right_clicks{0};
 std::atomic<int> g_wheel{0};
 std::atomic<int64_t> g_wheel_ms{0};  // when the wheel last turned (steady clock, ms)
@@ -1160,14 +1163,19 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       if (PlausibleGuestPointer(f)) title_focus = Load32(base, f + 4);
       break;
     }
-    if (top != s_top || page_no != s_page || focus_id != s_focus || top_focus != s_top_focus || title_focus != s_title) {
+    // (pane: which pane of the mission menu has the input, the mission list or the buttons; the buttons dialog's own focus
+    // (focus=) still names its last button while the list has the input)
+    const int pane = g_mission_pane.load();
+    static int s_pane = -2;
+    if (top != s_top || page_no != s_page || focus_id != s_focus || top_focus != s_top_focus || title_focus != s_title || pane != s_pane) {
+      s_pane = pane;
       s_title = title_focus;
       s_top = top;
       s_top_focus = top_focus;
       s_page = page_no;
       s_focus = focus_id;
-      REXLOG_INFO("[ac4] state: top={:08X} top_vtable={:08X} garage_page={} garage_focus={:X} title={:X} focus={:X}", top, top ? Load32(base, top) : 0,
-                  page_no == 99 ? -1 : int(page_no), focus_id, title_focus, top_focus);
+      REXLOG_INFO("[ac4] state: top={:08X} top_vtable={:08X} garage_page={} garage_focus={:X} title={:X} pane={} focus={:X}", top, top ? Load32(base, top) : 0,
+                  page_no == 99 ? -1 : int(page_no), focus_id, title_focus, pane == 0 ? "list" : pane == 1 ? "buttons" : "-", top_focus);
     }
   }
   {
@@ -1667,6 +1675,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
     }
     scene = mission_menu ? cached_scene : 0;
+    g_mission_pane = scene ? int(Load32(base, scene + 0x11C)) : -1;
   }
   auto set_pane = [&](uint32_t direction) {  // 0: the list, 1: the buttons
     const uint32_t mode = Load32(base, scene + 0x11C);

@@ -126,6 +126,8 @@ function Pad-Focus($btns) {
     if ($m -and $m -match 'state: menu focus ([0-9A-F]+)') { $g = [Convert]::ToInt32($Matches[1], 16); if ($btns.ContainsKey($g) -or $f -le 0) { return $g } }
     return $f
 }
+# The mission menu's pane that has the input, from the last state line: 'list', 'buttons', or '' (not the mission menu, or not said)
+function Mission-Pane { $s = Last-State; if ($s -match '\bpane=(list|buttons)\b') { return $Matches[1] }; return '' }
 function Pad-Press([double]$x, [double]$y, [int]$settle, [switch]$FocusOnly) {
     $btns = @{}
     foreach ($m in [regex]::Matches((Last-Buttons), '([0-9A-F]+)@(\d+),(\d+),(\d+),(\d+)')) {
@@ -142,6 +144,13 @@ function Pad-Press([double]$x, [double]$y, [int]$settle, [switch]$FocusOnly) {
     }
     if ($null -eq $target) { $script:pressProblems += "press $x,$y`: no button there ($(Last-Buttons))"; return }
     $tb = $btns[$target]; $tx = ($tb[0] + $tb[2]) / 2; $ty = ($tb[1] + $tb[3]) / 2
+    # (the mission menu: while its mission list has the input (the state line's pane=list) the buttons' focus= still names the button
+    # the list was entered from, so a button is never pressed from there: Right first takes the input back to the buttons)
+    for ($i = 0; $i -lt 3 -and (Mission-Pane) -eq 'list'; $i++) {
+        $n = LogCount; Nav-Keys 'd' | Out-Null
+        $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Mission-Pane) -eq 'list') { Start-Sleep -Milliseconds 50 }
+    }
+    if ((Mission-Pane) -eq 'list') { $script:pressProblems += "press $x,$y`: the mission list kept the input (pane=list)"; return }
     $script:padStill = 0; $lastKey = ''
     for ($i = 0; $i -lt 24; $i++) {
         $f = Pad-Focus $btns
@@ -388,7 +397,10 @@ function Boot {
         $end = (Get-Date).AddSeconds(25)
         while ((Get-Date) -lt $end -and (Last-Buttons) -notmatch '(^|\s)BC2@') { Start-Sleep -Milliseconds 500 }
         # (this script's pad is plugged in now, not at its first press: the game takes a moment to notice a new pad, and that press was lost)
-        if ((Last-Buttons) -match '(^|\s)BC2@') { Nav-PadConnect; Start-Sleep -Seconds 5; return $true }   # (the mission menu takes no input for a few seconds after it appears)
+        if ((Last-Buttons) -match '(^|\s)BC2@') {
+            Nav-PadConnect; Start-Sleep -Seconds 5   # (the mission menu takes no input for a few seconds after it appears)
+            return $true
+        }
         Say "    (the boot did not reach the mission menu: $(Last-Buttons); trying again)"
     }
     return $false
