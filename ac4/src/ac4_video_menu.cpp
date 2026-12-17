@@ -625,7 +625,10 @@ bool Ac4VideoMenuOnCommand(PPCContext& ctx, uint8_t* base, uint32_t control_id, 
     REXLOG_INFO("[ac4] video options: opened");
     return true;
   }
-  if (from_dialog != kAc4VideoDialogId) {
+  // (Only while this screen is open and on top: OK and DEFAULT of CONTROLLER CONFIGURATION came here with the same sender as ours, and
+  // its DEFAULT put every video setting back to its standard value, BORDERLESS included, and its OK saved them: a test copy went to
+  // the whole screen. Found by the menu test suite.)
+  if (from_dialog != kAc4VideoDialogId || !g_open || Ac4TopDialog(base) != g_dialog) {
     return false;
   }
   switch (control_id) {

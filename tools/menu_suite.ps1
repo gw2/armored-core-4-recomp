@@ -158,6 +158,13 @@ function Pad-Press([double]$x, [double]$y, [int]$settle, [switch]$FocusOnly) {
         $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-State) -match '\bpane=rows\b') { Start-Sleep -Milliseconds 50 }
     }
     if ((Last-State) -match '\bpane=rows\b') { $script:pressProblems += "press $x,$y`: the colour rows kept the input (pane=rows)"; return }
+    # (CONTROLLER CONFIGURATION: while its list of bindings has the input (pane=bindings, a hover on a row does that) focus= still names
+    # OK or DEFAULT, and Left / Right would change the row's button; Down past the last row gives the input back to OK and DEFAULT)
+    for ($i = 0; $i -lt 20 -and (Last-State) -match '\bpane=bindings\b'; $i++) {
+        $n = LogCount; Nav-Keys 's' | Out-Null
+        $e = (Get-Date).AddMilliseconds(800); while ((Get-Date) -lt $e -and (Last-State) -match '\bpane=bindings\b') { Start-Sleep -Milliseconds 30 }
+    }
+    if ((Last-State) -match '\bpane=bindings\b') { $script:pressProblems += "press $x,$y`: the list of bindings kept the input (pane=bindings)"; return }
     $script:padStill = 0; $lastKey = ''
     for ($i = 0; $i -lt 24; $i++) {
         $f = Pad-Focus $btns

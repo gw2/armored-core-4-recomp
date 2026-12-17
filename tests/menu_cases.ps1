@@ -234,7 +234,10 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'category arrow left again'; Steps = 'go 292,177 1300'; Shot = 'cc_c5'; LogRx = @('mouse menu: controller configuration category previous', 'state: value 232F Returns AC''s view to level\.', 'state: value 232F SIGHT') }
             @{ Name = 'category arrow left again (3)'; Steps = 'go 292,177 1300'; Shot = 'cc_c6'; LogRx = @('mouse menu: controller configuration category previous', 'state: value 232F Moves AC right while facing forward\.', 'state: value 232F MOVE') }
             @{ Name = 'a hover on row 3 lights it'; Steps = 'hover 400,342 700'; Shot = 'cc_h3'; NoLogRx = '(state: value |state: list |mouse menu: (list row|colour set|page dot|part picker arrow|tuning bar|VIBRATION bar|PAINT slider|page turn|controller configuration category|BRIGHTNESS bar|image grid tile)|keyboard keys:|control options:)' }
-            @{ Name = 'DEFAULT resets the bindings and stays on the screen'; Steps = 'press 375,634 1800'; Buttons = @('232F', '2331'); Shot = 'cc_default'; Log = 'pressed 2331' }
+            # (DEFAULT asks first, as on CONTROL OPTIONS: until 2026-12-17 the VIDEO OPTIONS screen took this DEFAULT for its own, put the
+            # video settings back to standard and kept the question from coming up)
+            @{ Name = 'DEFAULT asks to return to default settings'; Steps = 'press 375,634 1800'; Buttons = @('6', '7'); Shot = 'cc_default' }
+            @{ Name = 'YES resets the bindings and stays on the screen'; Steps = 'press 546,382 1800'; Buttons = @('232F', '2331'); Shot = 'cc_default_yes' }
             @{ Name = 'OK returns to CONTROL OPTIONS'; Steps = 'press 197,634 500; waitbtn:2333,15'; Buttons = @('2333', '2337'); Shot = 'cc_ok' }
         )
     }

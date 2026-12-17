@@ -1195,6 +1195,12 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     // dialog's focus= stays on the tab while the rows have the input)
     int pane = g_mission_pane.load();
     if (PlausibleGuestPointer(top) && Load32(base, top) == 0x82023FD0) pane = Load32(base, top + 0x14C) == 1 ? 3 : 2;
+    // (and CONTROLLER CONFIGURATION's: its list of bindings (+312) has the input while the list's +96 is set, which a hover on a row
+    // does; the dialog's focus= stays on OK or DEFAULT meanwhile. Up from the first row or Down from the last gives it back.)
+    if (PlausibleGuestPointer(top) && Load32(base, top) == 0x82049078) {
+      const uint32_t bl = Load32(base, top + 312);
+      if (PlausibleGuestPointer(bl)) pane = Load32(base, bl + 96) != 0 ? 4 : 5;
+    }
     static int s_pane = -2;
     if (top != s_top || page_no != s_page || focus_id != s_focus || top_focus != s_top_focus || title_focus != s_title || pane != s_pane) {
       s_pane = pane;
@@ -1204,7 +1210,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       s_page = page_no;
       s_focus = focus_id;
       REXLOG_INFO("[ac4] state: top={:08X} top_vtable={:08X} garage_page={} garage_focus={:X} title={:X} pane={} focus={:X}", top, top ? Load32(base, top) : 0,
-                  page_no == 99 ? -1 : int(page_no), focus_id, title_focus, pane == 0 ? "list" : pane == 1 ? "buttons" : pane == 2 ? "tabs" : pane == 3 ? "rows" : "-", top_focus);
+                  page_no == 99 ? -1 : int(page_no), focus_id, title_focus, pane == 0 ? "list" : pane == 1 ? "buttons" : pane == 2 ? "tabs" : pane == 3 ? "rows" : pane == 4 ? "bindings" : pane == 5 ? "okdefault" : "-", top_focus);
     }
   }
   {
