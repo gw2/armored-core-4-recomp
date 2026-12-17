@@ -15,6 +15,10 @@
 $script:Root = Split-Path $PSScriptRoot -Parent
 $script:Game = 'ac4'
 $script:Build = "$script:Root\$script:Game\out\build\win-amd64-relwithdebinfo"
+# Every game copy these scripts start opens its window without taking the focus (SDL reads these from the environment): the person
+# keeps whatever they are using. A test copy never needs the focus (its own pad and test input).
+$env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
+$env:SDL_WINDOW_ACTIVATE_WHEN_RAISED = '0'
 Add-Type -AssemblyName System.Drawing
 if (-not ('Drv' -as [type])) {
 Add-Type @"

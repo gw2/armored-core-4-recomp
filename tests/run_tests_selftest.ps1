@@ -58,6 +58,7 @@ Check 'mp2''s two copies get their own test input' ((Get-Content "$root\tools\mp
 $realUse = @(foreach ($f in 'seq', 'mouse_test', 'garage_goto', 'copy_goto', 'tune_goto', 'mp_test', 'menu_suite') { Select-String "$root\tools\$f.ps1" -Pattern '\]::(SetCursorPos|mouse_event|keybd_event)\(' | Where-Object { $_.Line -notmatch '^\s*#' } | ForEach-Object { "$f`:$($_.LineNumber)" } })
 Check 'no test script moves the real pointer or presses a real key' ($realUse.Count -eq 0) ($realUse -join ', ')
 Check 'the mouse and key steps refuse a copy without test input (never the real pointer or keyboard)' ($navText3 -match "refusing to use the real mouse or keyboard" -and $navText3 -match "(?s)function Nav-Strokes.*?refusing to press real keys")
+Check 'every copy opens without taking the focus (SDL_WINDOW_ACTIVATE_WHEN_SHOWN / _RAISED = 0, set by nav.ps1)' ($navText3 -match "\`$env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'" -and $navText3 -match "\`$env:SDL_WINDOW_ACTIVATE_WHEN_RAISED = '0'")
 $rtText2 = Get-Content $rt -Raw
 Check 'after a game test run_tests stops this repository''s pads (only pads.ps1 of this repository)' ($rtText2 -match 'if \(\$t\.Game\) \{ Stop-TestPads \}' -and $rtText2 -match '\$mine = "\$root\\tools\\pads\.ps1"')
 Check 'the same-save test lets go of mp2''s pads when it ends' ((Get-Content "$root\tools\same_save_test.ps1" -Raw) -match 'Stop-Process -Id \$ids[^\r\n]*\r?\nNav-PadsStop')
