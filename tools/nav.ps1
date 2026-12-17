@@ -132,10 +132,10 @@ function Nav-PadServerAlive {
 }
 # The pads of tools\pads.ps1, one for each copy of a multiplayer test. $env:NAV_PAD (1, 2, ...) says whose pad the presses go to. A copy started
 # with its slot (--ac4_test_pad, --acfa_test_pad) listens to no other, and needs neither the mouse nor the front window.
-$script:PadsDir = "$script:Root\work\pads"
+$script:PadsDir = if ($env:NAV_PADS_DIR) { $env:NAV_PADS_DIR } else { "$script:Root\work\pads" }   # (NAV_PADS_DIR: the pads of one of two copies of a run, tools\menu_suite.ps1 -Copies 2)
 function Nav-PadsStart([int]$Count = 2) {
     Nav-PadsStop
-    Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\pads.ps1`"", '-Count', $Count
+    Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\pads.ps1`"", '-Count', $Count, '-Dir', "`"$script:PadsDir`""
     $end = (Get-Date).AddSeconds(20)
     while (-not (Test-Path "$script:PadsDir\slots.txt") -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }
     $slots = @(Get-Content "$script:PadsDir\slots.txt" -ErrorAction SilentlyContinue | ForEach-Object { [int]$_ })
@@ -227,17 +227,33 @@ $script:Vk = @{ enter = 0x0D; space = 0x20; backspace = 0x08; esc = 0x1B; tab = 
 1..12 | ForEach-Object { $script:Vk["f$_"] = 0x6F + $_ }
 $script:Extended = @('up', 'down', 'left', 'right')
 
-# NAV_PID picks one of several running copies (two-copy multiplayer tests).
-function Nav-Game { if ($env:NAV_PID) { Get-Process -Id ([int]$env:NAV_PID) -ErrorAction SilentlyContinue } else { Get-Process $script:Game -ErrorAction SilentlyContinue | Select-Object -First 1 } }
+# NAV_PID picks one of several running copies (two-copy multiplayer tests). NAV_COPY names the test copy this script drives (its folder
+# %USERPROFILE%\ac4_test_<NAV_COPY>, default a): with it set, Nav-Game and Nav-Stop see only the copy started on that folder, so two copies
+# of the menu suite (tools\menu_suite.ps1 -Copies 2) never find or close each other's game.
+$script:TestCopy = if ($env:NAV_COPY) { $env:NAV_COPY } else { 'a' }
+$script:TestDir = "$env:USERPROFILE\ac4_test_$script:TestCopy"
+$script:CopyPid = 0
+function Nav-CopyProcs { Get-CimInstance Win32_Process -Filter "Name='$script:Game.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match ([regex]::Escape("ac4_test_$script:TestCopy") + '(?![\w])') } }
+function Nav-Game {
+    if ($env:NAV_PID) { return Get-Process -Id ([int]$env:NAV_PID) -ErrorAction SilentlyContinue }
+    if (-not $env:NAV_COPY) { return Get-Process $script:Game -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    if ($script:CopyPid) { $p = Get-Process -Id $script:CopyPid -ErrorAction SilentlyContinue; if ($p -and $p.ProcessName -eq $script:Game) { return $p } }
+    $c = Nav-CopyProcs | Select-Object -First 1
+    $script:CopyPid = if ($c) { [int]$c.ProcessId } else { 0 }
+    if ($c) { return Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue }
+}
 
-function Nav-Stop { Get-Process $script:Game -ErrorAction SilentlyContinue | Stop-Process -Force }
+function Nav-Stop {
+    if ($env:NAV_COPY) { Nav-CopyProcs | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; $script:CopyPid = 0; return }
+    Get-Process $script:Game -ErrorAction SilentlyContinue | Stop-Process -Force
+}
 
 # The tests never play from the player's own folder (Saved Games\Armored Core 4: saves, settings, online identity): every
 # copy Nav-Launch starts gets a folder of its own (--user_data_root), made anew from a seed at each launch. The seed is taken
 # once, read only, from the player's folder: the profiles' saves, the regulations and the controller list; never ac4.toml, the
 # online files or the logs. A real save or delete in a test changes only the copy. Its folder: %USERPROFILE%\ac4_test_a.
 $script:TestSeed = "$script:Root\work\ac4_test_seed"
-function Nav-TestData([string]$Copy = 'a', [string]$From = "$env:USERPROFILE\Saved Games\Armored Core 4", [string]$Seed = $script:TestSeed,
+function Nav-TestData([string]$Copy = $script:TestCopy, [string]$From = "$env:USERPROFILE\Saved Games\Armored Core 4", [string]$Seed = $script:TestSeed,
                       [string]$To = "$env:USERPROFILE\ac4_test_$Copy") {
     if (-not (Test-Path $Seed)) {
         if (-not (Test-Path "$From\B13EBABEBABEBABE")) { throw "there is no save to make the test save from ($From)" }
@@ -258,7 +274,7 @@ function Nav-Launch([string[]]$GameArgs = @()) {
     Remove-Item "$script:Root\$script:Game\run.log" -ErrorAction SilentlyContinue
     if (-not @($GameArgs | Where-Object { $_ -like '--user_data_root=*' }).Count) {
         # (NAV_KEEP_DATA: a planned restart inside a case, an option kept after a restart: the copy's folder as the last launch left it)
-        $data = if ($env:NAV_KEEP_DATA -and (Test-Path "$env:USERPROFILE\ac4_test_a")) { "$env:USERPROFILE\ac4_test_a" } else { Nav-TestData }
+        $data = if ($env:NAV_KEEP_DATA -and (Test-Path $script:TestDir)) { $script:TestDir } else { Nav-TestData }
         $GameArgs = @($GameArgs) + "--user_data_root=$data"
         # (the copy has no settings file of its own, and the player's is never read: the test copies' settings are fixed here,
         # each one only if the test gave none of its own; the game takes no option given twice)
@@ -291,7 +307,9 @@ function Nav-PlaceOnce([int]$Id) {
     $main = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $v = New-Object NavNative.NavFrame+R
     if ([NavNative.NavFrame]::DwmGetWindowAttribute($h, 9, [ref]$v, 16) -ne 0) { [void][NavNative.NavFrame]::GetWindowRect($h, [ref]$v) }
-    Nav-PlaceVisible $h ($main.X + $script:RowRight - ($v.Rt - $v.L)) $main.Y | Out-Null
+    # (NAV_PLACE_LEFT: the first copy of tools\menu_suite.ps1 -Copies 2, in the row's left place, A's: from the main screen's left edge)
+    $x = if ($env:NAV_PLACE_LEFT) { $main.X } else { $main.X + $script:RowRight - ($v.Rt - $v.L) }
+    Nav-PlaceVisible $h $x $main.Y | Out-Null
 }
 
 # Puts the copies of a multiplayer test next to each other, in the order given: on the main screen as many as fit (in the middle of it), the

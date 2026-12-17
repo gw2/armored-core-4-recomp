@@ -35,7 +35,7 @@ Check '-SameSave picks the same-save test over SYSTEM LINK and over ONLINE' ($l.
 $l = @(Run-List @('-Menus', '-Copies', '2'))
 Check '-Copies 2 gives the menu suite -Copies 2 (two copies, pads of their own)' ($l[0] -match 'menu_suite\.ps1 -Copies 2') ($l -join ' | ')
 $suiteText = Get-Content "$root\tools\menu_suite.ps1" -Raw
-Check 'menu_suite -Copies 2: each copy its own folder, pads, log and half of the screen; no mouse' ($suiteText -match 'NAV_COPY = "w\$n"' -and $suiteText -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\$n"' -and $suiteText -match 'ac4_suite_run_w\$n\.log' -and $suiteText -match 'NAV_PLACE_RIGHT' -and $suiteText -match "-Copies 2 is for the pad")
+Check 'menu_suite -Copies 2: each copy its own folder, pads, log and half of the screen; no mouse' ($suiteText -match 'NAV_COPY = "w\$n"' -and $suiteText -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\$n"' -and $suiteText -match 'ac4_suite_run_w\$n\.log' -and $suiteText -match 'NAV_PLACE_LEFT' -and $suiteText -match "-Copies 2 is for the pad")
 $l = @(Run-List @('-OwnPad'))
 Check '-OwnPad runs the own-pad test' ($l[0] -match 'own_pad_test\.ps1') ($l -join ' | ')
 $l = @(Run-List @('-Lan'))

@@ -9,6 +9,9 @@
 #   powershell -File tools\menu_suite.ps1 -List           print the cases and stop
 #   powershell -File tools\menu_suite.ps1 -WithMouse      also the mouse tests (left out by default: the suite then needs no mouse at all)
 #   powershell -File tools\menu_suite.ps1 -CasesFile <f> the groups of another cases file (tests\menu_read.ps1: the reading pass that measures rows and pages)
+#   powershell -File tools\menu_suite.ps1 -Copies 2       two copies of the game at once, side by side, each with virtual pads of its own and a
+#                                                         folder of its own (%USERPROFILE%\ac4_test_w1 / _w2): the groups in two halves, one
+#                                                         half each, the results put together in work\menu_suite.txt (each half in _w1 / _w2)
 #   powershell -File tools\menu_suite.ps1 -Short          only the short suite: the cases marked Short (tools\menu_scope.ps1 says which, and
 #                                                         when tools\run_tests.ps1 plays it); without -Short, every case
 #
@@ -17,7 +20,8 @@
 # Results go to work\menu_suite.txt, screenshots of failures to work\suite_<case>.png. The exit code is the number of failures.
 # The game's own FPS and animation make pixel checks fragile, so the suite reads the game's state and log, not the picture; a case
 # may take a screenshot ("Shot") for a person to look at afterwards.
-param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry, [switch]$Split, [switch]$WithMouse, [switch]$Short, [string]$CasesFile = '')
+param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry, [switch]$Split, [switch]$WithMouse, [switch]$Short, [string]$CasesFile = '',
+      [ValidateRange(1, 2)][int]$Copies = 1, [int]$Worker = 0, [int]$Workers = 1)
 
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\nav.ps1"
@@ -27,7 +31,7 @@ if (-not $env:NAV_LOG) { $env:NAV_LOG = "$env:USERPROFILE\ac4_suite_run.log" }
 $SeqLibrary = $true
 . "$PSScriptRoot\seq.ps1"   # (the mouse steps run in this process: Seq-Run. Before $gameArgs, which seq.ps1's own parameters would overwrite.)
 $log = $env:NAV_LOG
-$out = "$root\work\menu_suite.txt"
+$out = if ($Worker) { "$root\work\menu_suite_w$Worker.txt" } else { "$root\work\menu_suite.txt" }
 $gameArgs = "--ac4_log_mouse_menu=true --ac4_log_state=true --log_file=$($log -replace '\\', '/') --fullscreen=false"
 
 
@@ -42,11 +46,55 @@ if ($Only) { $groups = @($groups | ForEach-Object { $g = $_; if ($g.Name -match 
 if ($Short) { . "$PSScriptRoot\menu_scope.ps1"; $groups = @(Select-ShortGroups $groups) }
 if ($List) { foreach ($g in $groups) { "[$($g.Name)]"; foreach ($c in $g.Cases) { "    $($c.Name)" } }; return }
 
+# --- two copies: two workers, each its own copy, pads, folder, log and half of the screen; the groups in two halves ---
+if ($Copies -eq 2 -and -not $Worker) {
+    if ($WithMouse) { throw '-Copies 2 is for the pad: the mouse is one' }
+    $pass = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Workers', '2')
+    if ($Only) { $pass += '-Only', "`"$Only`"" }; if ($Short) { $pass += '-Short' }; if ($KeepRunning) { $pass += '-KeepRunning' }
+    if ($NoRetry) { $pass += '-NoRetry' }; if ($CasesFile) { $pass += '-CasesFile', "`"$CasesFile`"" }
+    $w = @(); $seen = @{}
+    foreach ($n in 1, 2) {
+        $env:NAV_COPY = "w$n"; $env:NAV_PADS_DIR = "$root\work\pads_w$n"; $env:NAV_LOG = "$env:USERPROFILE\ac4_suite_run_w$n.log"
+        $env:NAV_PLACE_LEFT = $(if ($n -eq 1) { '1' } else { '' })   # (copy 1 in the test layout's left place, copy 2 in the one-copy place: tools\nav.ps1)
+        Remove-Item "$root\work\menu_suite_w$n.out", "$root\work\menu_suite_w$n.txt" -ErrorAction SilentlyContinue
+        $w += Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput "$root\work\menu_suite_w$n.out" -RedirectStandardError "$root\work\menu_suite_w$n.err" -ArgumentList ($pass + '-Worker', "$n")
+        $seen[$n] = 0
+    }
+    foreach ($v in 'NAV_COPY', 'NAV_PADS_DIR', 'NAV_LOG', 'NAV_PLACE_LEFT') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
+    $w | ForEach-Object { $null = $_.Handle }
+    # (the workers' lines as they come, each marked with its copy: tools\run_tests.ps1's status window counts the cases from them)
+    $echo = { foreach ($n in 1, 2) { $l = @(Get-Content "$root\work\menu_suite_w$n.out" -ErrorAction SilentlyContinue); for ($i = $seen[$n]; $i -lt $l.Count; $i++) { if ($l[$i] -match '^\[') { $l[$i] } else { "$($l[$i])  (copy $n)" } }; $seen[$n] = $l.Count } }
+    while (@($w | Where-Object { -not $_.HasExited }).Count) { & $echo; Start-Sleep -Seconds 1 }
+    & $echo
+    $fails = 0; $merged = @()
+    foreach ($n in 1, 2) {
+        $code = $w[$n - 1].ExitCode
+        $merged += "--- copy $n (ac4_test_w$n), exit code $code ---"
+        $merged += @(Get-Content "$root\work\menu_suite_w$n.txt" -ErrorAction SilentlyContinue)
+        $e = @(Get-Content "$root\work\menu_suite_w$n.err" -ErrorAction SilentlyContinue | Where-Object { $_.Trim() })
+        if ($e.Count) { $merged += "copy $n errors: $($e[0])" }
+        $fails += [math]::Max(0, [int]$code)
+    }
+    $launches = 0; foreach ($l in $merged) { if ($l -match 'game launches in this run: (\d+)') { $launches += [int]$Matches[1] } }
+    $merged += '', "two copies: $fails failed in all", "game launches in this run: $launches"
+    $merged | Set-Content -Path $out -Encoding utf8
+    "two copies: $fails failed in all"
+    "game launches in this run: $launches"
+    exit $fails
+}
+if ($Worker) {   # (a worker's half: the first worker the first half of the groups, the second the rest, each in the file's order)
+    $half = [math]::Ceiling(@($groups).Count / $Workers)
+    $groups = @($groups | Select-Object -Skip (($Worker - 1) * $half) -First $half)
+}
+
 # The virtual pads (tools\pads.ps1): pad 1 is the game's player 1, pad 2 its player 2 (SPLIT-SCREEN). The game is started tied to them
 # (--ac4_test_pad, --ac4_test_pad2), so it listens to no other controller: nothing else on the PC (another test's pads, a real pad) can press
 # its buttons, and these press nothing anywhere else.
-if (-not $List) { $script:Slots = Nav-PadsStart 2; $env:NAV_PAD = '1' }
-$gameArgsPads = "--ac4_test_pad=$($script:Slots[0]) --ac4_test_pad2=$($script:Slots[1])"
+# (a worker of -Copies 2 whose half has no SPLIT-SCREEN group takes one pad only: the two copies' pads and another test's must fit in
+# Windows' four controller slots)
+$padCount = if ($Worker -and -not @($groups | Where-Object { $_.Name -match '^SPLIT-SCREEN' }).Count) { 1 } else { 2 }
+if (-not $List) { $script:Slots = @(Nav-PadsStart $padCount); $env:NAV_PAD = '1' }
+$gameArgsPads = "--ac4_test_pad=$($script:Slots[0])" + $(if ($padCount -eq 2) { " --ac4_test_pad2=$($script:Slots[1])" })
 function Pad2-Off { }
 function Pad2-Keys([string]$keys) {
     $env:NAV_PAD = '2'
@@ -376,7 +424,7 @@ function Check-Case($c, [int]$from, [string]$stateBefore) {
     if ($text -match 'Unhandled|access violation|CRASH|crash') { $problems += 'the log mentions a crash' }
     # (Exists / Missing: what a save or delete really did, in the copy's own save folder (tools\nav.ps1, Nav-TestData), e.g.
     # 'GAMEDAT0001' for slot 2; up to 8 s for the game to write it)
-    $saveDir = "$env:USERPROFILE\ac4_test_a\B13EBABEBABEBABE\465307D6\00000001"
+    $saveDir = "$script:TestDir\B13EBABEBABEBABE\465307D6\00000001"
     foreach ($f in @($c.Exists)) { if (-not $f) { continue }; $e = (Get-Date).AddSeconds(8); while (-not (Test-Path "$saveDir\$f") -and (Get-Date) -lt $e) { Start-Sleep -Milliseconds 250 }; if (-not (Test-Path "$saveDir\$f")) { $problems += "no $f in the save folder" } }
     foreach ($f in @($c.Missing)) { if (-not $f) { continue }; $e = (Get-Date).AddSeconds(8); while ((Test-Path "$saveDir\$f") -and (Get-Date) -lt $e) { Start-Sleep -Milliseconds 250 }; if (Test-Path "$saveDir\$f") { $problems += "$f is still in the save folder" } }
     if ($c.State) {
