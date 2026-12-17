@@ -25,32 +25,49 @@ function Count-Cases {
     $l = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $Suite -List @($SuiteArgs -split "`t" | Where-Object { $_ }) 2>$null)   # (SuiteArgs: the suite's own switches, separated by tabs: -Short, or -Only <regex>, -CasesFile <file>)
     return @($l | Where-Object { $_ -match '^\s{4}\S' }).Count
 }
-# What the suite's output says so far: the group, the cases done, ok / FAIL / skip, the last case, and each group's own ok / FAIL / skip
-# (Groups, in the order they began; a group's second try starts its counts again). With two copies (menu_suite -Copies 2) every line
-# ends in "(copy n)": each copy's lines belong to the group that copy is on.
+# What the suite's output says so far: the group, the cases done, ok / FAIL / skip, the last case. Both games' suites write it (the same
+# file in both games):
+#   - Armored Core 4 "[group]" lines then "    ok  case"; For Answer "ok    [group] case". With two copies (menu_suite -Copies 2) a
+#     line ends in "(copy n)": each copy's lines belong to the group that copy is on.
+#   - A group played a second time (Armored Core 4 "[group]  (second try)") counts once, its last try.
+#   - Lines that are not cases of the list: Armored Core 4's "(could not enter the screen)"; For Answer's "(enter)", "(leave)",
+#     "(input rule)", "(group)" and a case's "(afterwards)". A failure of one counts as a failure, never as a case done; a case whose
+#     "(afterwards)" failed is a failed case. So the cases done never outgrow the list's total.
 function Read-Suite([string]$file) {
     $r = @{ Group = ''; Done = 0; Ok = 0; Fail = 0; Skip = 0; Last = ''; Groups = [Collections.Generic.List[object]]::new() }
-    $byName = @{}; $cur = @{}
+    $byName = @{}; $cur = @{}; $lastOk = @{}
+    $new = { param($name, $copy) @{ Name = $name; Ok = 0; Fail = 0; Skip = 0; Other = 0; Copy = $copy } }
     foreach ($l in @(Get-Content $file -ErrorAction SilentlyContinue)) {
         $copy = '1'; if ($l -match '\s+\(copy (\d)\)\s*$') { $copy = $Matches[1]; $l = $l -replace '\s+\(copy \d\)\s*$', '' }
         if ($l -match '^\[(.+?)\](\s+\(second try\))?\s*$') {                                                   # (Armored Core 4: "[group]")
             $name = $Matches[1]; $r.Group = $name
-            if (-not $byName.ContainsKey($name)) { $g = @{ Name = $name; Ok = 0; Fail = 0; Skip = 0; Copy = $copy }; $byName[$name] = $g; $r.Groups.Add($g) }
-            elseif ($Matches[2]) { $g = $byName[$name]; $g.Ok = 0; $g.Fail = 0; $g.Skip = 0 }
-            $cur[$copy] = $byName[$name]; continue
+            if (-not $byName.ContainsKey($name)) { $byName[$name] = & $new $name $copy; $r.Groups.Add($byName[$name]) }
+            elseif ($Matches[2]) { $g = $byName[$name]; $g.Ok = 0; $g.Fail = 0; $g.Skip = 0; $g.Other = 0 }
+            $cur[$copy] = $byName[$name]; $lastOk[$copy] = $false; continue
         }
         if ($l -match '^\s*(ok|FAIL|skip)\s+(?:\[([^\]]+)\]\s+)?(.*?)\s*$' -and $l -notmatch '^\s*FAIL\s+\[Boot\]|^ok\s+\[Boot\]') {
             $kind = $Matches[1]; $last = $Matches[3]
             if ($Matches[2]) {                                                                                     # (For Answer: "ok    [group] case")
                 $name = $Matches[2]; $r.Group = $name
-                if (-not $byName.ContainsKey($name)) { $byName[$name] = @{ Name = $name; Ok = 0; Fail = 0; Skip = 0; Copy = $copy }; $r.Groups.Add($byName[$name]) }
+                if (-not $byName.ContainsKey($name)) { $byName[$name] = & $new $name $copy; $r.Groups.Add($byName[$name]) }
                 $cur[$copy] = $byName[$name]
             }
-            $r.Done++; $r.Last = ($last -replace '\s+:\s.*$', ''); if ($r.Last.Length -gt 72) { $r.Last = $r.Last.Substring(0, 72) + '...' }
-            switch ($kind) { 'ok' { $r.Ok++ } 'FAIL' { $r.Fail++ } 'skip' { $r.Skip++ } }
-            if ($cur[$copy]) { switch ($kind) { 'ok' { $cur[$copy].Ok++ } 'FAIL' { $cur[$copy].Fail++ } 'skip' { $cur[$copy].Skip++ } } }
+            if (-not $cur[$copy]) { $byName[''] = & $new '' $copy; $r.Groups.Add($byName['']); $cur[$copy] = $byName[''] }
+            $g = $cur[$copy]
+            $what = $last -replace '\s+:\s.*$', ''
+            if ($what -match '^\(could not enter the screen\)' -or $what -match '\((enter|leave|input rule|group|afterwards)\)$') {   # (not a case)
+                if ($kind -eq 'FAIL') {
+                    if ($what -match '\(afterwards\)$') { if ($lastOk[$copy]) { $g.Ok--; $g.Fail++ } }
+                    else { $g.Other++ }
+                }
+                $lastOk[$copy] = $false; continue
+            }
+            $lastOk[$copy] = ($kind -eq 'ok')
+            $r.Last = $what; if ($r.Last.Length -gt 72) { $r.Last = $r.Last.Substring(0, 72) + '...' }
+            switch ($kind) { 'ok' { $g.Ok++ } 'FAIL' { $g.Fail++ } 'skip' { $g.Skip++ } }
         }
     }
+    foreach ($g in $r.Groups) { $r.Ok += $g.Ok; $r.Fail += $g.Fail + $g.Other; $r.Skip += $g.Skip; $r.Done += $g.Ok + $g.Fail + $g.Skip }
     return $r
 }
 # A test's own counts, from its output (work\run_tests\<test>.txt and .txt.err): "n checks, m failed"; Python's "Ran n tests" with

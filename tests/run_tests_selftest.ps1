@@ -110,6 +110,10 @@ Check 'status: PASSED / FAILED / TOTAL of the menu suite (live), of a test from 
 Check 'status: no list of the menu suite''s groups (the window stays short, no scroll bar)' (-not ($v -match 'MENU SUITE GROUP')) ($v -join ' | ')
 Check 'status: the bar of the whole run is labelled (test N of M, percent, time left)' ($v -contains 'bar: ALL TESTS: test 3 of 4 - 62% - about 5:00 left') ($v -join ' | ')
 Check 'status: the bar of the test running is labelled (group, case n of m, percent, time left)' ($v -contains "bar: CURRENT: Menu suite - group 'g2' - case 4 of 8 - 50% - about 2:00 left") ($v -join ' | ')
+# (a group played twice counts once, its last try: the cases done never outgrow the total)
+@('[g1]', '    ok  case 1', '    FAIL  case 2', '[g1]  (second try)', '    ok  case 1', '    ok  case 2', '[g2]', '    FAIL  (could not enter the screen)  state: x', 'ok    [g3] (enter)', 'ok    [g3] other 1', 'FAIL  [g3] other 1 (afterwards) : x', 'FAIL  [g3] (leave) : y') | Set-Content "$sd\menus.txt"
+$v = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests_status.ps1" -StatusFile "$sd\status.txt" -Title 'T' -Suite "$sd\suite.ps1" -Once)
+Check 'status: what is no case never counts as one (a second try once, AC4 "could not enter", For Answer enter / leave / afterwards; an afterwards failure fails its case): case 3 of 8, ok 2, FAIL 3' (($v -contains '  cases ok 2   FAIL 3   skip 0') -and @($v | Where-Object { $_ -match '^  case 3 of 8 : ' }).Count -eq 1) ($v -join ' | ')
 @('Tests', 'running tunnel (1.0 min): y', 'passed 0   failed 0   of 1   elapsed 1:00', '', 'tunnel           running') | Set-Content "$sd\status.txt"
 $v = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests_status.ps1" -StatusFile "$sd\status.txt" -Title 'T' -Once)
 Check 'status: a test with no measure of its own and no earlier time: its bar moves without a value, the time left is "?"-ish' (($v -contains 'part -2') -and ($v -match 'left$' | Where-Object { $_ -match '\+ left' })) ($v -join ' | ')
@@ -122,7 +126,7 @@ Check 'no network lock between the games: both games'' runs can play every test 
 # --- the menu suite: one game for the whole suite, placed once ---
 $ms = Get-Content "$root\tools\menu_suite.ps1" -Raw
 $boots = @([regex]::Matches($ms, '\(Boot\)') | ForEach-Object { $_.Index })
-Check 'the menu suite starts its game in three places only: at the start, when the game has closed (Recover-Hub), and a planned restart in a case ("restart")' ($boots.Count -eq 3 -and $ms -match "(?s)elseif \(\`$s -eq 'restart'\) \{.*?\(Boot\)" -and $ms -match "(?s)function Recover-Hub \{.*?if \(-not \(Nav-Game\)\) \{.*?\(Boot\)") "Boot calls: $($boots.Count)"
+Check 'the menu suite starts its game in four places only: at the start, when the game has closed or has gone into a mission (Recover-Hub), and a planned restart in a case ("restart")' ($boots.Count -eq 4 -and $ms -match "(?s)elseif \(\`$s -eq 'restart'\) \{.*?\(Boot\)" -and $ms -match "(?s)function Recover-Hub \{.*?if \(-not \(Nav-Game\)\) \{.*?\(Boot\)") "Boot calls: $($boots.Count)"
 Check 'a failed group is tried again in the same game (Recover-Hub), never by starting it again' ($ms -match '(?s)running the group once more.*?Recover-Hub' -and $ms -notmatch '(?s)running the group once more\)"\s*\r?\n\s*\$retry = \$true\s*\r?\n\s*if \(-not \(Boot\)\)')
 Check 'a group that leaves the game lost goes back with B, not a new game' ($ms -match 'going back with B' -and $ms -notmatch 'starting the game over')
 $nav = Get-Content "$root\tools\nav.ps1" -Raw

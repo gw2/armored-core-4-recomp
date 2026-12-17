@@ -397,6 +397,18 @@ function Boot {
 # Back to the mission menu (the hub) in the game as it is, with B: a group that failed or got lost is recovered so, never by
 # starting the game again. The game is started again only when it has closed (a crash), and that is said in the results.
 function Recover-Hub {
+    # (a copy that has gone into a mission, a briefing or the level, cannot get back with B: it is started again, and that is said)
+    $tail = @(ReadLog | Select-Object -Last 400)
+    $inMission = $false
+    for ($i = $tail.Count - 1; $i -ge 0; $i--) {
+        if ($tail[$i] -match "movie open: .*'\$\(Movie\)\\brf_|picture: gameplay") { $inMission = $true; break }
+        if ($tail[$i] -match '\(BC2@|buttons: dialog_vtable=82044628 BC3@') { break }
+    }
+    if ($inMission -and (Nav-Game)) {
+        $keep = "$root\work\went_into_mission_$($script:launches).log"; Copy-Item $log $keep -Force -ErrorAction SilentlyContinue   # (its log, for the cause: the boot deletes it)
+        Say "    (the game went into a mission: starting it again, launch $($script:launches + 1); its log: work\$(Split-Path $keep -Leaf))"
+        return [bool](Boot)
+    }
     if ((Last-Buttons) -match '(^|\s)BC2@') { return $true }
     if (-not (Nav-Game)) {
         Say "    (the game closed: starting it again, launch $($script:launches + 1))"
