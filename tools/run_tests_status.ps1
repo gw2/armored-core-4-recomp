@@ -138,16 +138,15 @@ $f = New-Object QuietForm
 $f.Text = $Title
 $f.StartPosition = 'Manual'
 $f.Size = New-Object Drawing.Size(780, 420)
-$other = @([Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary })
-$area = if ($other.Count) { $other[0].WorkingArea } else { [Windows.Forms.Screen]::PrimaryScreen.WorkingArea }
-# (Row: Armored Core 4's window in the corner, For Answer's under it)
-$f.Location = if ($other.Count) { New-Object Drawing.Point($area.X, ($area.Y + $Row * 430)) } else { New-Object Drawing.Point(($area.Right - 780), ($area.Bottom - 420 * (1 + $Row))) }
+# (the main screen only, never another screen. Row: Armored Core 4's window in the corner, For Answer's above it)
+$area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$f.Location = New-Object Drawing.Point(($area.Right - 780), ($area.Bottom - 420 * (1 + $Row)))
 if (-not ('StatusWin' -as [type])) { Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class StatusWin { [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; } [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r); }' }
 # Where the window goes, once, when it opens, and never again (it does not follow anything): 420 pixels tall, right under
 # the place its game's test window is put: Armored Core 4's at the top of the left half of the main screen (its window is
-# 759 tall), For Answer's at the top of the right half (687 tall). Without -Game, or with no room there: the other screen.
+# 759 tall), For Answer's at the top of the right half (687 tall). Without -Game, or with no room there: the main screen's bottom right corner (never another screen).
 function Get-Place {
-    $fallback = if ($other.Count) { @($area.X, ($area.Y + $Row * 430), 780, 420) } else { @(($area.Right - 780), ($area.Bottom - 420 * (1 + $Row)), 780, 420) }
+    $fallback = @(($area.Right - 780), ($area.Bottom - 420 * (1 + $Row)), 780, 420)   # (the main screen's corner)
     if (-not $Game) { return $fallback }
     $main = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $under = if ($Game -eq 'acfa') { @(($main.X + [int]($main.Width / 2)), ($main.Y + 687)) } else { @($main.X, ($main.Y + 759)) }
