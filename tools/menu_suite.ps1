@@ -462,8 +462,9 @@ $results = New-Object System.Collections.Generic.List[object]
 $summary = New-Object System.Collections.Generic.List[string]
 function Say([string]$s) { Write-Host $s; $summary.Add($s) }
 
-if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not start'; exit 99 } }
-if (-not (Nav-Game)) { Say 'no game running'; exit 99 }
+# (every way out stops this suite's pads, so none is left holding a controller slot)
+if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not start'; Nav-PadsStop; exit 99 } }
+if (-not (Nav-Game)) { Say 'no game running'; Nav-PadsStop; exit 99 }
 $hub = Last-State
 Say ("hub state: " + ($hub -replace '^.*state: ', ''))
 Say ("menu suite: {0} ({1} groups, {2} cases)" -f $(if ($Short) { 'Short' } else { 'Full' }), @($groups).Count, @($groups | ForEach-Object { $_.Cases }).Count)

@@ -40,6 +40,11 @@ $l = @(Run-List @('-Menus', '-Copies', '2'))
 Check '-Copies 2 gives the menu suite -Copies 2 (two copies, pads of their own)' ($l[0] -match 'menu_suite\.ps1 -Copies 2') ($l -join ' | ')
 $suiteText = Get-Content "$root\tools\menu_suite.ps1" -Raw
 Check 'menu_suite -Copies 2: each copy its own folder, pads, log and half of the screen; no mouse' ($suiteText -match 'NAV_COPY = "w\$n"' -and $suiteText -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\$n"' -and $suiteText -match 'ac4_suite_run_w\$n\.log' -and $suiteText -match 'NAV_PLACE_LEFT' -and $suiteText -match "-Copies 2 is for the pad")
+Check 'a pad with no controller slot (255) is refused, and its pads are stopped' ((Get-Content "$root\tools\nav.ps1" -Raw) -match '(?s)function Nav-PadsStart.*?\$_ -lt 0 -or \$_ -gt 3.*?Nav-PadsStop\s*\r?\n\s*throw')
+Check 'the menu suite stops its pads on every way out' (@([regex]::Matches($suiteText, 'exit 99')).Count -eq @([regex]::Matches($suiteText, 'Nav-PadsStop; exit 99')).Count -and $suiteText -match 'Nav-PadsStop\s*\r?\nexit \$fail')
+$rtText2 = Get-Content $rt -Raw
+Check 'after a game test run_tests stops this repository''s pads (only pads.ps1 of this repository)' ($rtText2 -match 'if \(\$t\.Game\) \{ Stop-TestPads \}' -and $rtText2 -match '\$mine = "\$root\\tools\\pads\.ps1"')
+Check 'the same-save test lets go of mp2''s pads when it ends' ((Get-Content "$root\tools\same_save_test.ps1" -Raw) -match 'Stop-Process -Id \$ids[^\r\n]*\r?\nNav-PadsStop')
 $l = @(Run-List @('-OwnPad'))
 Check '-OwnPad runs the own-pad test' ($l[0] -match 'own_pad_test\.ps1') ($l -join ' | ')
 $l = @(Run-List @('-Lan'))

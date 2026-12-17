@@ -130,6 +130,13 @@ if (-not $run.Count) { 'no test picked'; exit 0 }
 # (no lock between the games: Armored Core 4's network tests and For Answer's use addresses and ports of their own, so both
 # games' runs can play every test at the same time)
 
+function Stop-TestPads {
+    foreach ($d in @(Get-ChildItem "$root\work" -Directory -Filter 'pads*' -ErrorAction SilentlyContinue)) { if (Test-Path "$($d.FullName)\slots.txt") { Set-Content "$($d.FullName)\quit" 'quit' } }
+    $end = (Get-Date).AddSeconds(5); $mine = "$root\tools\pads.ps1"
+    do { $left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($mine) }); if ($left.Count) { Start-Sleep -Milliseconds 200 } } while ($left.Count -and (Get-Date) -lt $end)
+    $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
 # --- the status: a file the status window reads (tools\run_tests_status.ps1) ---
 $status = "$dir\status.txt"
 $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -176,6 +183,9 @@ foreach ($t in $run) {
     $p.WaitForExit()
     # (a game test leaves no copy behind: the test copies, each started with its own pad, are closed; no other game is touched)
     if ($t.Game) { Get-CimInstance Win32_Process -Filter "Name='ac4.exe'" | Where-Object { $_.CommandLine -match '--ac4_test_pad=\d' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
+    # (nor any virtual pad of this repository's tools: a pad left connected holds one of Windows' four controller slots, and the next
+    # test, or For Answer's, then gets none. mp2.ps1 leaves its pads up for the fight; they go here. For Answer's pads are not touched)
+    if ($t.Game) { Stop-TestPads }
     $text = (@(Get-Content $log -ErrorAction SilentlyContinue) + @(Get-Content "$log.err" -ErrorAction SilentlyContinue)) -join "`n"
     $why = & $t.Pass $p.ExitCode $text
     $rows[$name].State = if ($why) { 'FAIL' } else { 'PASS' }
