@@ -2,6 +2,14 @@
 
 Each one says when it was found, what was run, and what was seen. Fixed ones are removed and named in CHANGELOG.md.
 
+## VIDEO OPTIONS: a DISPLAY MODE change freezes the game for about 25 s
+
+- Found 2026-12-17 by the menu suite's VIDEO OPTIONS group on its own (`tools\run_tests.ps1 -Menus -Mouse -MenuOnly '^SYSTEM: VIDEO OPTIONS$'`,
+  one test copy with its own pad and test input).
+- After DEFAULT and OK had made the copy BORDERLESS at the screen's size, each later DISPLAY MODE change (BORDERLESS to WINDOWED, then
+  WINDOWED to BORDERLESS) left the game not answering for about 25 s ("the game took 25.1 s to answer" on three cases in a row).
+- Not fixed (2026-12-17: only to be written down). The menu cases wait long enough for it.
+
 ## Server: a pilot's page by name shows only one of two pilots with the same name
 
 - Found 2026-12-15 by `tools\same_save_test.ps1 -Server acmp.duckdns.org` (two copies on one PC on the same save, both registered as

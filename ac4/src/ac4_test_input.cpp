@@ -8,7 +8,7 @@
 // the window, but a listener in front of all others takes them (marks them handled), so nothing behind it sees them. The real cursor is never moved and no real key is pressed, so a test runs while the person goes on using
 // the PC, and two copies each have their own.
 //
-// input.cmd, one command a line (written whole, then renamed to input.cmd; the copy deletes it once every line is done):
+// input.cmd, one command a line (written whole, then renamed to input.cmd; the copy renames it to input.cmd.taken while it works through it and deletes that once every line is done):
 //   move X Y          the pointer to (X, Y) in the window's client area, in pixels
 //   rel DX DY         a relative movement (mouse look)
 //   down B / up B     a button: left, right, middle, x1, x2
@@ -179,17 +179,21 @@ void Run(const std::string& line) {
 }
 
 void Loop(std::filesystem::path dir) {
-  const auto cmd = dir / "input.cmd";
+  // (input.cmd is renamed to input.cmd.taken before it is read, and only that is deleted once its lines are done: a next input.cmd
+  // the script writes meanwhile, after it gave up waiting on a game that did not answer, is never deleted unread)
+  const auto cmd = dir / "input.cmd", taken = dir / "input.cmd.taken";
   for (;;) {
     std::error_code ec;
     if (std::filesystem::exists(cmd, ec)) {
-      std::ifstream f(cmd);
+      std::filesystem::rename(cmd, taken, ec);
+      if (ec) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); continue; }
+      std::ifstream f(taken);
       std::string line;
       std::deque<std::string> lines;
       while (std::getline(f, line)) { if (!line.empty() && line.back() == '\r') line.pop_back(); lines.push_back(line); }
       f.close();
       for (const auto& l : lines) Run(l);
-      std::filesystem::remove(cmd, ec);  // (done: the script waits for this)
+      std::filesystem::remove(taken, ec);  // (done: the script waits for this)
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
@@ -208,6 +212,7 @@ void Ac4TestInputStart(rex::ui::Window* window, std::function<void(std::function
   std::error_code ec;
   std::filesystem::create_directories(dir, ec);
   std::filesystem::remove(std::filesystem::path(dir) / "input.cmd", ec);  // (an old one is not this copy's)
+  std::filesystem::remove(std::filesystem::path(dir) / "input.cmd.taken", ec);
   std::thread(Loop, std::filesystem::path(dir)).detach();
   REXLOG_INFO("[ac4] test input: on, from {}; the real mouse and keyboard are ignored", dir);
 }
