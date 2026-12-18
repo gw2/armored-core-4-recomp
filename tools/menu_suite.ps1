@@ -490,6 +490,12 @@ function Boot {
 # Back to the mission menu (the hub) in the game as it is, with B: a group that failed or got lost is recovered so, never by
 # starting the game again. The game is started again only when it has closed (a crash), and that is said in the results.
 function Recover-Hub {
+    # (a group that leaves the mission menu for the title, as its name says, cannot come back with B: the game is started again, as the
+    # name promises; with the queue such a group can come before others, not only at the end)
+    if ($script:groupLeaves -and (Nav-Game) -and (Last-Buttons) -notmatch '(^|\s)BC2@') {
+        Say "    (the group left the mission menu: starting the game again, launch $($script:launches + 1))"
+        return [bool](Boot)
+    }
     # (a copy that has gone into a mission, a briefing or the level, cannot get back with B: it is started again, and that is said)
     $tail = @(ReadLog | Select-Object -Last 400)
     $inMission = $false
@@ -589,6 +595,7 @@ while ($gi -lt @($groups).Count) {
     if ($split -and $script:pad2Slot -lt 0 -and -not (Pad2-Start)) { Say "[$($g.Name)]"; Say "    FAIL  (could not enter the screen)  player 2's pad or the game's start failed"; $results.Add([pscustomobject]@{ G = $g.Name; C = '(enter)'; Ok = $false }); $gi++; continue }
     if (-not $split -and $script:pad2Slot -ge 0 -and -not (Pad2-Stop)) { Say '    (the game did not start again after SPLIT-SCREEN: the rest of the run is not done)'; break }
     $startCount = $results.Count
+    $script:groupLeaves = $g.Name -match '\(leaves the mission menu'
     Say "[$($g.Name)]$(if ($retry) { '  (second try)' })"
     $script:backYes = [bool]$g.BackYes
     $ready = $true
