@@ -607,6 +607,42 @@ void LostSearch() {
   CHECK(SearchesAt(host) == 0);
 }
 
+// The game opens a connection with a handshake each way and gives up after 2 s: it never sends any of it again. One lost on the way, and
+// a join failed. In a connection's first 2 s every datagram is made sure: sent again until the other tunnel answers, and given to the
+// game once. After that, a datagram goes once, as the game sent it.
+int Count(Copy& c, uint16_t port, const char* text, uint32_t from) {
+  int n = 0;
+  Packet p;
+  while (c->Receive(port, &p)) n += p.from == from && p.data.size() == std::strlen(text) && std::memcmp(p.data.data(), text, p.data.size()) == 0;
+  return n;
+}
+void SureEarly() {
+  Net net;
+  Copy host(net, kHostAt, true), a(net, kAt1, false);
+  Connect(net, a);
+  a->Join(host->address());
+  Packet p;
+  while (host->Receive(6001, &p)) {}
+  int drop_a = 1, drop_host = 1;  // (the next datagrams from each side lost on the way)
+  net.middle = [&](Datagram& d) {
+    if (d.from == kAt1 && drop_a > 0) return --drop_a, false;
+    if (d.from == kHostAt && drop_host > 0) return --drop_host, false;
+    return true;
+  };
+  Say(net, a, host->address(), "open");  // (lost, and its answer from the host's tunnel too: sent again, given once)
+  net.Run(1000);
+  CHECK(drop_a == 0 && Count(host, 6001, "open", a->address()) == 1);
+  drop_host = 1;
+  Say(net, host, a->address(), "opened");  // (the host's side of the handshake, lost once)
+  net.Run(1000);
+  CHECK(Count(a, 6001, "opened", host->address()) == 1);
+  net.Run(3000);  // (the connection is no longer new)
+  CHECK(Count(host, 6001, "open", a->address()) == 0);
+  drop_a = 1;
+  Say(net, a, host->address(), "late");  // (after the first 2 s: once, as the game sent it)
+  net.Run(1000);
+  CHECK(Count(host, 6001, "late", a->address()) == 0);
+}
 int main() {
   const struct {
     const char* name;
@@ -615,7 +651,8 @@ int main() {
                {"strangers", Strangers}, {"another player's game", AnotherPlayersGame}, {"limits", Limits}, {"other kinds", OtherKinds},
                {"roaming", Roaming}, {"noise", Noise}, {"crypto", Crypto}, {"nothing to read", NothingToRead},
                {"tampering", Tampering}, {"forgery", Forgery}, {"man in the middle", ManInTheMiddle}, {"bad shares", BadShares},
-               {"a lost search is sent again", LostSearch}};
+               {"a lost search is sent again", LostSearch},
+               {"a new connection's datagrams are made sure", SureEarly}};
   for (const auto& t : tests) {
     const int before = g_failed;
     t.run();

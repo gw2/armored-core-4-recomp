@@ -91,6 +91,15 @@ constexpr uint64_t kSearchMs = 10000;      // a host that does not answer is tri
 // either way (refused, sealed) was enough. So a player's copy sends its latest search again to every host it has a session with that has
 // not answered since, this often, for this long.
 constexpr uint64_t kSearchAgainMs = 250, kSearchAgainForMs = 2000;
+// The game opens a connection (a join's, on its own ports) with a handshake each way and gives up 2 s later: it never sends any of
+// those datagrams again (its send code takes a datagram off its queue once it is out). One lost, changed or replayed ended the join with
+// "communication failure". So in a connection's first kSureForMs (a pair of ports with nothing heard or sent for kConnQuietMs before),
+// every game datagram goes as SURE: the other copy's tunnel answers SURE ACK with its number, and it is sent again every kSureAgainMs
+// until that comes, for kSureForMs. A SURE that comes again is answered again and not given to the game twice.
+constexpr uint64_t kSureAgainMs = 250, kSureForMs = 2000, kConnQuietMs = 5000;
+constexpr size_t kMostConns = 64;   // pairs of ports remembered for one session
+constexpr size_t kMostSure = 128;   // SUREs of one session not answered yet
+constexpr size_t kSureSeen = 128;   // numbers of SUREs taken, remembered for one session
 constexpr uint64_t kCookieMs = 10000;      // a cookie is good for one to two of these
 
 class Core {
@@ -150,6 +159,17 @@ class Core {
     uint32_t address = 0;   // of the copy at the other end
     uint64_t heard = 0, told = 0, told_names = 0;
     uint64_t data_heard = 0;                    // (a player's) the last of the game's own datagrams from this host
+    struct Conn {                               // a pair of game ports: this side's, the other's
+      uint64_t heard = 0, sent = 0, started = 0;
+    };
+    std::map<uint32_t, Conn> conns;             // by this side's port << 16 | the other side's
+    struct Sure {                               // a SURE not answered yet (kSureAgainMs)
+      std::vector<uint8_t> datagram;
+      uint64_t first = 0, again = 0;
+    };
+    uint32_t sure_number = 0;
+    std::map<uint32_t, Sure> sure;              // by its number
+    std::deque<uint32_t> sure_taken;            // the numbers of the last SUREs taken (kSureSeen)
     uint64_t second = 0;    // the second being counted, and the datagrams in it
     uint32_t count = 0;
     uint32_t pilots = 0;
@@ -220,6 +240,11 @@ class Core {
   Endpoint hub_{};  // the host this copy joined
   std::map<uint16_t, std::deque<Packet>> waiting_;
 };
+
+// The time since then, never less than nothing: a time stored a moment ago may come from a later reading of the clock than the one a
+// caller passes in (the tunnel's sends read the clock themselves). now - then would then wrap around to a huge number: a path or a
+// session just used looked forgotten long ago and was dropped (2026-12-17: the match's channel through the server, gone at random).
+inline uint64_t Since(uint64_t now, uint64_t then) { return now > then ? now - then : 0; }
 
 std::string Text(const Endpoint& e);
 std::string AddressText(uint32_t address);

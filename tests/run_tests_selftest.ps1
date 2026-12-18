@@ -28,8 +28,8 @@ Check 'every script of tools\ and tests\ parses' $true
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (14)' ($all.Count -eq 14) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 14)
+Check 'with no switch every test is listed (17: the three security tests too)' ($all.Count -eq 17) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 17)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-SkipIntro', 'skipintro'), @('-Online', 'online'),
                     @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'))) {
     $l = @(Run-List @($pair[0]))
