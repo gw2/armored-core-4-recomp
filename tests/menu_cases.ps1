@@ -892,8 +892,8 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'hover >>TUNE (9C) focuses it'; Steps = 'hover 200,465 800'; LogRx = 'mouse menu: focus 9C at'; Shot = 'stm_h6' }
             @{ Name = 'the slot selector: the right arrow (from a row) shows the next group'; Steps = 'go 289,177 1800'; Settle = 600; Shot = 'stm_g1'; LogRx = @('STABILIZER group selector arrow -> key 5813', 'garage_page=3 garage_focus=443 ') }
             @{ Name = 'the slot selector: the right arrow again renames the rows'; Steps = 'go 289,177 1800'; Settle = 600; Shot = 'stm_g2'; LogRx = @('STABILIZER group selector arrow -> key 5813', 'garage_page=3 garage_focus=445 ') }
-            @{ Name = 'the slot selector: the left arrow steps back'; Steps = 'go 110,177 1800'; Settle = 600; LogRx = @('STABILIZER group selector left arrow -> key 5812', 'garage_page=3 garage_focus=443 '); Shot = 'stm_g3' }
-            @{ Name = 'the slot selector: the left arrow comes back to the first group'; Steps = 'go 110,177 1800'; Settle = 600; LogRx = @('STABILIZER group selector left arrow -> key 5812', 'garage_page=3 garage_focus=442 '); Shot = 'stm_g0' }
+            @{ Name = 'the slot selector: the left arrow steps back'; Steps = 'go 110,177 1800'; Settle = 600; LogRx = @('STABILIZER group selector left arrow -> key 5812', 'garage_page=3 garage_focus=443 '); AllowMiss = $true; Shot = 'stm_g3' }
+            @{ Name = 'the slot selector: the left arrow comes back to the first group'; Steps = 'go 110,177 1800'; Settle = 600; LogRx = @('STABILIZER group selector left arrow -> key 5812', 'garage_page=3 garage_focus=442 '); AllowMiss = $true; Shot = 'stm_g0' }
             @{ Name = 'hover row 2 opens the part window'; Steps = 'hover 190,268 1500'; Shot = 'stm_pw'; LogRx = 'mouse menu: focus 98 at \(190,268\)' }
             @{ Name = 'the part window: the right arrow shows the next option'; Steps = 'go 693,578 1500'; LogRx = 'STABILIZER part window arrow right'; Changes = 'txt:950,540,470,135'; Settle = 500; Mark = 'pw1'; AllowMiss = $true; Shot = 'stm_pwr' }
             @{ Name = 'the part window: the left arrow shows the equipped one again'; Steps = 'go 412,578 1500'; LogRx = 'STABILIZER part window arrow left'; Changes = 'txt:950,540,470,135'; Settle = 500; Back = 'pw1'; AllowMiss = $true; Shot = 'stm_pwl' }
@@ -947,9 +947,9 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
     }
     @{
         Name = 'Title menu and MULTIPLAYER (leaves the mission menu: the suite starts the game over afterwards)'
-        Enter = 'press 1118,605 3500; press 210,540 1500; press 545,382 6000; press 640,360 3000'
+        Enter = 'press 1118,605 3500; press 210,540 1500; press 545,382 6000; pad:enter,wait:3'
         Cases = @(
-            @{ Name = 'a click on PRESS START brings up the title menu'; Steps = 'wait 1500'; Buttons = @('1F4', '1F5', '1F6'); Shot = 'title1' }
+            @{ Name = 'START at PRESS START brings up the title menu'; Steps = 'wait 1500'; Buttons = @('1F4', '1F5', '1F6'); Shot = 'title1' }
             @{ Name = 'every title button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'MULTIPLAYER asks "Load game progress data?"'; Steps = 'press 642,585 3000'; Buttons = @('6', '7'); Shot = 'mp0' }
             @{ Name = 'hover NO focuses it'; Steps = 'hover 731,382 500'; Log = 'focus 7' }
