@@ -611,7 +611,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'the up arrow steps it back'; Steps = 'hover 200,218 600; go 200,218 1500'; Log = 'image list arrow up'; AllowMiss = $true; Shot = 'dc_au' }
             @{ Name = 'a click on a tile opens SELECT / MOVE / LEVEL UP / LEVEL DOWN / REMOVE'; Steps = 'go 200,380 2500'; Buttons = @('2B0C', '2B0D', '2B0E', '2B0F', '2B10'); Shot = 'dc_menu' }
             @{ Name = 'the tile menu: every button takes the focus on hover'; HoverAll = $true }
-            @{ Name = 'B closes the tile menu'; Steps = 'pad:backspace,wait:2'; LogRx = '(?ms)state: image screen step 2.*state: image screen step 0'; Shot = 'dc_menu_b' }
+            @{ Name = 'B closes the tile menu'; Steps = 'pad:backspace,wait:2'; LogRx = 'state: tile menu hidden'; Shot = 'dc_menu_b' }
             @{ Name = 'B leaves the image list for the parts'; Steps = 'pad:backspace,wait:2'; LogRx = 'state: menu focus 2AF8 '; Shot = 'dc_parts' }
             @{ Name = 'REMOVE ALL asks to remove every decal'; Steps = 'press 200,600 2500'; Buttons = @('6', '7'); Shot = 'dc_ra' }
             @{ Name = 'NO keeps them'; Steps = 'wait 600; press 731,382 1800'; ButtonsNot = @('6'); Shot = 'dc_ra_no' }

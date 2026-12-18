@@ -1138,15 +1138,6 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     if (colour != s_colour && colour != "-") REXLOG_INFO("[ac4] state: paint colour mode {}", colour);
     s_colour = colour;
-    // The DECAL / EMBLEM image screen's step (its scene, 82028090, +0x28: 0 on the image list, 1 with a tile's menu (SELECT, MOVE, ...)
-    // open, 2 while that menu closes): "state: image screen step <n>". (Closing the tile menu changes no focus or button the other lines show.)
-    {
-      static int s_step = -1;
-      const uint32_t sc = g_image_scene.load();
-      const int step = PlausibleGuestPointer(sc) && Load32(base, sc) == 0x82028090u ? int(Load32(base, sc + 0x28)) : -1;
-      if (step != s_step && step >= 0) REXLOG_INFO("[ac4] state: image screen step {}", step);
-      s_step = step;
-    }
   }
   if (REXCVAR_GET(ac4_log_state)) {
     // For the menu test suite (tools\menu_suite.ps1): one line whenever the screen's state changes, so a test can read where the
@@ -1526,6 +1517,21 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       ctx.r5.u64 = 0;
       sub_821F6198(ctx, base);
       rect_buf = ctx.r3.u32;
+    }
+    if (REXCVAR_GET(ac4_log_state)) {
+      // For the menu test suite: DECAL's / EMBLEM's tile menu (SELECT ... REMOVE, buttons 2B0C to 2B10) is a part of the page dialog that
+      // is shown and hidden (the dialog's +0xE0, bit 0x40000000: hidden), with no focus or button line of its own changing when B
+      // closes it: "state: tile menu shown" / "hidden". (Found with a probe while the pad moved in it: the pad and the mouse move the
+      // same focus there, +0x68.)
+      static int s_tile = -1;
+      int tile = -1;
+      const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
+      for (uint32_t i = 0; PlausibleGuestPointer(arr) && i < cnt && i < 400; ++i) {
+        const uint32_t c = Load32(base, arr + i * 4);
+        if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x2B0C && Load32(base, c) == kButtonVtable) tile = (Load32(base, dialog + 0xE0) & 0x40000000u) ? 0 : 1;
+      }
+      if (tile != s_tile && tile >= 0) REXLOG_INFO("[ac4] state: tile menu {}", tile ? "shown" : "hidden");
+      s_tile = tile;
     }
     std::string button_list;  // (for the menu test suite: every visible button of the dialog the mouse works on, with its rectangle)
     const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
