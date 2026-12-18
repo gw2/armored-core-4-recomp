@@ -4,6 +4,10 @@
 # passes PRESS START, a key moves the title menu's highlight. Prints each check; the exit code is the number of failures.
 #
 #   powershell -File tests\test_input_check.ps1
+#   ... -Count   prints how many checks it makes (9), and runs nothing (tools\run_tests.ps1 counts every total before a run)
+param([switch]$Count)
+$Declared = 9
+if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $env:NAV_COPY = 'inputcheck'
 . "$root\tools\nav.ps1"
@@ -67,4 +71,5 @@ try {
 finally { Nav-Stop; Nav-PadsStop }
 ""
 "$checks checks, $fails failed"
+if ($checks -ne $Declared) { "this run made $checks checks, but the script declares $Declared"; exit ($fails + 1000) }
 exit $fails

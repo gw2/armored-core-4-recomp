@@ -9,6 +9,7 @@
 #     -OwnPad     a copy hears its own virtual pad and no other (tools\own_pad_test.ps1)
 #     -Menus      the menu suite with the pad (tools\menu_suite.ps1); -Copies 2 plays it on two copies at once, each with pads of its own
 #     -Online     two copies through ONLINE and the matchmaking server (tools\mp2.ps1 -Online -NoForm -Server <name> -Ready)
+#     -TestInput  a copy's own mouse and keyboard (--ac4_test_input): it ignores the real ones and takes its own (tests\test_input_check.ps1)
 #     -Security   the sealed ONLINE match against others, in the real game through the server (tests\ac4_security_test.ps1):
 #                 strangers flooding the host in its lobby, B's datagrams changed (damage) or sent again (replay) on the way
 #     -Lan        two copies through SYSTEM LINK on the test LAN adapter (tools\mp2.ps1 -Lan -Ready -Fight; tools\test_lan.ps1 adds the adapter)
@@ -36,7 +37,7 @@
 #
 # Every game copy these tests start listens to a virtual pad of its own (tools\pads.ps1, --ac4_test_pad), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
-param([switch]$SelfTest, [switch]$OwnPad, [switch]$Menus, [switch]$SkipIntro, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
+param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
       [switch]$Https, [switch]$Server, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 2)][int]$Copies = 1, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
@@ -87,15 +88,18 @@ $tests = @(
     # as it runs. tools\test_counts.ps1)
     @{ Name = 'selftest'; Row = 'Core'; On = $SelfTest; File = 'tests\run_tests_selftest.ps1'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tests\run_tests_selftest.ps1' } }
     @{ Name = 'ownpad'; Row = 'Core'; On = $OwnPad; File = 'tools\own_pad_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\own_pad_test.ps1' } }
+    @{ Name = 'testinput'; Row = 'Core'; On = $TestInput; File = 'tests\test_input_check.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\test_input_check.ps1' } }
     @{ Name = 'menus'; Row = 'Menus'; On = $Menus; File = 'tools\menu_suite.ps1'; Args = $menuArgs; Pass = $byExit; Game = $true; Rule = 'suite'
        Total = { @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\menu_suite.ps1" -List @($script:suitePick) | Where-Object { $_ -match '^\s{4}\S' }).Count } }
-    @{ Name = 'skipintro'; Row = 'Menus'; On = $SkipIntro; File = 'tools\skip_intro_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\skip_intro_test.ps1' } }
+    @{ Name = 'skipintro'; Row = 'Menus'; On = $SkipIntro; File = 'tools\skip_intro_test.ps1'; Args = @('-Part', 'on'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\skip_intro_test.ps1' @('-Part', 'on') } }
+    @{ Name = 'skipintro-off'; Row = 'Menus'; On = $SkipIntro; File = 'tools\skip_intro_test.ps1'; Args = @('-Part', 'off'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\skip_intro_test.ps1' @('-Part', 'off') } }
     @{ Name = 'online'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-NoForm', '-Server', $ServerName, '-Ready'); Pass = $bothInLobby; Game = $true; Rule = 'state'; Total = { 1 } }
     @{ Name = 'lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight'); Pass = $bothInLobby; Game = $true; Rule = 'state'; Total = { 1 }
        Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there (tools\test_lan.ps1 adds it)' } } }
     @{ Name = 'security-strangers'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'strangers', '-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'strangers') } }
     @{ Name = 'security-damage'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'damage', '-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'damage') } }
     @{ Name = 'security-replay'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'replay', '-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'replay') } }
+    @{ Name = 'security-relay'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'relay', '-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'relay') } }
     @{ Name = 'samesave-lan'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Lan'); Pass = $passLines; Game = $true; Rule = 'state'; Total = { 1 }
        Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there' } } }
     @{ Name = 'samesave-online'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Server', $ServerName); Pass = $passLines; Game = $true; Rule = 'state'; Total = { 1 } }
@@ -106,7 +110,7 @@ $tests = @(
     @{ Name = 'server-relay'; Row = 'Server'; On = $Server; File = 'server\test_relay.py'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_relay.py' } }
     @{ Name = 'server-https'; Row = 'Server'; On = $Server; File = 'server\test_https_keeper.py'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_https_keeper.py' } }
 )
-$picked = $SelfTest -or $OwnPad -or $Menus -or $SkipIntro -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server
+$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server
 $run = @($tests | Where-Object { ($All -or -not $picked -or $_.On) -and (-not $Only -or $_.Name -match $Only) })
 # --- the menu suite: Short or Full (tools\menu_scope.ps1) ---
 # The menu code and the menu test files: a branch that changes any of them (vs main) plays the Full suite.

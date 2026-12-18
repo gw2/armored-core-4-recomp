@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 160
+$Declared = 161
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -28,13 +28,15 @@ Check 'every script of tools\ and tests\ parses' $true
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (17: the three security tests too)' ($all.Count -eq 17) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 17)
-foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-SkipIntro', 'skipintro'), @('-Online', 'online'),
+Check 'with no switch every test is listed (20: testinput, skipintro-off and security-relay too, as For Answer''s)' ($all.Count -eq 20) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 20)
+foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'), @('-Online', 'online'),
                     @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'))) {
     $l = @(Run-List @($pair[0]))
     Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
 }
+$l = @(Run-List @('-SkipIntro'))
+Check '-SkipIntro picks skipintro (the ON copy) and skipintro-off (the OFF copy) only' ($l.Count -eq 2 -and $l[0] -match '^skipintro\s.*-Part on' -and $l[1] -match '^skipintro-off\s.*-Part off') ($l -join ' | ')
 $l = @(Run-List @('-SameSave'))
 Check '-SameSave picks the same-save test over SYSTEM LINK and over ONLINE' ($l.Count -eq 2 -and $l[0] -match '^samesave-lan\s.*same_save_test\.ps1 -Lan' -and $l[1] -match '^samesave-online\s.*same_save_test\.ps1 -Server acmp\.duckdns\.org') ($l -join ' | ')
 $l = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Menus -Short -List)
