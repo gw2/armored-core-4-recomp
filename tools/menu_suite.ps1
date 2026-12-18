@@ -569,8 +569,8 @@ function Say([string]$s) { Write-Host $s; $summary.Add($s) }
 
 # (every way out stops this suite's pads, so none is left holding a controller slot: also an error, by the finally at the end)
 try {
-if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not start'; Nav-PadsStop; if ($Worker) { Remove-Item "$root\work\menu_queue\pad_w$Worker" -ErrorAction SilentlyContinue }; exit 99 } }
-if (-not (Nav-Game)) { Say 'no game running'; Nav-PadsStop; if ($Worker) { Remove-Item "$root\work\menu_queue\pad_w$Worker" -ErrorAction SilentlyContinue }; exit 99 }
+if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not start'; Nav-PadsStop; exit 99 } }
+if (-not (Nav-Game)) { Say 'no game running'; Nav-PadsStop; exit 99 }
 $hub = Last-State
 Say ("hub state: " + ($hub -replace '^.*state: ', ''))
 Say ("menu suite: {0} ({1} groups, {2} cases)" -f $(if ($Short) { 'Short' } else { 'Full' }), @($groups).Count, @($groups | ForEach-Object { $_.Cases }).Count)

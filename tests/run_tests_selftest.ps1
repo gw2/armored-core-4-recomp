@@ -48,7 +48,7 @@ Check '-Copies 2 gives the menu suite -Copies 2 (two copies, pads of their own)'
 $suiteText = Get-Content "$root\tools\menu_suite.ps1" -Raw
 Check 'menu_suite -Copies 2: each copy its own folder, pads, log and place; the mouse groups too (-WithMouse passed on)' ($suiteText -match 'NAV_COPY = "w\$n"' -and $suiteText -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\$n"' -and $suiteText -match 'ac4_suite_run_w\$n\.log' -and $suiteText -match 'NAV_PLACE_LEFT' -and $suiteText -match "if \(\$WithMouse\) { \$pass \+= '-WithMouse' }")
 Check 'a pad with no controller slot (255) is refused, and its pads are stopped' ((Get-Content "$root\tools\nav.ps1" -Raw) -match '(?s)function Nav-PadsStart.*?\$_ -lt 0 -or \$_ -gt 3.*?Nav-PadsStop\s*\r?\n\s*throw')
-Check 'the menu suite stops its pads on every way out' (@([regex]::Matches($suiteText, 'exit 99')).Count -eq @([regex]::Matches($suiteText, 'Nav-PadsStop; exit 99')).Count -and $suiteText -match 'finally \{ Nav-PadsStop \}\s*\r?\nexit \$fail')
+Check 'the menu suite stops its pads on every way out' (@([regex]::Matches($suiteText, 'exit 99')).Count -eq @([regex]::Matches($suiteText, 'Nav-PadsStop; exit 99')).Count -and $suiteText -match 'finally \{ Pad2-Stop -NoBoot \| Out-Null; Nav-PadsStop; if \(\$Worker\) \{ Remove-Item "\$root\\work\\menu_queue\\pad_w\$Worker"[^\r\n]*\} \}\s*\r?\nexit \$fail')
 $padsText = Get-Content "$root\tools\pads.ps1" -Raw; $navText3 = Get-Content "$root\tools\nav.ps1" -Raw
 Check 'the pads quit by themselves when their owner is gone (pads.ps1 -Owner, given by Nav-PadsStart)' ($padsText -match '\[int\]\$Owner = 0' -and $padsText -match 'Get-Process -Id \$Owner' -and $navText3 -match "'-Owner', \$\(if \(\$env:NAV_PADS_OWNER\)")
 Check 'the one-pad path (Nav-PadConnect) refuses a pad with no controller slot' ($navText3 -match '(?s)function Nav-PadConnect.*?UserIndex.*?\$slot -gt 3.*?throw')
@@ -56,7 +56,7 @@ Check 'Nav-Stop closes only test copies (a test folder or a test pad), never eve
 $hp = Get-Content "$root\tools\hold_pad.ps1" -Raw; $mt2 = Get-Content "$root\tools\mp_test.ps1" -Raw
 Check 'hold_pad.ps1 refuses a pad with no slot and writes its slot for --ac4_test_pad' ($hp -match '\$slot -gt 3' -and $hp -match 'padhold_slot\.txt')
 Check 'mp_test.ps1 uses the pads of pads.ps1 and ties its game to them' ($mt2 -match 'Nav-PadsStart 2' -and $mt2 -match '--ac4_test_pad=\$\(\$slots\[0\]\)' -and $mt2 -notmatch 'CreateXbox360Controller')
-Check 'the menu suite and the skip-intro test stop their pads in a finally' ($suiteText -match '(?s)try \{.*\} finally \{ Nav-PadsStop \}' -and (Get-Content "$root\tools\skip_intro_test.ps1" -Raw) -match '(?s)\} finally \{.*?Nav-PadsStop')
+Check 'the menu suite and the skip-intro test stop their pads in a finally' ($suiteText -match '(?s)\ntry \{.*\n\} finally \{ Pad2-Stop -NoBoot \| Out-Null; Nav-PadsStop;' -and (Get-Content "$root\tools\skip_intro_test.ps1" -Raw) -match '(?s)\} finally \{.*?Nav-PadsStop')
 Check 'the same-save test owns mp2''s pads (NAV_PADS_OWNER), so they live through the fight' ((Get-Content "$root\tools\same_save_test.ps1" -Raw) -match 'NAV_PADS_OWNER = "\$PID"')
 Check 'menu_suite -Copies 2: one queue of the groups, each copy takes the next free one (only one can create its file); SPLIT-SCREEN only copy 1''s' ($suiteText -match 'FileMode\]::CreateNew' -and $suiteText -match "if \(\`$Worker -and -not \`$retry -and -not \(Take-Group \`$gi\)\)" -and $suiteText -match "\`$Worker -eq 2 -and \`$g\.Name -match '\^SPLIT-SCREEN'" -and $suiteText -notmatch 'Select-Object -Skip \(\(\$Worker - 1\)')
 # --- the copies' own mouse and keyboard (--ac4_test_input): no script moves the real pointer or presses a real key ---
@@ -144,7 +144,9 @@ Check 'no network lock between the games: both games'' runs can play every test 
 # --- the menu suite: one game for the whole suite, placed once ---
 $ms = Get-Content "$root\tools\menu_suite.ps1" -Raw
 $boots = @([regex]::Matches($ms, '\(Boot\)') | ForEach-Object { $_.Index })
-Check 'the menu suite starts its game in four places only: at the start, when the game has closed or has gone into a mission (Recover-Hub), and a planned restart in a case ("restart")' ($boots.Count -eq 4 -and $ms -match "(?s)elseif \(\`$s -eq 'restart'\) \{.*?\(Boot\)" -and $ms -match "(?s)function Recover-Hub \{.*?if \(-not \(Nav-Game\)\) \{.*?\(Boot\)") "Boot calls: $($boots.Count)"
+# (the places: the start; Recover-Hub: a group that leaves the mission menu, a mission, the game closed; "restart" in a case; a Fresh group;
+# SPLIT-SCREEN's second pad taken and given back)
+Check 'the menu suite starts its game in eight places only: the start, Recover-Hub (a group that left the mission menu, a mission, the game closed), a planned restart in a case ("restart"), a group on fresh data (Fresh), and player 2''s pad taken / given back (SPLIT-SCREEN)' ($boots.Count -eq 8 -and $ms -match "(?s)elseif \(\`$s -eq 'restart'\) \{.*?\(Boot\)" -and $ms -match "(?s)function Recover-Hub \{.*?groupLeaves.*?\(Boot\).*?inMission.*?\(Boot\).*?if \(-not \(Nav-Game\)\) \{.*?\(Boot\).*?\n\}" -and $ms -match "(?s)function Pad2-Start \{.*?\(Boot\)\s*\n\}" -and $ms -match "(?s)function Pad2-Stop.*?\(Boot\)\s*\n\}" -and $ms -match "(?s)if \(\`$g\.Fresh -and.*?\(Boot\)") "Boot calls: $($boots.Count)"
 Check 'a failed group is tried again in the same game (Recover-Hub), never by starting it again' ($ms -match '(?s)running the group once more.*?Recover-Hub' -and $ms -notmatch '(?s)running the group once more\)"\s*\r?\n\s*\$retry = \$true\s*\r?\n\s*if \(-not \(Boot\)\)')
 Check 'a group that leaves the game lost goes back with B, not a new game' ($ms -match 'going back with B' -and $ms -notmatch 'starting the game over')
 $nav = Get-Content "$root\tools\nav.ps1" -Raw
