@@ -175,6 +175,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
     }
     @{
         Name = 'SYSTEM: CONTROL OPTIONS'
+        Fresh = $true   # (starts from the fresh test data: the copy is started again first, see tools\menu_suite.ps1)
         Enter = 'press 1118,605 3500; press 210,324 2500'
         LeaveTo = 'BC2'
         Cases = @(
@@ -221,6 +222,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
     }
     @{
         Name = 'SYSTEM: CONTROLLER CONFIGURATION'
+        Fresh = $true   # (starts from the fresh test data: the copy is started again first, see tools\menu_suite.ps1)
         Enter = 'press 1118,605 3500; press 210,324 2500; press 340,245 3000'
         LeaveTo = 'BC2'
         Cases = @(
@@ -336,6 +338,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
     }
     @{
         Name = 'SYSTEM: KEYBOARD CONFIGURATION'
+        Fresh = $true   # (starts from the fresh test data: the copy is started again first, see tools\menu_suite.ps1)
         Enter = 'press 1118,605 3500; press 210,324 2500; press 955,245 3000'
         LeaveTo = 'BC2'
         Cases = @(
@@ -353,6 +356,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
     }
     @{
         Name = 'SYSTEM: KEYBOARD CONFIGURATION key change'
+        Fresh = $true   # (starts from the fresh test data: the copy is started again first, see tools\menu_suite.ps1)
         Enter = 'press 1118,605 3500; press 210,324 2500; press 955,245 3000'
         LeaveTo = 'BC2'
         Cases = @(
@@ -362,6 +366,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
     }
     @{
         Name = 'SYSTEM: REGULATIONS'
+        Fresh = $true   # (starts from the fresh test data: the copy is started again first, see tools\menu_suite.ps1)
         Enter = 'press 1118,605 3500; press 210,487 2500'
         LeaveTo = 'BC2'
         Cases = @(
@@ -374,6 +379,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
     }
     @{
         Name = 'SYSTEM: SAVE GAME'
+        Fresh = $true   # (starts from the fresh test data: the copy is started again first, see tools\menu_suite.ps1)
         Enter = 'press 1118,605 3500; press 210,162 2500'
         LeaveTo = 'BC2'
         Cases = @(
@@ -388,6 +394,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
     }
     @{
         Name = 'SYSTEM: LOAD GAME'
+        Fresh = $true   # (starts from the fresh test data: the copy is started again first, see tools\menu_suite.ps1)
         Enter = 'press 1118,605 3500; press 210,216 2500'
         LeaveTo = 'BC2'
         Cases = @(
@@ -400,11 +407,12 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
     }
     @{
         Name = 'SYSTEM: DELETE GAME'
+        Fresh = $true   # (starts from the fresh test data: the copy is started again first, see tools\menu_suite.ps1)
         Enter = 'press 1118,605 3500; press 210,270 2500'
         LeaveTo = 'BC2'
         Cases = @(
             @{ Short = $true; Name = 'lists the slots'; Steps = 'wait 100'; Shot = 'dl_open' }
-            @{ Name = 'hover slot 2 lights it'; Steps = 'hover 630,398 800'; Shot = 'dl_h2'; LogRx = @('mouse menu: list row 1 \(', 'state: list 23F0 row 4') }
+            @{ Name = 'hover slot 2 lights it'; Steps = 'hover 630,398 800'; Shot = 'dl_h2'; LogRx = @('mouse menu: list row 1 \(', 'state: list 23F0 row 1') }
             @{ Name = 'a click on slot 1 asks before deleting'; Steps = 'hover 630,231 600; go 630,231 2000'; Shot = 'dl_click'; Show = $true }
             @{ Name = 'B or NO cancels (nothing is deleted)'; Steps = 'pad:backspace,wait:2'; Shot = 'dl_cancel'; Show = $true }
         )

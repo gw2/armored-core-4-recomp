@@ -462,6 +462,7 @@ function Where-Now {
 # (The game's window is placed once by Nav-Launch, as soon as it exists: tools\nav.ps1, Nav-PlaceOnce.)
 $script:launches = 0
 function Boot {
+    $script:sinceBoot = $false   # (nothing run on this start yet: see Fresh)
     Pad2-Off
     Nav-PadDisconnect   # (the game's boot plugs in its own pad in another process; it must be the first, player 1)
     # (the boot to the mission menu now and then stops on the LOAD GAME screen: it is checked by the menu's own buttons, and tried again)
@@ -576,6 +577,13 @@ while ($gi -lt @($groups).Count) {
     $g = @($groups)[$gi]
     if ($Worker -eq 2 -and $g.Name -match '^SPLIT-SCREEN') { $gi++; continue }   # (copy 1's: it has player 2's pad)
     if ($Worker -and -not $retry -and -not (Take-Group $gi)) { $gi++; continue }   # (the queue: another copy has this group)
+    # (a group marked Fresh, the settings and save screens, checks exact values the save holds: it starts from the fresh test data, the
+    # copy started again on its own folder as at the start of the run, unless nothing has run since the last start)
+    if ($g.Fresh -and $script:sinceBoot) {   # (a second try too: the first changed the save)
+        Say "    (starting the game again on fresh test data for $($g.Name))"
+        if (-not (Boot)) { Say "    (the game did not start again: the rest of the run is not done)"; break }
+    }
+    $script:sinceBoot = $true
     # (player 2's pad only while SPLIT-SCREEN runs: taken for it, given back after it; see Pad2-Start)
     $split = $g.Name -match '^SPLIT-SCREEN'
     if ($split -and $script:pad2Slot -lt 0 -and -not (Pad2-Start)) { Say "[$($g.Name)]"; Say "    FAIL  (could not enter the screen)  player 2's pad or the game's start failed"; $results.Add([pscustomobject]@{ G = $g.Name; C = '(enter)'; Ok = $false }); $gi++; continue }
