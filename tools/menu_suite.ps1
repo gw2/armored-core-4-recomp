@@ -46,6 +46,9 @@ $groups = & $(if ($CasesFile) { $CasesFile } else { "$root\tests\menu_cases.ps1"
 if ($Split) { $Only = '^SPLIT-SCREEN \(' }   # (the split-screen group alone)
 if ($Only) { $groups = @($groups | ForEach-Object { $g = $_; if ($g.Name -match $Only) { $g } else { $c = @($g.Cases | Where-Object { $_.Name -match $Only }); if ($c) { $h = $g.Clone(); $h.Cases = $c; $h } } }) }
 if ($Short) { . "$PSScriptRoot\menu_scope.ps1"; $groups = @(Select-ShortGroups $groups) }
+# (SPLIT-SCREEN last: with two copies it is run only once the other copy has given its pad back, see Pad2-Start. The same order in both
+# copies, since the queue goes by a group's place in the list)
+$groups = @(@($groups | Where-Object { $_.Name -notmatch '^SPLIT-SCREEN' }) + @($groups | Where-Object { $_.Name -match '^SPLIT-SCREEN' }))
 if ($List) { foreach ($g in $groups) { "[$($g.Name)]"; foreach ($c in $g.Cases) { "    $($c.Name)" } }; return }
 
 # --- two copies: two workers, each its own copy, pads, folder, log and place on the screen; one queue of the groups ---
@@ -94,16 +97,45 @@ function Take-Group([int]$n) {
 # The virtual pads (tools\pads.ps1): pad 1 is the game's player 1, pad 2 its player 2 (SPLIT-SCREEN). The game is started tied to them
 # (--ac4_test_pad, --ac4_test_pad2), so it listens to no other controller: nothing else on the PC (another test's pads, a real pad) can press
 # its buttons, and these press nothing anywhere else.
-# (a worker of -Copies 2 whose half has no SPLIT-SCREEN group takes one pad only: the two copies' pads and another test's must fit in
-# Windows' four controller slots)
-# With the queue, SPLIT-SCREEN (it needs player 2's pad) is only ever taken by copy 1, so copy 2 always has one pad: three at most in all.
-$padCount = if ($Worker -eq 2 -or ($Worker -and -not @($groups | Where-Object { $_.Name -match '^SPLIT-SCREEN' }).Count)) { 1 } else { 2 }
-if (-not $List) { $script:Slots = @(Nav-PadsStart $padCount); $env:NAV_PAD = '1' }
-$gameArgsPads = "--ac4_test_pad=$($script:Slots[0])" + $(if ($padCount -eq 2) { " --ac4_test_pad2=$($script:Slots[1])" })
+# Each copy holds one pad (player 1's) for the whole run: the copies' pads and other tests' must fit in Windows' four controller slots.
+# Player 2's pad is taken only for the SPLIT-SCREEN group, which needs it (Pad2-Start, and the game started again tied to it), and given
+# back as soon as that group is done (Pad2-Stop). (Until 2026-12-18 copy 1 held both for its whole run: a slot another test needed.)
+# With the queue, SPLIT-SCREEN is only ever taken by copy 1.
+if (-not $List) {
+    $script:Slots = @(Nav-PadsStart 1); $env:NAV_PAD = '1'
+    # (a two-copy run holds at most two pads in all: each copy says so while it holds its own, in the queue's folder)
+    if ($Worker) { Set-Content "$root\work\menu_queue\pad_w$Worker" "$($script:Slots[0])" }
+}
+$script:padArgs1 = "--ac4_test_pad=$($script:Slots[0])"
+$script:gameArgsPads = $script:padArgs1
+$script:pad2Dir = "$($script:PadsDir)_p2"; $script:pad2Slot = -1
 function Pad2-Off { }
+function In-Pad2Dir([scriptblock]$do) { $keep = $script:PadsDir; $script:PadsDir = $script:pad2Dir; try { & $do } finally { $script:PadsDir = $keep } }
+function Pad2-Start {
+    if ($script:pad2Slot -ge 0) { return $true }
+    # (a two-copy run holds at most two pads in all: player 2's is taken only once the other copy has given its own back, its run done)
+    if ($Worker) {
+        $others = { @(Get-ChildItem "$root\work\menu_queue" -Filter 'pad_w*' -ErrorAction SilentlyContinue | Where-Object Name -ne "pad_w$Worker") }
+        if ((& $others).Count) { Say '    (waiting for the other copy to finish and give its pad back: two pads at most in all)' }
+        $end = (Get-Date).AddMinutes(90)
+        while ((& $others).Count -and (Get-Date) -lt $end) { Start-Sleep -Seconds 2 }
+        if ((& $others).Count) { return $false }
+    }
+    $s = @(In-Pad2Dir { Nav-PadsStart 1 })
+    $script:pad2Slot = $s[0]
+    $script:gameArgsPads = "$script:padArgs1 --ac4_test_pad2=$($script:pad2Slot)"
+    return (Boot)
+}
+function Pad2-Stop([switch]$NoBoot) {
+    if ($script:pad2Slot -lt 0) { return $true }
+    In-Pad2Dir { Nav-PadsStop }
+    $script:pad2Slot = -1
+    $script:gameArgsPads = $script:padArgs1
+    if ($NoBoot) { return $true }
+    return (Boot)
+}
 function Pad2-Keys([string]$keys) {
-    $env:NAV_PAD = '2'
-    try { Nav-Keys $keys | Out-Null } finally { $env:NAV_PAD = '1' }
+    In-Pad2Dir { $env:NAV_PAD = '1'; Nav-Keys $keys | Out-Null }
 }
 
 $script:skipped = 0; $script:plannedRestarts = 0
@@ -220,6 +252,17 @@ function Run-Steps([string]$steps) {
                 else { if (((@(ReadLog) | Select-Object -Skip $startLine) -join "`n") -match [regex]::Escape($arg)) { break } }
                 Start-Sleep -Milliseconds 250
             }
+        }
+        elseif ($s -match '^padto:([0-9A-F]+)$') {   # (the pad's down until the state line's focus is that button: a popup whose buttons keep no places on the screen, as a player moves in it)
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $want = $Matches[1]
+            for ($i = 0; $i -lt 8 -and (Last-State) -notmatch "\bfocus=$want\s*$"; $i++) {
+                $was = Last-State; Nav-Keys 's' | Out-Null
+                # (until the state line itself changes: another line of the game's log coming first was taken for the step, and the
+                # next down went past the button)
+                $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-State) -eq $was) { Start-Sleep -Milliseconds 30 }
+            }
+            if ((Last-State) -notmatch "\bfocus=$want\s*$") { $script:pressProblems += "padto:${want}: the focus did not get there ($((Last-State) -replace '^.*focus=', 'focus '))" }
         }
         elseif ($s -like 'pad2:*') {   # keys of a second virtual pad (player 2: the split-screen's START, a second player's menus)
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
@@ -405,7 +448,7 @@ function Boot {
         Start-Sleep -Milliseconds 500
         Reset-Log   # (the boot makes the log anew; Windows may even give the new file the old one's creation time)
         $script:launches++
-        $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs (($gameArgs + ' ' + $gameArgsPads) -replace ' ', ',') 2>&1 | Out-String
+        $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs (($gameArgs + ' ' + $script:gameArgsPads) -replace ' ', ',') 2>&1 | Out-String
         Start-Sleep -Milliseconds 800
         if (-not (Nav-Game)) { continue }
         $end = (Get-Date).AddSeconds(25)
@@ -496,8 +539,8 @@ function Say([string]$s) { Write-Host $s; $summary.Add($s) }
 
 # (every way out stops this suite's pads, so none is left holding a controller slot: also an error, by the finally at the end)
 try {
-if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not start'; Nav-PadsStop; exit 99 } }
-if (-not (Nav-Game)) { Say 'no game running'; Nav-PadsStop; exit 99 }
+if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not start'; Nav-PadsStop; if ($Worker) { Remove-Item "$root\work\menu_queue\pad_w$Worker" -ErrorAction SilentlyContinue }; exit 99 } }
+if (-not (Nav-Game)) { Say 'no game running'; Nav-PadsStop; if ($Worker) { Remove-Item "$root\work\menu_queue\pad_w$Worker" -ErrorAction SilentlyContinue }; exit 99 }
 $hub = Last-State
 Say ("hub state: " + ($hub -replace '^.*state: ', ''))
 Say ("menu suite: {0} ({1} groups, {2} cases)" -f $(if ($Short) { 'Short' } else { 'Full' }), @($groups).Count, @($groups | ForEach-Object { $_.Cases }).Count)
@@ -510,6 +553,10 @@ while ($gi -lt @($groups).Count) {
     $g = @($groups)[$gi]
     if ($Worker -eq 2 -and $g.Name -match '^SPLIT-SCREEN') { $gi++; continue }   # (copy 1's: it has player 2's pad)
     if ($Worker -and -not $retry -and -not (Take-Group $gi)) { $gi++; continue }   # (the queue: another copy has this group)
+    # (player 2's pad only while SPLIT-SCREEN runs: taken for it, given back after it; see Pad2-Start)
+    $split = $g.Name -match '^SPLIT-SCREEN'
+    if ($split -and $script:pad2Slot -lt 0 -and -not (Pad2-Start)) { Say "[$($g.Name)]"; Say "    FAIL  (could not enter the screen)  player 2's pad or the game's start failed"; $results.Add([pscustomobject]@{ G = $g.Name; C = '(enter)'; Ok = $false }); $gi++; continue }
+    if (-not $split -and $script:pad2Slot -ge 0 -and -not (Pad2-Stop)) { Say '    (the game did not start again after SPLIT-SCREEN: the rest of the run is not done)'; break }
     $startCount = $results.Count
     Say "[$($g.Name)]$(if ($retry) { '  (second try)' })"
     $script:backYes = [bool]$g.BackYes
@@ -635,5 +682,5 @@ Say "game launches in this run: $script:launches$(if ($script:plannedRestarts) {
 Say ("`n{0} cases, {1} passed, {2} failed, {4} skipped ({3:N0} s)" -f $results.Count, ($results.Count - $fail), $fail, ((Get-Date) - $t0).TotalSeconds, $script:skipped)
 $summary | Set-Content -Path $out -Encoding utf8
 if (-not $KeepRunning -and -not $NoBoot) { Nav-Stop }
-} finally { Nav-PadsStop }
+} finally { Pad2-Stop -NoBoot | Out-Null; Nav-PadsStop; if ($Worker) { Remove-Item "$root\work\menu_queue\pad_w$Worker" -ErrorAction SilentlyContinue } }
 exit $fail

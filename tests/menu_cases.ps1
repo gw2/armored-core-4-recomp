@@ -912,7 +912,9 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
     # (its own group, so it can be run alone: tools\menu_suite.ps1 -Split)
     @{
         Name = 'SPLIT-SCREEN (leaves the mission menu: the suite starts the game over afterwards)'
-        Enter = 'press 1118,605 3500; press 210,540 1500; press 545,382 6000; press 640,360 3000; wait 1500; press 642,585 3000; press 731,382 3000'
+        Enter = 'press 1118,605 3500; press 210,540 1500; press 545,382 6000; pad:enter,wait:3; wait 1500; press 642,585 3000; press 731,382 3000'
+        # (the PLAYER 01 / PLAYER 02 popups keep their buttons' places relative to the row they open from, so they are answered as a
+        # player does on the pad: down until PLAYER 01 or PLAYER 02 has the focus, A: padto)
         Cases = @(
             @{ Name = 'the MULTIPLAYER menu is up'; Steps = 'wait 500'; Buttons = @('1B58', '1B5B') }
             @{ Name = 'SPLIT-SCREEN opens'; Steps = 'press 210,288 3000'; ButtonsNot = @('1B58'); Shot = 'mp_split'; Show = $true; BackTo = '1B58' }
@@ -927,14 +929,14 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'SPLIT-SCREEN page: MAP left arrow'; Steps = 'go 210,302 2000; go 353,301 1200'; Shot = 'split_map_l'; BackTo = '1C2A' }
             @{ Name = 'SPLIT-SCREEN page: TIME right arrow'; Steps = 'go 210,370 2000; go 640,369 1200'; Shot = 'split_time_r'; BackTo = '1C2A' }
             @{ Name = 'SPLIT-SCREEN page: TIME left arrow'; Steps = 'go 210,370 2000; go 353,369 1200'; Shot = 'split_time_l'; BackTo = '1C2A' }
-            @{ Name = 'SPLIT-SCREEN page: SCHEMATICS, PLAYER 01'; Steps = 'press 210,234 2000; press 480,207 2500'; Shot = 'split_schem_p1'; Show = $true; BackTo = '1C2A' }
-            @{ Name = 'SPLIT-SCREEN page: SCHEMATICS, PLAYER 02 (the second pad is the one that answers)'; Steps = 'press 210,234 2000; press 480,261 5000'; Shot = 'split_schem_p2'; Buttons = @() }
+            @{ Name = 'SPLIT-SCREEN page: SCHEMATICS, PLAYER 01'; Steps = 'press 210,234 2000; padto:1C34; pad:space,wait:2.5'; Shot = 'split_schem_p1'; Show = $true; BackTo = '1C2A' }
+            @{ Name = 'SPLIT-SCREEN page: SCHEMATICS, PLAYER 02 (the second pad is the one that answers)'; Steps = 'press 210,234 2000; padto:1C35; pad2:space,wait:5'; Shot = 'split_schem_p2'; Buttons = @() }
             @{ Name = 'SPLIT-SCREEN page: player 2 presses B and the setup page is back'; Steps = 'pad2:backspace,wait:2'; Buttons = @('1C2A') }
-            @{ Name = 'SPLIT-SCREEN page: SYSTEM, PLAYER 01'; Steps = 'press 210,438 2000; press 480,411 2500'; Shot = 'split_sys_p1'; Show = $true; BackTo = '1C2A' }
-            @{ Name = 'SPLIT-SCREEN page: SYSTEM, PLAYER 02'; Steps = 'press 210,438 2000; press 480,465 500; waitbtn:2328,15; wait 1500'; Shot = 'split_sys_p2'; Show = $true }
+            @{ Name = 'SPLIT-SCREEN page: SYSTEM, PLAYER 01'; Steps = 'press 210,438 2000; padto:1C34; pad:space,wait:2.5'; Shot = 'split_sys_p1'; Show = $true; BackTo = '1C2A' }
+            @{ Name = 'SPLIT-SCREEN page: SYSTEM, PLAYER 02'; Steps = 'press 210,438 2000; padto:1C35; pad2:space; waitbtn:2328,15; wait 1500'; Shot = 'split_sys_p2'; Show = $true }
             @{ Name = 'SPLIT-SCREEN page: player 2 presses B and the setup page is back'; Steps = 'pad2:backspace,wait:2'; Buttons = @('1C2A') }
             @{ Name = 'SPLIT-SCREEN page: SYSTEM opens, B returns'; Steps = 'press 210,438 2500'; ButtonsNot = @('1C2A'); Shot = 'split_system'; Show = $true; BackTo = '1C2A' }
-            @{ Name = 'SPLIT-SCREEN match: player 2 picks the schematic above the current one'; Steps = 'press 210,234 2000; press 480,261 5000; pad2:up,wait:1,space,wait:1.5,space,wait:3'; Shot = 'split_pick'; Show = $true }
+            @{ Name = 'SPLIT-SCREEN match: player 2 picks the schematic above the current one'; Steps = 'press 210,234 2000; padto:1C35; pad2:space,wait:5; pad2:up,wait:1,space,wait:1.5,space,wait:3'; Shot = 'split_pick'; Show = $true }
             @{ Name = 'SPLIT-SCREEN match: the setup page shows the pick'; Steps = 'wait 1500'; Shot = 'split_picked'; Show = $true; Buttons = @('1C2A') }
             @{ Name = 'SPLIT-SCREEN match: START asks to commence'; Steps = 'press 210,166 2500'; Shot = 'split_commence'; Show = $true }
             @{ Name = 'SPLIT-SCREEN match: YES starts the match'; Steps = 'press 546,382 500; waitlog:picture: gameplay,60; wait 20000'; Shot = 'split_match'; Show = $true }
