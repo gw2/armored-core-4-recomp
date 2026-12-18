@@ -146,6 +146,8 @@ function Steps-OnlyHover([string]$steps) { return [bool]($steps) -and -not ($ste
 # D-pad moves the focus towards it, one step at a time, until the game says it has the focus, and A presses it. For every case that only
 # needs to get somewhere or answer a question: the mouse is used only where the mouse itself is tested.
 $script:pressProblems = @()
+# The overlay's last state line (the ONLINE forms and the on-screen keys, ac4_keyboard.cpp: "overlay: ...").
+function Last-Overlay { $m = @(ReadLog | Where-Object { $_ -match '\[ac4\] overlay: ' }) | Select-Object -Last 1; if ($m) { return ($m -replace '^.*\[ac4\] overlay: ', '').TrimEnd() }; return '' }
 # Which of the buttons has the focus: the game's state line says so for a dialog; the mission menu's own buttons are no top dialog,
 # so there it is the "state: menu focus <id>" line the game writes for the dialog it shows (never the screen's pixels: the tests
 # must not depend on what is on the screen, a window over the game's included).
@@ -252,6 +254,27 @@ function Run-Steps([string]$steps) {
                 else { if (((@(ReadLog) | Select-Object -Skip $startLine) -join "`n") -match [regex]::Escape($arg)) { break } }
                 Start-Sleep -Milliseconds 250
             }
+        }
+        elseif ($s -match '^padovl:(\w+),(.+)$') {   # (a pad key again and again until the overlay's state line (the ONLINE forms, the on-screen keys: "overlay: ...") matches: how a player moves in them)
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $k = $Matches[1]; $want = $Matches[2]
+            for ($i = 0; $i -lt 15 -and (Last-Overlay) -notmatch $want; $i++) {
+                $was = Last-Overlay; Nav-Keys $k | Out-Null
+                $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-Overlay) -eq $was) { Start-Sleep -Milliseconds 30 }
+            }
+            if ((Last-Overlay) -notmatch $want) { $script:pressProblems += "padovl:${k}: the overlay did not get to '$want' ($(Last-Overlay))" }
+        }
+        elseif ($s -match '^padkey:(.+)$') {   # (an on-screen key, reached with the pad: right along the row, down to the next row, until the overlay says it is selected)
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $want = "key $([regex]::Escape($Matches[1])),"
+            for ($r = 0; $r -lt 6 -and (Last-Overlay) -cnotmatch $want; $r++) {
+                for ($i = 0; $i -lt 12 -and (Last-Overlay) -cnotmatch $want; $i++) {
+                    $was = Last-Overlay; Nav-Keys 'd' | Out-Null
+                    $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-Overlay) -eq $was) { Start-Sleep -Milliseconds 30 }
+                }
+                if ((Last-Overlay) -cnotmatch $want) { $was = Last-Overlay; Nav-Keys 's' | Out-Null; $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-Overlay) -eq $was) { Start-Sleep -Milliseconds 30 } }
+            }
+            if ((Last-Overlay) -cnotmatch $want) { $script:pressProblems += "padkey:$($Matches[1]): not reached ($(Last-Overlay))" }
         }
         elseif ($s -match '^padto:([0-9A-F]+)$') {   # (the pad's down until the state line's focus is that button: a popup whose buttons keep no places on the screen, as a player moves in it)
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }

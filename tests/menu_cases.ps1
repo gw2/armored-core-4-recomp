@@ -969,22 +969,25 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'ONLINE again, PLAYER MATCH brings up the connect form'; Steps = 'press 210,163 3000; press 210,222 3500'; Shot = 'on_player' }
             @{ Name = 'PLAYER MATCH lists QUICK / CUSTOM / CREATE MATCH'; Steps = 'wait 100'; Show = $true }
             @{ Name = 'PLAYER MATCH: every button takes the focus on hover'; HoverAll = $true }
-            @{ Name = 'CREATE MATCH brings up the host form'; Steps = 'press 210,336 3500'; Shot = 'on_create'; Changes = '440,140,840,400'; AllowMiss = $true }
-            @{ Name = 'host form: a click on SERVER opens the keyboard'; Steps = 'go 640,241 2000'; Changes = '460,155,300,36'; Shot = 'on_host_server' }
-            @{ Name = 'keyboard: B closes it and leaves the host form as it was'; Steps = 'pad:backspace,wait:1.8'; Changes = '460,155,300,36'; Shot = 'on_host_server_b' }
-            @{ Name = 'host form: a click on PORT opens the numpad'; Steps = 'go 640,305 2000'; Changes = '460,155,300,36'; Shot = 'on_numpad' }
-            @{ Name = 'numpad: DELETE four times empties the port'; Steps = 'press 770,492 500; press 770,492 500; press 770,492 500; press 770,492 800'; Changes = '470,222,500,40'; Settle = 400; Shot = 'on_numpad_del' }
-            @{ Name = 'numpad: the keys 5, 0, 0, 3 type the port back'; Steps = 'press 640,376 500; press 640,492 500; press 640,492 500; press 770,318 800'; Changes = '470,222,500,40'; Settle = 400; Shot = 'on_numpad_5003' }
-            @{ Name = 'numpad: OK keeps the port and shows it on the form'; Steps = 'press 770,554 2000'; Changes = '460,155,300,36'; Settle = 500; Shot = 'on_port_5003' }
-            @{ Name = 'host form: PORT, DELETE and CANCEL leave the port as it was'; Steps = 'press 640,305 2000; press 770,492 800; press 640,554 2000'; Same = '1150,294,90,26'; Settle = 500; Shot = 'on_numpad_cancel' }
-            @{ Name = 'host form: CANCEL closes it'; Steps = 'press 563,398 1800'; Shot = 'on_create_cancel'; Buttons = @('1B76', '1B77', '1B7A') }
-            @{ Name = 'CUSTOM MATCH brings up the connect form'; Steps = 'press 210,259 3500'; Shot = 'on_custom'; AllowMiss = $true }
-            @{ Name = 'connect form: a click on SERVER opens the keyboard'; Steps = 'go 640,241 2000'; Changes = '460,155,300,36'; Shot = 'on_keyboard' }
-            @{ Name = 'keyboard: a key types into the entry'; Steps = 'press 510,318 1000'; Changes = '470,222,500,40'; Settle = 400; Shot = 'on_kb_typed' }
-            @{ Name = 'keyboard: DELETE removes it again'; Steps = 'press 770,492 1000'; Changes = '470,222,500,40'; Settle = 400; Shot = 'on_kb_del' }
-            @{ Name = 'keyboard: B closes it and leaves the form as it was'; Steps = 'pad:backspace,wait:1.8'; Changes = '460,155,300,36'; Shot = 'on_keyboard_b' }
-            @{ Name = 'connect form: CONNECT with no server does not leave the form'; Steps = 'press 344,333 2500'; Shot = 'on_connect'; Show = $true }
-            @{ Name = 'connect form: CANCEL closes it'; Steps = 'press 563,333 1800'; Shot = 'on_custom_cancel'; Buttons = @('1B76', '1B77', '1B7A') }
+            # (the host form, the connect form and their keys are the port's own overlay (ac4\src\ac4_keyboard.cpp): read from its
+            # "overlay:" line, and moved in with the pad as a player does: padovl (a key until the line says so), padkey (an on-screen key))
+            @{ Name = 'CREATE MATCH brings up the host form'; Steps = 'press 210,336 3500'; Shot = 'on_create'; LogRx = "overlay: host form, row \d col \d, server '[^']*', port \d+" }
+            @{ Name = 'host form: a click on SERVER opens the keyboard'; Steps = 'go 640,241 2000'; Shot = 'on_host_server'; LogRx = 'overlay: host form, editing SERVER on the keyboard' }
+            @{ Name = 'keyboard: B closes it and leaves the host form as it was'; Steps = 'pad:backspace,wait:1.8'; Shot = 'on_host_server_b'; LogRx = 'overlay: host form, row 0 col 0' }
+            @{ Name = 'host form: a click on PORT opens the numpad'; Steps = 'go 640,305 2000'; Shot = 'on_numpad'; LogRx = "overlay: host form, editing PORT on the numpad, key 1, text '\d+'" }
+            @{ Name = 'numpad: DELETE four times empties the port'; Steps = 'padkey:DELETE; pad:space,wait:0.4,space,wait:0.4,space,wait:0.4,space,wait:0.8'; Shot = 'on_numpad_del'; LogRx = "editing PORT on the numpad, key DELETE, text ''" }
+            @{ Name = 'numpad: the keys 5, 0, 0, 3 type the port back'; Steps = 'padkey:5; pad:space,wait:0.4; padkey:0; pad:space,wait:0.4,space,wait:0.4; padkey:3; pad:space,wait:0.8'; Shot = 'on_numpad_5003'; LogRx = "editing PORT on the numpad, key 3, text '5003'" }
+            @{ Name = 'numpad: OK keeps the port and shows it on the form'; Steps = 'padkey:OK; pad:space,wait:2'; Shot = 'on_port_5003'; LogRx = "overlay: host form, row \d col \d, server '[^']*', port 5003" }
+            @{ Name = 'host form: PORT, DELETE and CANCEL leave the port as it was'; Steps = 'padovl:s,row 1 ; pad:space,wait:1.5; padkey:DELETE; pad:space,wait:0.4; padkey:CANCEL; pad:space,wait:1.5'; Shot = 'on_numpad_cancel'; LogRx = @("key DELETE, text '500'", "overlay: host form, row 1 col 0, server '[^']*', port 5003") }
+            @{ Name = 'host form: CANCEL closes it'; Steps = 'padovl:s,row 2 ; padovl:d,col 1; pad:space,wait:1.8'; Shot = 'on_create_cancel'; LogRx = 'overlay: closed \(cancelled\)'; Buttons = @('1B76', '1B77', '1B7A') }
+            @{ Name = 'CUSTOM MATCH brings up the connect form'; Steps = 'press 210,259 3500'; Shot = 'on_custom'; LogRx = "overlay: connect form, row \d col \d, server '[^']*', port \d+" }
+            @{ Name = 'connect form: a click on SERVER opens the keyboard'; Steps = 'go 640,241 2000'; Shot = 'on_keyboard'; LogRx = 'overlay: connect form, editing SERVER on the keyboard' }
+            @{ Name = 'keyboard: a key types into the entry'; Steps = 'padkey:a; pad:space,wait:1'; Shot = 'on_kb_typed'; LogRx = "editing SERVER on the keyboard, key a, text '[^']*a'" }
+            @{ Name = 'keyboard: DELETE removes it again'; Steps = 'padkey:DELETE; pad:space,wait:1'; Shot = 'on_kb_del'; LogRx = "editing SERVER on the keyboard, key DELETE, text '([^']*[^a'])?'" }
+            @{ Name = 'keyboard: B closes it and leaves the form as it was'; Steps = 'pad:backspace,wait:1.8'; Shot = 'on_keyboard_b'; LogRx = 'overlay: connect form, row 0 col 0' }
+            # (the form starts with the server it was last given: it is emptied first, on the keys, as a player would)
+            @{ Name = 'connect form: CONNECT with no server does not leave the form'; Steps = 'padovl:w,row 0 ; pad:space,wait:1.5; padkey:DELETE; pad:space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2; padkey:OK; pad:space,wait:1.5; padovl:s,row 1 ; padovl:a,col 0; pad:space,wait:2.5'; Shot = 'on_connect'; LogRx = "overlay: connect form, row 1 col 0, server '', port \d+, error '.+'" }
+            @{ Name = 'connect form: CANCEL closes it'; Steps = 'padovl:d,col 1; pad:space,wait:1.8'; Shot = 'on_custom_cancel'; LogRx = 'overlay: closed \(cancelled\)'; Buttons = @('1B76', '1B77', '1B7A') }
             @{ Name = 'the PLAYER MATCH menu answers the mouse again'; Steps = 'hover 210,182 600; hover 210,259 600'; LogRx = 'mouse menu: focus 1B' }
         )
     }
