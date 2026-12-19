@@ -13,7 +13,7 @@
 #   ... -Mouse         with the mouse, for tests of the mouse: each copy's own (--ac4_test_input), never the person's pointer
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1152x648 (game area), side by side in the test layout's row (tools\nav.ps1), and need not be in front.
-param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [int]$JoinWait = 30, [string]$ViaB = '', [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
+param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [switch]$Result, [int]$JoinWait = 30, [string]$ViaB = '', [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
 if ($Phase) {
@@ -30,7 +30,7 @@ if ($Phase) {
         if ($Id -and -not (Ac4-FocusTo $Id $Key)) { Nav-Shot "mp2_stuck_$which" | Out-Null; throw "${which}: could not reach $Id (highlight on $(Ac4-Focus), work\mp2_stuck_$which.png)" }
         Nav-Keys 'space'
         # (a page that has just come up does not listen yet: press again if the highlight stays where it was)
-        if ($Id -and $Then -and -not (Ac4-WaitFocus $Then 6) -and (Ac4-Focus) -eq $Id) { Nav-Keys 'space' }
+        if ($Id -and $Then -and -not (Ac4-WaitFocus $Then 6) -and (Ac4-Focus) -eq $Id) { Ac4-Note RETRY "${which}: A on $Id did nothing in 6 s: pressed again"; Nav-Keys 'space' }
         if ($Then -and -not (Ac4-WaitFocus $Then $Seconds)) { Nav-Shot "mp2_stuck_$which" | Out-Null; throw "${which}: after $Id the highlight is on $(Ac4-Focus), not on $Then (work\mp2_stuck_$which.png)" }
         Start-Sleep -Milliseconds 700
     }
@@ -133,7 +133,7 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         if ($Id -and -not (Ac4-FocusTo $Id $Key)) { Nav-Shot "mp2_stuck_$which" | Out-Null; throw "${which}: could not reach $Id (highlight on $(Ac4-Focus), work\mp2_stuck_$which.png)" }
         Nav-Keys 'space'
         # (a page that has just come up does not listen yet: press again if the highlight stays where it was)
-        if ($Id -and $Then -and -not (Ac4-WaitFocus $Then 6) -and (Ac4-Focus) -eq $Id) { Nav-Keys 'space' }
+        if ($Id -and $Then -and -not (Ac4-WaitFocus $Then 6) -and (Ac4-Focus) -eq $Id) { Ac4-Note RETRY "${which}: A on $Id did nothing in 6 s: pressed again"; Nav-Keys 'space' }
         if ($Then -and -not (Ac4-WaitFocus $Then $Seconds)) { Nav-Shot "mp2_stuck_$which" | Out-Null; throw "${which}: after $Id the highlight is on $(Ac4-Focus), not on $Then (work\mp2_stuck_$which.png)" }
         Start-Sleep -Milliseconds 700
     }
@@ -198,8 +198,14 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         Start-Sleep -Seconds 3
         "both ready, START pressed"
         if ($Fight) {   # (held from now: Nav-PadHold -InMatch starts the hold itself the moment both copies are in the match)
-            foreach ($n in 1, 2) { Nav-PadHold $n '0 32767 6000 0 255 255' @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'online: (result|match of)' -InMatch }
+            foreach ($n in 1, 2) { Nav-PadHold $n '0 32767 6000 0 255 255' @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'match over' -InMatch }
             "both pads forward and firing"
+        }
+        if ($Result) {   # (the match to its end: both must have played it, with one winner; tools\ac4_match_check.ps1)
+            . "$PSScriptRoot\ac4_match_check.ps1"
+            $logA = if ($DefaultA) { "$env:USERPROFILE\ac4_prof_a\a.log" } else { "$root\ac4\run.log" }
+            $bad = @(Ac4-MatchResult $logA "$env:USERPROFILE\ac4_prof_b\b.log" -Minutes 6 -Pids $a.Id, $b.Id)
+            if ($bad.Count) { "MATCH BAD: $($bad -join '; ')" } else { 'MATCH OK: played to its end, one winner' }
         }
     }
     return

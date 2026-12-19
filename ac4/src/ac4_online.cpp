@@ -104,6 +104,8 @@ REX_EXTERN(sub_821F6198);  // operator new(size, file, line)
 REX_EXTERN(__imp__sub_82329D48);  // the match-select scene: go to a page (scene, page)
 REX_EXTERN(__imp__sub_824A4D68);  // press the control with an id on a dialog (what A does on a button; the mouse calls it too)
 
+REXCVAR_DECLARE(bool, ac4_log_state);  // (the multiplayer tests: the result of a SYSTEM LINK match in the log)
+
 namespace {
 
 constexpr uint32_t kLiveButtonId = 0x1B58, kSystemLinkButtonId = 0x1B59, kButtonVtable = 0x820438B8;
@@ -654,8 +656,13 @@ namespace {
 constexpr uint32_t kResultSlots = 4, kResultSize = 20, kResultTime = 0xA4;
 constexpr uint32_t kSceneSession = 0x44;
 
-void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t results) {
+// (online: false: a SYSTEM LINK or split-screen match, only logged, with ac4_log_state: the multiplayer tests read its result too)
+void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t results, bool online) {
   const uint32_t players = Load32(base, results);
+  if (!online && players != 2) {
+    REXLOG_INFO("[ac4] match over (SYSTEM LINK or split screen: nothing reported)");
+    return;
+  }
   if (players != 2) {
     REXLOG_INFO("[ac4] online: match of {} over: only 1 VS 1 is reported", players);
     return;
@@ -683,13 +690,15 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
   const uint32_t kills = other_ap <= 0 && ap > 0 ? 1 : 0;
   const float time = std::bit_cast<float>(Load32(base, results + kResultTime));
   const uint32_t seconds = time > 0.0f ? uint32_t(std::min(time, 86400.0f)) : 0;
-  REXLOG_INFO("[ac4] online: match over: slot {}: {}, AP {}, {} destroyed, {} s", slot, kOutcomes[code], ap, kills, seconds);
+  REXLOG_INFO("[ac4] {}: slot {} of {}: {}, AP {}, {} destroyed, {} s", online ? "online: match over" : "match over (SYSTEM LINK or split screen: nothing reported)",
+              slot, players, kOutcomes[code], ap, kills, seconds);
+  if (!online) return;
   ReportResult(kOutcomes[code], seconds, uint32_t(ap), kills, ap == 0 ? 1 : 0);
 }
 }  // namespace
 
 REX_HOOK_RAW(sub_8232ACA8) {
-  if (REXCVAR_GET(ac4_online) && g_active.load()) ReportGameResult(ctx, base, ctx.r3.u32, ctx.r4.u32);
+  if (const bool online = REXCVAR_GET(ac4_online) && g_active.load(); online || REXCVAR_GET(ac4_log_state)) ReportGameResult(ctx, base, ctx.r3.u32, ctx.r4.u32, online);
   else REXLOG_INFO("[ac4] match over (SYSTEM LINK or split screen: nothing reported)");  // (what the tests wait for)
   __imp__sub_8232ACA8(ctx, base);
 }

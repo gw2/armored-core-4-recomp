@@ -6,6 +6,10 @@
 #   Ac4-FocusTo <id> [key]       press <key> (default down) until it is
 #   Ac4-WaitLog <regex> [sec]    $true once the log has such a line
 . "$PSScriptRoot\nav.ps1"
+# A line of its own in a test's output, for whatever a test got past without failing: RETRY (something was pressed a second time because
+# the game did not answer the first) and SLOW (the game answered late, or stood still). tools\run_tests.ps1 counts them for each test and
+# shows them in the results. Written to the host, so a function's own result stays what it is.
+function Ac4-Note([ValidateSet('RETRY', 'SLOW')][string]$Kind, [string]$What) { Write-Host ('    {0,-6} {1}' -f $Kind, $What) }
 # A Windows Security question (the firewall's, say) is the user's to answer, never a test's: while one is open nothing is sent at all.
 function Ac4-Guard {
     if (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Windows Security' }) { throw 'A Windows Security question is open. It is the user''s to answer; no input is sent while it is there.' }

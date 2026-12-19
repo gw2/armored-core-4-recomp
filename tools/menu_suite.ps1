@@ -222,7 +222,7 @@ function Pad-Press([double]$x, [double]$y, [int]$settle, [switch]$FocusOnly) {
         Nav-Keys $key | Out-Null
         $e = (Get-Date).AddMilliseconds(800)
         while ((Get-Date) -lt $e -and (LogCount) -eq $n) { Start-Sleep -Milliseconds 30 }   # (the focus change is logged; a step that changes nothing logs nothing)
-        if ((Pad-Focus $btns) -eq $f) { $script:padStill++ } else { $script:padStill = 0 }
+        if ((Pad-Focus $btns) -eq $f) { $script:padStill++; Note RETRY ("'{0}' on {1:X} did not move the highlight: pressed again" -f $key, $f) } else { $script:padStill = 0 }
         Start-Sleep -Milliseconds 60
     }
     $f = Pad-Focus $btns
@@ -264,6 +264,7 @@ function Run-Steps([string]$steps) {
             for ($i = 0; $i -lt 15 -and (Last-Overlay) -notmatch $want; $i++) {
                 $was = Last-Overlay; Nav-Keys $k | Out-Null
                 $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-Overlay) -eq $was) { Start-Sleep -Milliseconds 30 }
+                if ((Last-Overlay) -eq $was) { Note RETRY "'$k' on the form did nothing in 1.5 s: pressed again" }
             }
             if ((Last-Overlay) -notmatch $want) { $script:pressProblems += "padovl:${k}: the overlay did not get to '$want' ($(Last-Overlay))" }
         }
@@ -287,6 +288,7 @@ function Run-Steps([string]$steps) {
                 # (until the state line itself changes: another line of the game's log coming first was taken for the step, and the
                 # next down went past the button)
                 $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-State) -eq $was) { Start-Sleep -Milliseconds 30 }
+                if ((Last-State) -eq $was) { Note RETRY "down towards $want did nothing in 1.5 s: pressed again" }
             }
             if ((Last-State) -notmatch "\bfocus=$want\s*$") { $script:pressProblems += "padto:${want}: the focus did not get there ($((Last-State) -replace '^.*focus=', 'focus '))" }
         }
@@ -303,6 +305,7 @@ function Run-Steps([string]$steps) {
             for ($i = 0; $i -lt 16 -and (Pad-Focus @{ $want = 1 }) -ne $want; $i++) {
                 $was = Pad-Focus @{ $want = 1 }; Nav-Strokes $k | Out-Null
                 $e = (Get-Date).AddMilliseconds(1200); while ((Get-Date) -lt $e -and (Pad-Focus @{ $want = 1 }) -eq $was) { Start-Sleep -Milliseconds 30 }
+                if ((Pad-Focus @{ $want = 1 }) -eq $was) { Note RETRY ("key '{0}' on {1:X} did nothing in 1.2 s: pressed again" -f $k, $was) }
                 Start-Sleep -Milliseconds 200
             }
             if ((Pad-Focus @{ $want = 1 }) -ne $want) { $script:pressProblems += ("kbto:{0}: the highlight did not get to {1:X} (it is on {2:X})" -f $k, $want, (Pad-Focus @{ $want = 1 })) }
@@ -485,7 +488,7 @@ function Where-Now {
 }
 # The game's window goes to the left half of the leftmost screen (the right half is for another test's copies), without taking the focus.
 # (The game's window is placed once by Nav-Launch, as soon as it exists: tools\nav.ps1, Nav-PlaceOnce.)
-$script:launches = 0
+$script:launches = 0; $script:groupName = 'start'
 function Boot {
     $script:bootedWithPadLog = [bool]$script:logPad
     $script:sinceBoot = $false   # (nothing run on this start yet: see Fresh)
@@ -508,7 +511,7 @@ function Boot {
             Nav-PadConnect; Start-Sleep -Seconds 5   # (the mission menu takes no input for a few seconds after it appears)
             return $true
         }
-        Say "    (the boot did not reach the mission menu: $(Last-Buttons); trying again)"
+        Note RETRY "the boot did not reach the mission menu ($(Last-Buttons)): started again"
     }
     return $false
 }
@@ -552,6 +555,7 @@ function Check-Case($c, [int]$from, [string]$stateBefore) {
     foreach ($p in @($c.LogRx)) { if ($p -and $text -notmatch $p) { $problems += "log lacks (rx): $p" } }
     foreach ($p in @($c.NoLog)) { if ($p -and $text -match [regex]::Escape($p)) { $problems += "log has: $p" } }
     foreach ($p in @('click at \(\d+,\d+\) hit nothing')) { if ($c.AllowMiss -ne $true -and $text -match $p) { $problems += "a click hit nothing" } }
+    if ($text -match 'test input: LOST') { $problems += 'the test input was lost (the game could not read it)' }
     if ($text -match 'Unhandled|access violation|CRASH|crash') { $problems += 'the log mentions a crash' }
     # (Exists / Missing: what a save or delete really did, in the copy's own save folder (tools\nav.ps1, Nav-TestData), e.g.
     # 'GAMEDAT0001' for slot 2; up to 8 s for the game to write it)
@@ -608,6 +612,9 @@ $knownList = New-Object System.Collections.Generic.List[string]
 $results = New-Object System.Collections.Generic.List[object]
 $summary = New-Object System.Collections.Generic.List[string]
 function Say([string]$s) { Write-Host $s; $summary.Add($s) }
+# What the suite got past without failing, a line of its own each: RETRY (a press or a group again) and SLOW (an answer later than the case
+# allows for, or a game that stood still). tools\run_tests.ps1 counts them and puts them in the results (notes.txt).
+function Note([ValidateSet('RETRY', 'SLOW')][string]$Kind, [string]$What) { Say ('    {0,-6} [{1}] {2}' -f $Kind, $script:groupName, $What) }
 
 # (every way out stops this suite's pads, so none is left holding a controller slot: also an error, by the finally at the end)
 try {
@@ -643,7 +650,7 @@ while ($gi -lt @($groups).Count) {
     $startCount = $results.Count
     $script:groupLeaves = $g.Name -match '\(leaves the mission menu'
     Say "[$($g.Name)]$(if ($retry) { '  (second try)' })"
-    $script:backYes = [bool]$g.BackYes
+    $script:backYes = [bool]$g.BackYes; $script:groupName = $g.Name
     $ready = $true
     if (-not $WithMouse -and ((Steps-UseMouse $g.Enter) -or (Steps-UseMouse $g.Leave))) {   # (a screen reached only with the mouse)
         foreach ($c in $g.Cases) { Say ("    skip  {0}   (the screen is reached with the mouse)" -f $c.Name); $script:skipped++ }
@@ -702,6 +709,9 @@ while ($gi -lt @($groups).Count) {
             $tc = Get-Date; $until = $tc.AddSeconds(25)
             while ($problems.Count -gt 0 -and (Get-Date) -lt $until -and -not ($problems | Where-Object { $_ -match 'log has|crash|hit nothing|state changed|^press ' })) { Start-Sleep -Milliseconds 300; $problems = Check-Case $c $from $before }
             $late = ((Get-Date) - $tc).TotalSeconds
+            if (-not $problems.Count -and $late -gt 1.5) { Note SLOW ("{0}: {1:N1} s more than the case allows for" -f $c.Name, $late) }
+            # (a case's fixed waits hide a game that stands still: the game says so itself, ac4_hooks.cpp "stall: ...")
+            foreach ($l in @(ReadLog | Select-Object -Skip $from)) { if ($l -match 'stall: the game read no controller for (\d+) ms') { Note SLOW "$($c.Name): the game stood still for $($Matches[1]) ms" } }
             $diffNote = ''
             if ($regionSpec) {
                 $regAfter = Region-Hash $regionSpec
@@ -752,6 +762,7 @@ while ($gi -lt @($groups).Count) {
     if ($gf -gt 0 -and -not $retry -and -not $NoBoot -and -not $NoRetry) {
         $results.RemoveRange($startCount, $results.Count - $startCount)
         Say "    ($gf failed: running the group once more)"
+        Note RETRY "$gf failed: the whole group is played again"
         $retry = $true
         if (-not $script:logPad -and -not (Recover-Hub)) { Say "    (could not get back to the mission menu for the second try: $(Last-Buttons))"; break }   # (the same game, back at the hub: it is never started again for a retry)
         continue

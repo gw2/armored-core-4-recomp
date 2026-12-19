@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 165
+$Declared = 177
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -46,11 +46,11 @@ Check '-Short with -Full is refused' (($l -join ' ') -match 'not both') ($l -joi
 $l = @(Run-List @('-Menus', '-Copies', '2'))
 Check '-Copies 2 gives the menu suite -Copies 2 (two copies, pads of their own)' ($l[0] -match 'menu_suite\.ps1 -Copies 2') ($l -join ' | ')
 $suiteText = Get-Content "$root\tools\menu_suite.ps1" -Raw
-Check 'menu_suite -Copies 2: each copy its own folder, pads, log and place; the mouse groups too (-WithMouse passed on)' ($suiteText -match 'NAV_COPY = "w\$n"' -and $suiteText -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\$n"' -and $suiteText -match 'ac4_suite_run_w\$n\.log' -and $suiteText -match 'NAV_PLACE_LEFT' -and $suiteText -match "if \(\$WithMouse\) { \$pass \+= '-WithMouse' }")
+Check 'menu_suite -Copies 2: each copy its own folder, pads, log and place; the mouse groups too (-WithMouse passed on)' ($suiteText -match 'NAV_COPY = "w\$n"' -and $suiteText -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\$n"' -and $suiteText -match 'ac4_suite_run_w\$n\.log' -and $suiteText -match 'NAV_PLACE_LEFT' -and $suiteText -match "if \(\`$WithMouse\) { \`$pass \+= '-WithMouse' }")
 Check 'a pad with no number (a real one with no controller slot, 255) is refused, and its pads are stopped' ((Get-Content "$root\tools\nav.ps1" -Raw) -match '(?s)function Nav-PadsStart.*?\$_ -lt \$\(if \(\$Real\) \{ 0 \} else \{ 10 \}\).*?Nav-PadsStop\s*\r?\n\s*throw')
 Check 'the menu suite stops its pads on every way out' (@([regex]::Matches($suiteText, 'exit 99')).Count -eq @([regex]::Matches($suiteText, 'Nav-PadsStop; exit 99')).Count -and $suiteText -match 'finally \{ Pad2-Stop -NoBoot \| Out-Null; Nav-PadsStop; if \(\$Worker\) \{ Remove-Item "\$root\\work\\menu_queue\\pad_w\$Worker"[^\r\n]*\} \}\s*\r?\nexit \$fail')
 $padsText = Get-Content "$root\tools\pads.ps1" -Raw; $navText3 = Get-Content "$root\tools\nav.ps1" -Raw
-Check 'the pads quit by themselves when their owner is gone (pads.ps1 -Owner, given by Nav-PadsStart)' ($padsText -match '\[int\]\$Owner = 0' -and $padsText -match 'Get-Process -Id \$Owner' -and $navText3 -match "'-Owner', \$\(if \(\$env:NAV_PADS_OWNER\)")
+Check 'the pads quit by themselves when their owner is gone (pads.ps1 -Owner, given by Nav-PadsStart)' ($padsText -match '\[int\]\$Owner = 0' -and $padsText -match 'Get-Process -Id \$Owner' -and $navText3 -match '\$owner = if \(\$env:NAV_PADS_OWNER\)' -and $navText3 -match "'-Owner', \`$owner")
 Check 'the one-pad path (Nav-PadConnect) makes a private controller of its own, and Nav-Launch never starts a copy without one' ($navText3 -match '(?s)function Nav-PadConnect.*?Nav-PadsStart 1 \| Out-Null' -and $navText3 -match "(?s)function Nav-Launch.*?-like '--ac4_test_pad=\*'.*?Nav-PadConnect")
 # (Windows lets any controller, a virtual one too, drive its own apps in front: found 2026-12-19, the presses moved about in Snipping Tool)
 $makers = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Object { $_.Name -ne 'run_tests_selftest.ps1' } | Select-String -Pattern 'CreateXbox360Controller|ViGEmClient' | Where-Object { $_.Line -notmatch '^\s*#' } | ForEach-Object { Split-Path $_.Path -Leaf } | Sort-Object -Unique)
@@ -99,6 +99,23 @@ $l = @(Run-List @('-Online'))
 Check 'the online test goes through acmp.duckdns.org, not by address' ($l[0] -match '-Online -NoForm -Server acmp\.duckdns\.org') ($l -join ' | ')
 $l = @(Run-List @('-All', '-Only', '^(tunnel|https)$'))
 Check '-Only picks by name' ($l.Count -eq 2) ($l -join ' | ')
+
+# --- the match results (tools\ac4_match_check.ps1), with made-up results ---
+. "$root\tools\ac4_match_check.ps1"
+function MadeUp([string]$o, [int]$ap, [int]$s, [int]$n = 2) { @{ Outcome = $o; Ap = $ap; Kills = 0; Seconds = $s; Pilots = $n } }
+Check 'a match with a winner is one' (-not @(Ac4-JudgeResults (MadeUp 'win' 31692 142) (MadeUp 'loss' 0 142)).Count)
+Check 'B may be the winner, and the clocks a second apart' (-not @(Ac4-JudgeResults (MadeUp 'loss' 0 35) (MadeUp 'win' 39016 36)).Count)
+Check 'a 0:00 draw fails' (@(Ac4-JudgeResults (MadeUp 'draw' 0 0) (MadeUp 'draw' 0 0)).Count -ge 2)
+Check 'any draw fails' (@(Ac4-JudgeResults (MadeUp 'draw' 100 90) (MadeUp 'draw' 100 90)).Count -eq 1)
+Check 'two winners fail' (@(Ac4-JudgeResults (MadeUp 'win' 100 90) (MadeUp 'win' 100 90)).Count -eq 1)
+Check 'a winner with less AP than the loser fails' (@(Ac4-JudgeResults (MadeUp 'win' 10 90) (MadeUp 'loss' 20 90)).Count -eq 1)
+Check 'a win in no time fails' (@(Ac4-JudgeResults (MadeUp 'win' 100 0) (MadeUp 'loss' 0 0)).Count -eq 1)
+Check 'two different match times fail' (@(Ac4-JudgeResults (MadeUp 'win' 100 90) (MadeUp 'loss' 0 40)).Count -eq 1)
+Check 'one copy without a result fails' (@(Ac4-JudgeResults (MadeUp 'win' 100 90) $null).Count -eq 1)
+$mlog = "$env:TEMP\ac4_match_selftest.log"
+Set-Content $mlog '[x] [ac4] online: match over: slot 0 of 2: win, AP 31692, 1 destroyed, 142 s'; $mr = Ac4-ReadResult $mlog
+Set-Content $mlog '[x] [ac4] match over (SYSTEM LINK or split screen: nothing reported): slot 1 of 2: loss, AP 0, 0 destroyed, 90 s'; $mr2 = Ac4-ReadResult $mlog; Remove-Item $mlog
+Check 'the game''s result lines are read (ONLINE and SYSTEM LINK)' ($mr -and $mr.Outcome -eq 'win' -and $mr.Ap -eq 31692 -and $mr.Seconds -eq 142 -and $mr.Pilots -eq 2 -and $mr2 -and $mr2.Outcome -eq 'loss' -and $mr2.Seconds -eq 90)
 
 # --- a run (of tests that are skipped: nothing is started) ---
 & powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Fuzz -NoWindow | Out-Null

@@ -17,7 +17,7 @@
 #   ... -Count   prints how many checks it makes, and runs nothing (tools\run_tests.ps1 counts every total before a run)
 param([Parameter(Mandatory)][ValidateSet('strangers', 'damage', 'replay', 'relay')][string]$Kind, [string]$Server = 'acmp.duckdns.org',
       [int]$UdpPort = 443, [int]$MatchMinutes = 8, [switch]$Count)
-$Declared = @{ strangers = 5; damage = 7; replay = 7; relay = 5 }[$Kind]
+$Declared = @{ strangers = 5; damage = 8; replay = 8; relay = 6 }[$Kind]
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $logA = "$root\ac4\run.log"; $logB = "$env:USERPROFILE\ac4_prof_b\b.log"
@@ -70,13 +70,16 @@ try {
                 $env:NAV_PID = "$($c[1].Id)"; $env:NAV_LOG = $c[2]; $env:NAV_PAD = "$($c[3])"; . "$root\tools\ac4_pad.ps1"
                 if ((Ac4-Focus) -ne '1B8A') { continue }
                 Nav-PadConnect; Nav-Keys 'space'; $pressed[$c[0]] = Get-Date; $again[$c[0]]++
-                "      $($c[0]): READY taken back by the game: pressed again"
+                Ac4-Note RETRY "$($c[0]): READY taken back by the game: pressed again"
             }
             Start-Sleep -Seconds 2
         }
         if ($again.A + $again.B) { "      READY pressed again: A $($again.A), B $($again.B)" }
         Check 'A played the match to its end' (MatchOver $logA) "no 'online: match over' within $MatchMinutes min"
         Check 'B played the match to its end' (MatchOver $logB) "no 'online: match over' within $MatchMinutes min"
+        . "$root\tools\ac4_match_check.ps1"
+        $bad = @(Ac4-MatchResult $logA $logB -Minutes 0)   # (both have ended, or the time is up: nothing to wait for)
+        Check 'it was a real match: both played it, one win and one loss, the same match time' (-not $bad.Count) ($bad -join '; ')
         Check 'both copies still running' ($a -and -not $a.HasExited -and $b -and -not $b.HasExited) 'a copy is gone'
         $heard = @($logA, $logB | Where-Object { Select-String -LiteralPath $_ -SimpleMatch 'is heard through the server' -Quiet -ErrorAction SilentlyContinue }).Count
         $direct = @($logA, $logB | Where-Object { Select-String -LiteralPath $_ -SimpleMatch 'is reached directly' -Quiet -ErrorAction SilentlyContinue }).Count

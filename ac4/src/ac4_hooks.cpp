@@ -679,6 +679,7 @@ REX_HOOK_RAW(sub_82380180) {
   }
 }
 
+REXCVAR_DECLARE(bool, ac4_log_state);
 REXCVAR_DEFINE_BOOL(ac4_log_pad, false, "AC4", "Testing: log player 1's controller, as the game reads it, whenever it changes (keyboard tests)");
 
 // sub_8258A5F8(user, state): XamInputGetState. wButtons is a big-endian word
@@ -708,6 +709,14 @@ REX_HOOK_RAW(sub_8258A5F8) {
     static std::atomic<uint16_t> last_two{0};
     const uint16_t buttons = uint16_t(base[state + 4] << 8 | base[state + 5]);
     if (last_two.exchange(buttons) != buttons) REXLOG_INFO("[ac4] pad 2 buttons {:04X}", buttons);
+  }
+  // (testing, ac4_log_state: the game reads player 1's controller every frame; a second or more without a read is a stall, a freeze or a
+  // load, which a fixed wait in a test would hide)
+  if (user == 0 && REXCVAR_GET(ac4_log_state)) {
+    static std::atomic<int64_t> last_read{0};
+    const int64_t ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const int64_t before = last_read.exchange(ms);
+    if (before && ms - before >= 1000) REXLOG_INFO("[ac4] stall: the game read no controller for {} ms", ms - before);
   }
   // (testing, ac4_log_pad: what player 1's controller, the keyboard emulation included, gives the game, one line for each change; the
   // sticks as -1, 0 or 1. The keyboard tests read which input a key gives from it, also in a mission.)

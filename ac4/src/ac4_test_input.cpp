@@ -194,7 +194,15 @@ void Loop(std::filesystem::path dir) {
     if (std::filesystem::exists(cmd, ec)) {
       std::filesystem::rename(cmd, taken, ec);
       if (ec) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); continue; }
+      // (another program may hold the file for a moment, a virus scanner say: opened again for up to 2 s. Lines that could not be read
+      // are said so: the suite fails the case, where before the input was lost without a word)
       std::ifstream f(taken);
+      for (int i = 0; !f.is_open() && i < 200; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        f.clear();
+        f.open(taken);
+      }
+      if (!f.is_open()) REXLOG_WARN("[ac4] test input: LOST: {} could not be read", taken.string());
       std::string line;
       std::deque<std::string> lines;
       while (std::getline(f, line)) { if (!line.empty() && line.back() == '\r') line.pop_back(); lines.push_back(line); }
