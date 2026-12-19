@@ -412,10 +412,15 @@ function Grab([int]$x, [int]$y, [int]$w, [int]$h) {
     $s = [math]::Min($cw / 1280.0, $ch / 720.0)
     $sx = $r.L + ($cw - 1280 * $s) / 2 + ($x - 220) * $s; $sy = $r.T + ($ch - 720 * $s) / 2 + $y * $s
     $sw = [math]::Max(1, [int][math]::Round($w * $s)); $sh = [math]::Max(1, [int][math]::Round($h * $s))
+    # (from the game's window itself, as Nav-Shot: a window the person has over it is not the test's business)
+    $all = New-Object Drawing.Bitmap $cw, $ch
+    $g = [Drawing.Graphics]::FromImage($all); $dc = $g.GetHdc()
+    [void][Drv]::PrintWindow((Nav-Game).MainWindowHandle, $dc, 3)
+    $g.ReleaseHdc($dc); $g.Dispose()
     $raw = New-Object Drawing.Bitmap $sw, $sh
     $g = [Drawing.Graphics]::FromImage($raw)
-    $g.CopyFromScreen([int]$sx, [int]$sy, 0, 0, $raw.Size)
-    $g.Dispose()
+    $g.DrawImage($all, (New-Object Drawing.Rectangle 0, 0, $sw, $sh), (New-Object Drawing.Rectangle ([int]($sx - $r.L)), ([int]($sy - $r.T)), $sw, $sh), [Drawing.GraphicsUnit]::Pixel)
+    $g.Dispose(); $all.Dispose()
     if ($sw -eq 2 * $w -and $sh -eq 2 * $h) { return $raw }
     $bmp = New-Object Drawing.Bitmap $raw, (2 * $w), (2 * $h)
     $raw.Dispose()
