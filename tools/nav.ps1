@@ -2,7 +2,7 @@
 # menu_test.ps1, so the key-press code is compiled once per run, not once per call).
 #
 #   Nav-Launch [args]   start the game with keyboard emulation (closes a running copy)
-#   Nav-Keys "a,b,..."  press buttons on a virtual Xbox pad (ViGEmBus), so the game needs no
+#   Nav-Keys "a,b,..."  press buttons on the copy's own test controller (tools\testpad.ps1), so the game needs no
 #                       focus and the keyboard is left alone. Items: enter=Start,
 #                       space=A, backspace=B, tab=Back, up/down/left/right and w/a/s/d=D-pad,
 #                       l=X, k=Y, q=LB, e=RB, "pad:a" "pad:start" ... for any button by
@@ -111,8 +111,7 @@ public class Drv {
 }
 [Drv]::SetProcessDPIAware() | Out-Null
 
-# The virtual pad (ViGEmBus driver + client library in work\vigem).
-$script:PadDll = "$script:Root\work\vigem\lib\netstandard2.0\Nefarius.ViGEm.Client.dll"
+# The test copies' controllers (tools\testpad.ps1, tools\pads.ps1).
 $script:Pad = $null
 $script:PadMap = @{
     enter = 'Start'; space = 'A'; backspace = 'B'; tab = 'Back'
@@ -137,16 +136,21 @@ function Nav-PadServerAlive {
 # The pads of tools\pads.ps1, one for each copy of a multiplayer test. $env:NAV_PAD (1, 2, ...) says whose pad the presses go to. A copy started
 # with its slot (--ac4_test_pad, --acfa_test_pad) listens to no other, and needs neither the mouse nor the front window.
 $script:PadsDir = if ($env:NAV_PADS_DIR) { $env:NAV_PADS_DIR } else { "$script:Root\work\pads" }   # (NAV_PADS_DIR: the pads of one of two copies of a run, tools\menu_suite.ps1 -Copies 2)
-function Nav-PadsStart([int]$Count = 2) {
+# The controllers are private (tools\testpad.ps1): numbers from 10 up, unknown to Windows. -Real: virtual Xbox controllers in Windows (slots 0 to
+# 3), for the own-pad test only, since Windows' own apps hear those too.
+function Nav-PadsStart([int]$Count = 2, [switch]$Real) {
     Nav-PadsStop
-    Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\pads.ps1`"", '-Count', $Count, '-Dir', "`"$script:PadsDir`"", '-Owner', $(if ($env:NAV_PADS_OWNER) { $env:NAV_PADS_OWNER } else { "$PID" })   # (NAV_PADS_OWNER: a caller that needs the pads after this script ends, tools\same_save_test.ps1)
+    $owner = if ($env:NAV_PADS_OWNER) { $env:NAV_PADS_OWNER } else { "$PID" }   # (NAV_PADS_OWNER: a caller that needs the pads after this script ends, tools\same_save_test.ps1)
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\pads.ps1`"", '-Count', $Count, '-Dir', "`"$script:PadsDir`"", '-Owner', $owner)
+    if ($Real) { $argv += '-Real' }
+    Start-Process powershell -WindowStyle Hidden -ArgumentList $argv
     $end = (Get-Date).AddSeconds(20)
     while (-not (Test-Path "$script:PadsDir\slots.txt") -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }
     $slots = @(Get-Content "$script:PadsDir\slots.txt" -ErrorAction SilentlyContinue | ForEach-Object { [int]$_ })
-    # (a pad Windows gave no controller slot says 255 (XInput has four slots, 0 to 3): a copy tied to it would hear nothing)
-    if ($slots.Count -ne $Count -or @($slots | Where-Object { $_ -lt 0 -or $_ -gt 3 }).Count) {
+    # (-Real: a pad Windows gave no controller slot says 255 (XInput has four slots, 0 to 3): a copy tied to it would hear nothing)
+    if ($slots.Count -ne $Count -or @($slots | Where-Object { $_ -lt $(if ($Real) { 0 } else { 10 }) -or $_ -gt $(if ($Real) { 3 } else { 99 }) }).Count) {
         Nav-PadsStop
-        throw "the virtual pads got no controller slot (slots: $slots): Windows has four, and other pads hold them"
+        throw "the test controllers did not come up (numbers: $slots)$(if ($Real) { ': Windows has four controller slots, and other pads hold them' })"
     }
     return $slots
 }
@@ -185,27 +189,12 @@ function Nav-PadConnect {
     if ($env:NAV_PAD) { $script:Pad = 'pads'; return }
     if ($script:Pad) { return }
     if (Nav-PadServerAlive) { $script:Pad = 'server'; return }
-    # The game treats controller 1 (XInput slot 0) as the signed-in player; START from
-    # any other slot pops up a "sign in to save game data" question. A real pad in slot 0
-    # pushes the virtual one to slot 1, so refuse to run rather than mis-navigate.
-    if (Nav-PadSlotTaken 0) {
-        throw "A controller is already connected in XInput slot 0 (your real pad?). Turn it off or unplug it so the virtual pad can be player 1; otherwise the game asks to sign in."
-    }
-    Add-Type -Path $script:PadDll
-    $script:PadClient = New-Object Nefarius.ViGEm.Client.ViGEmClient
-    $script:Pad = $script:PadClient.CreateXbox360Controller()
-    $script:Pad.Connect()
-    $slot = -1; $end = (Get-Date).AddSeconds(5)
-    while ($slot -lt 0 -and (Get-Date) -lt $end) { try { $slot = $script:Pad.UserIndex } catch { Start-Sleep -Milliseconds 100 } }
-    if ($slot -lt 0 -or $slot -gt 3) {   # (255: Windows gave it no controller slot, all four are taken)
-        $script:Pad.Disconnect(); $script:Pad = $null
-        throw "the virtual pad got no controller slot ($slot): Windows has four, and other pads hold them"
-    }
-    Start-Sleep -Milliseconds 800     # the game notices a new pad on its next poll
+    # (a script that made no pads of its own, as the menu scripts run by hand: one private controller, until the script ends)
+    if (-not (Test-Path "$script:PadsDir\slots.txt")) { Nav-PadsStart 1 | Out-Null }
+    $env:NAV_PAD = '1'; $script:Pad = 'pads'
 }
 function Nav-PadDisconnect {
-    if ($script:Pad -eq 'server' -or $script:Pad -eq 'pads') { $script:Pad = $null; return }
-    if ($script:Pad) { $script:Pad.Disconnect(); $script:Pad = $null }
+    $script:Pad = $null
 }
 function Nav-PadPress([string]$Name) {
     if ($script:Pad -eq 'pads') {
@@ -226,14 +215,7 @@ function Nav-PadPress([string]$Name) {
         Start-Sleep -Milliseconds 110
         return
     }
-    $btn = [Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button]
-    $b = $null
-    foreach ($f in $btn.GetFields('Public,Static')) { if ($f.Name -ieq $Name) { $b = $f.GetValue($null) } }
-    if ($null -eq $b) { "unknown pad button '$Name'"; return }
-    $script:Pad.SetButtonState($b, $true)
-    Start-Sleep -Milliseconds 70
-    $script:Pad.SetButtonState($b, $false)
-    Start-Sleep -Milliseconds 110
+    "no test controller is connected (Nav-PadConnect)"
 }
 
 $script:Vk = @{ enter = 0x0D; space = 0x20; backspace = 0x08; esc = 0x1B; tab = 0x09
@@ -310,6 +292,11 @@ function Nav-Launch([string[]]$GameArgs = @()) {
         $in = "$script:Root\work\input_$script:TestCopy"
         New-Item -ItemType Directory -Force $in | Out-Null
         $GameArgs = @($GameArgs) + "--ac4_test_input=`"$($in -replace '\\', '/')`""
+    }
+    # (a copy started without a controller of its own gets one: no test copy ever listens to Windows' controllers unasked)
+    if (-not @($GameArgs | Where-Object { $_ -like '--ac4_test_pad=*' }).Count) {
+        Nav-PadConnect
+        $GameArgs = @($GameArgs) + "--ac4_test_pad=$(Get-Content "$script:PadsDir\slots.txt" | Select-Object -First 1)"
     }
     $launch = @{ FilePath = "$script:Build\$script:Game.exe"; WorkingDirectory = $script:Build }
     if ($GameArgs.Count) { $launch.ArgumentList = $GameArgs }

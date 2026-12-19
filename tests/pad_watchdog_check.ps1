@@ -14,7 +14,7 @@ $owner = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-
 $pads = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$root\tools\pads.ps1`"", '-Count', '1', '-Dir', "`"$dir`"", '-Owner', "$($owner.Id)"
 $end = (Get-Date).AddSeconds(20); while (-not (Test-Path "$dir\slots.txt") -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }
 $slot = Get-Content "$dir\slots.txt" -ErrorAction SilentlyContinue | Select-Object -First 1
-Check 'the pad connects' ($slot -match '^[0-3]$') "slot: $slot"
+Check 'the pad connects, a private one (10 and up)' ($slot -match '^[1-9]\d$') "slot: $slot"
 Start-Sleep -Seconds 2
 Check 'the pads stay while their owner runs' (-not $pads.HasExited)
 Stop-Process -Id $owner.Id -Force

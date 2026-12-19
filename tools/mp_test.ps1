@@ -15,7 +15,6 @@ Add-Type -AssemblyName System.Windows.Forms
 $slots = @(Nav-PadsStart 2)
 $tBoot = Get-Date
 Nav-Launch @("--ac4_test_pad=$($slots[0])", "--ac4_test_pad2=$($slots[1])", "--ac4_log_users=true", $(if ($env:SIGNIN) { "--ac4_signin_state=$($env:SIGNIN)" } else { "--ac4_signin_state=1" }), $(if ($env:NOPROF) { "--ac4_local_profiles=false" } else { "--ac4_local_profiles=true" }))
-$b = [Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button]
 $padIndex = if ($env:PAD) { [int]$env:PAD } else { 1 }
 function Tap($name) { $env:NAV_PAD = "$($padIndex + 1)"; Nav-PadConnect; Nav-PadPress $name | Out-Null; Start-Sleep -Milliseconds 350 }
 for ($i = 0; $i -lt 60; $i++) {

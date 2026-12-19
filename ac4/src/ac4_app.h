@@ -37,6 +37,7 @@
 #include "ac4_mouse_look.h"
 #include "ac4_mouse_menu.h"
 #include "ac4_test_input.h"
+#include "ac4_test_pad.h"
 #include "ac4_menu_patch.h"
 #include "ac4_regulations.h"
 #include "ac4_relaunch.h"
@@ -125,6 +126,7 @@ class Ac4App : public rex::ReXApp {
     // Our device assignment (the default, plus the keyboard-only switch).
     if (runtime()) {
       if (auto* input = static_cast<rex::input::InputSystem*>(runtime()->input_system())) {
+        Ac4InstallTestPad(input, window());
         input->SetDeviceAssignment(Ac4MakeDeviceAssignment());
         Ac4InstallMouseLook(input, window());
         Ac4SetKeyboardOnly(REXCVAR_GET(ac4_keyboard_only));

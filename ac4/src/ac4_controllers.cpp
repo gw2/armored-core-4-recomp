@@ -25,6 +25,7 @@
 
 #include "ac4_regulations.h"
 #include "ac4_test_input.h"
+#include "ac4_test_pad.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -45,9 +46,10 @@ REXCVAR_DEFINE_BOOL(ac4_keyboard_only, false, "AC4",
 
 REXCVAR_DEFINE_INT32(ac4_test_pad, -1, "AC4",
                      "Testing: this copy of the game listens to this Xbox controller only (0 to 3), as player 1. Two copies on one PC then have "
-                     "a controller each (-1: off, every controller is a player)");
+                     "a controller each (-1: off, every controller is a player). From 10 up: a private controller that only this copy "
+                     "hears (tools\\testpad.ps1)");
 REXCVAR_DEFINE_INT32(ac4_test_pad2, -1, "AC4",
-                     "Testing, with ac4_test_pad: the controller (0 to 3) that is player 2, for SPLIT-SCREEN (-1: none)");
+                     "Testing, with ac4_test_pad: the controller (0 to 3, or a private one, 10 and up) that is player 2, for SPLIT-SCREEN (-1: none)");
 
 REXCVAR_DEFINE_BOOL(ac4_auto_controller_db, true, "AC4",
                     "Download the community controller mapping list (gamecontrollerdb.txt) at "
@@ -87,12 +89,12 @@ class Ac4DeviceAssignment final : public rex::input::DeviceAssignment {
       out.clear();
       // (INPUT DEVICE on KEYBOARD ignores controllers: the test's pad too)
       const bool pads = !g_keyboard_only.load(std::memory_order_relaxed);
-      if (user_index == 0 && pads) out.push_back(static_cast<rex::input::DeviceId>(kXInput + uint32_t(pad)));
+      if (user_index == 0 && pads) out.push_back(pad >= kAc4PrivatePad ? Ac4TestPadId(pad) : static_cast<rex::input::DeviceId>(kXInput + uint32_t(pad)));
       // (a copy with its own test mouse and keyboard, ac4_test_input, has the keyboard emulation as player 1 too: the real keyboard
       // never reaches it, only the test's)
       if (user_index == 0 && Ac4TestInputOn()) out.insert(out.end(), synthetic_.begin(), synthetic_.end());
       if (const int32_t pad2 = REXCVAR_GET(ac4_test_pad2); user_index == 1 && pad2 >= 0 && pads)
-        out.push_back(static_cast<rex::input::DeviceId>(kXInput + uint32_t(pad2)));
+        out.push_back(pad2 >= kAc4PrivatePad ? Ac4TestPadId(pad2) : static_cast<rex::input::DeviceId>(kXInput + uint32_t(pad2)));
       return;
     }
     if (!g_keyboard_only.load(std::memory_order_relaxed)) {

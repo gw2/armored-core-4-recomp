@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 161
+$Declared = 165
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -47,14 +47,28 @@ $l = @(Run-List @('-Menus', '-Copies', '2'))
 Check '-Copies 2 gives the menu suite -Copies 2 (two copies, pads of their own)' ($l[0] -match 'menu_suite\.ps1 -Copies 2') ($l -join ' | ')
 $suiteText = Get-Content "$root\tools\menu_suite.ps1" -Raw
 Check 'menu_suite -Copies 2: each copy its own folder, pads, log and place; the mouse groups too (-WithMouse passed on)' ($suiteText -match 'NAV_COPY = "w\$n"' -and $suiteText -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\$n"' -and $suiteText -match 'ac4_suite_run_w\$n\.log' -and $suiteText -match 'NAV_PLACE_LEFT' -and $suiteText -match "if \(\$WithMouse\) { \$pass \+= '-WithMouse' }")
-Check 'a pad with no controller slot (255) is refused, and its pads are stopped' ((Get-Content "$root\tools\nav.ps1" -Raw) -match '(?s)function Nav-PadsStart.*?\$_ -lt 0 -or \$_ -gt 3.*?Nav-PadsStop\s*\r?\n\s*throw')
+Check 'a pad with no number (a real one with no controller slot, 255) is refused, and its pads are stopped' ((Get-Content "$root\tools\nav.ps1" -Raw) -match '(?s)function Nav-PadsStart.*?\$_ -lt \$\(if \(\$Real\) \{ 0 \} else \{ 10 \}\).*?Nav-PadsStop\s*\r?\n\s*throw')
 Check 'the menu suite stops its pads on every way out' (@([regex]::Matches($suiteText, 'exit 99')).Count -eq @([regex]::Matches($suiteText, 'Nav-PadsStop; exit 99')).Count -and $suiteText -match 'finally \{ Pad2-Stop -NoBoot \| Out-Null; Nav-PadsStop; if \(\$Worker\) \{ Remove-Item "\$root\\work\\menu_queue\\pad_w\$Worker"[^\r\n]*\} \}\s*\r?\nexit \$fail')
 $padsText = Get-Content "$root\tools\pads.ps1" -Raw; $navText3 = Get-Content "$root\tools\nav.ps1" -Raw
 Check 'the pads quit by themselves when their owner is gone (pads.ps1 -Owner, given by Nav-PadsStart)' ($padsText -match '\[int\]\$Owner = 0' -and $padsText -match 'Get-Process -Id \$Owner' -and $navText3 -match "'-Owner', \$\(if \(\$env:NAV_PADS_OWNER\)")
-Check 'the one-pad path (Nav-PadConnect) refuses a pad with no controller slot' ($navText3 -match '(?s)function Nav-PadConnect.*?UserIndex.*?\$slot -gt 3.*?throw')
+Check 'the one-pad path (Nav-PadConnect) makes a private controller of its own, and Nav-Launch never starts a copy without one' ($navText3 -match '(?s)function Nav-PadConnect.*?Nav-PadsStart 1 \| Out-Null' -and $navText3 -match "(?s)function Nav-Launch.*?-like '--ac4_test_pad=\*'.*?Nav-PadConnect")
+# (Windows lets any controller, a virtual one too, drive its own apps in front: found 2026-12-19, the presses moved about in Snipping Tool)
+$makers = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Object { $_.Name -ne 'run_tests_selftest.ps1' } | Select-String -Pattern 'CreateXbox360Controller|ViGEmClient' | Where-Object { $_.Line -notmatch '^\s*#' } | ForEach-Object { Split-Path $_.Path -Leaf } | Sort-Object -Unique)
+$real = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Object { $_.Name -notin 'run_tests_selftest.ps1', 'nav.ps1', 'pads.ps1', 'testpad.ps1' } | Select-String -Pattern 'Nav-PadsStart.*-Real|New-TestPad.*-Real|pads\.ps1.*-Real' | Where-Object { $_.Line -notmatch '^\s*#' } | ForEach-Object { Split-Path $_.Path -Leaf } | Sort-Object -Unique)
+Check 'only the own-pad test puts a controller into Windows' (($makers -join ',') -eq 'testpad.ps1' -and ($real -join ',') -eq 'own_pad_test.ps1') "made in: $($makers -join ', '); asked for by: $($real -join ', ')"
+. "$root\tools\testpad.ps1"
+$tp = New-TestPad; $tp2 = New-TestPad
+$m = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting("Local\ac_test_pad_$($tp.Slot)"); $vw = $m.CreateViewAccessor(0, 64)
+$tp.Button('a', $true); $tp.Button('LeftShoulder', $true); $tp.Axis('LeftThumbY', -32768); $tp.Axis('RightThumbX', 6000); $tp.Slider('RightTrigger', 255)
+Check 'a private controller: two never share a number, and its memory says what is pressed (A, LB, stick down, right stick, RT)' ($tp.Slot -ge 10 -and $tp2.Slot -ge 10 -and $tp.Slot -ne $tp2.Slot -and $vw.ReadUInt16(8) -eq 0x1100 -and $vw.ReadByte(10) -eq 0 -and $vw.ReadByte(11) -eq 255 -and $vw.ReadInt16(12) -eq 0 -and $vw.ReadInt16(14) -eq -32768 -and $vw.ReadInt16(16) -eq 6000) "numbers $($tp.Slot), $($tp2.Slot); buttons $('{0:X4}' -f $vw.ReadUInt16(8))"
+$tp.Disconnect(); $tp2.Disconnect()
+Check 'and holds nothing once it is let go' ($vw.ReadUInt64(8) -eq 0 -and $vw.ReadUInt32(16) -eq 0)
+$vw.Dispose(); $m.Dispose()
 Check 'Nav-Stop closes only test copies (a test folder or a test pad), never every ac4.exe' ($navText3 -match '(?s)function Nav-Stop \{.*?ac4_test_\[A-Za-z0-9\]\+\|--ac4_test_pad=' -and $navText3 -notmatch 'Get-Process \$script:Game -ErrorAction SilentlyContinue \| Stop-Process')
 $hp = Get-Content "$root\tools\hold_pad.ps1" -Raw; $mt2 = Get-Content "$root\tools\mp_test.ps1" -Raw
-Check 'hold_pad.ps1 refuses a pad with no slot and writes its slot for --ac4_test_pad' ($hp -match '\$slot -gt 3' -and $hp -match 'padhold_slot\.txt')
+$rc = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\raise_clicked_check.ps1"); $rcCode = $LASTEXITCODE
+Check 'a clicked window that a test window covers comes to the front, and nothing takes the focus (tests\raise_clicked_check.ps1)' ($rcCode -eq 0) (($rc | Where-Object { $_ -match '^FAIL' }) -join '; ')
+Check 'hold_pad.ps1 refuses a pad with no number and writes it for --ac4_test_pad' ($hp -match '\$slot -lt 0' -and $hp -match 'padhold_slot\.txt')
 Check 'mp_test.ps1 uses the pads of pads.ps1 and ties its game to them' ($mt2 -match 'Nav-PadsStart 2' -and $mt2 -match '--ac4_test_pad=\$\(\$slots\[0\]\)' -and $mt2 -notmatch 'CreateXbox360Controller')
 Check 'the menu suite and the skip-intro test stop their pads in a finally' ($suiteText -match '(?s)\ntry \{.*\n\} finally \{ Pad2-Stop -NoBoot \| Out-Null; Nav-PadsStop;' -and (Get-Content "$root\tools\skip_intro_test.ps1" -Raw) -match '(?s)\} finally \{.*?Nav-PadsStop')
 Check 'the same-save test owns mp2''s pads (NAV_PADS_OWNER), so they live through the fight' ((Get-Content "$root\tools\same_save_test.ps1" -Raw) -match 'NAV_PADS_OWNER = "\$PID"')

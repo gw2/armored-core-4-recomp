@@ -32,6 +32,7 @@ set(AC4_SOURCES
     src/ac4_mouse_look.cpp
     src/ac4_mouse_menu.cpp
     src/ac4_test_input.cpp
+    src/ac4_test_pad.cpp
     src/ac4_net_checks.cpp
     src/ac4_netlog.cpp
     src/ac4_online.cpp

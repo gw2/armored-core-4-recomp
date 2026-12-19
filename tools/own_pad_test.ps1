@@ -36,7 +36,7 @@ function Press-Pad2 {
 }
 try {
     Remove-Item $log -ErrorAction SilentlyContinue
-    $slots = Nav-PadsStart 2
+    $slots = Nav-PadsStart 2 -Real   # (the one test with controllers in Windows: it shows that the game reads one)
     Check "two pads connected (slots $($slots -join ', '))" ($slots.Count -eq 2 -and $slots[0] -ge 0 -and $slots[1] -ge 0)
     $env:NAV_PAD = '1'
     Nav-Launch @("--ac4_test_pad=$($slots[0])", '--ac4_skip_intro=true', '--ac4_log_state=true', "--log_file=`"$($log -replace '\\', '/')`"")   # (quoted: the path has a space)
