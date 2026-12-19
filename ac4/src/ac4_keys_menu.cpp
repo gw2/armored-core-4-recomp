@@ -683,6 +683,8 @@ bool Ac4KeysMenuHandleMessage(PPCContext& ctx, uint8_t* base) {
         settle = clock::now() + std::chrono::milliseconds(250);
         const int count = int(Groups().size());
         g_group = ((g_group + (next_group ? 1 : -1)) % count + count) % count;
+        // (the highlight on a row this group does not have goes to its last one)
+        if (const int rows = int(Groups()[g_group].inputs.size()); row > rows) Call(sub_824A6C08, ctx, base, g_dialog, kAc4KeysRowButtonBase + uint32_t(rows));
         Call(sub_82384198, ctx, base, 5);
         ShowAll(ctx, base);
       }

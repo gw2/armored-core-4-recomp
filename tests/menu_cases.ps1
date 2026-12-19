@@ -1299,7 +1299,9 @@ $empty = (@('kb:backspace') * 26) -join '; '
     Input = 'Keyboard'; Name = 'KEYBOARD: typing on the ONLINE forms'
     Enter = "$kbOn; press 210,540 1500; press 545,382 6000; pad:enter,wait:3; wait 1500; press 642,585 3000; press 731,382 3000; press 210,163 3000; press 210,222 3500; press 210,336 3500"
     Cases = @(
-        @{ Name = 'host form: it opens on HOST; the Up arrow goes up a row at a time, to SERVER'; Steps = 'kb:up,wait:0.8,up,wait:0.8'; LogRx = '(?s)overlay: host form, row 1 .*overlay: host form, row 0 ' }
+        @{ Name = 'host form: it opens on HOST; the Up arrow goes up one row, to PORT'; Steps = 'kb:up,wait:1'; LogRx = 'overlay: host form, row 1 '; NoLogRx = 'overlay: host form, row 0 ' }
+        @{ Name = 'host form: S goes down one row, W up one'; Steps = 'kb:s,wait:0.8,w,wait:0.8'; LogRx = '(?s)overlay: host form, row 2 .*overlay: host form, row 1 '; NoLogRx = 'overlay: host form, row 0 ' }
+        @{ Name = 'host form: the pad still moves in it (up, to SERVER)'; Steps = 'pad:w,wait:1'; LogRx = 'overlay: host form, row 0 ' }
         @{ Name = 'host form: Enter on SERVER opens the on-screen keyboard'; Steps = 'kb:enter,wait:1.5'; LogRx = 'overlay: host form, editing SERVER on the keyboard' }
         @{ Name = 'Backspace empties the entry, a character at a time'; Steps = $empty; LogRx = "editing SERVER on the keyboard, key \S+, text ''" }
         @{ Name = 'letters, digits, dot and dash are typed as they are'; Steps = 'kb:type:test-1.example,wait:1'; LogRx = "editing SERVER on the keyboard, key \S+, text 'test-1\.example'" }
@@ -1307,10 +1309,14 @@ $empty = (@('kb:backspace') * 26) -join '; '
         @{ Name = 'a capital with Shift'; Steps = 'kb:type:Ab,wait:1'; LogRx = "text 'test-1\.examplerxqewasdAb'" }
         @{ Name = 'Esc closes the keyboard and leaves the entry as it was'; Steps = 'kb:esc,wait:1.5'; LogRx = 'overlay: host form, row 0 col 0, server '; NoLogRx = "overlay: host form, row 0 col 0, server '[^']*example" }
         @{ Name = 'Enter keeps what is typed'; Steps = "kb:enter,wait:1.5; $empty; kb:type:abc.example,wait:0.6; kb:enter,wait:1.5"; LogRx = "overlay: host form, row 0 col 0, server 'abc\.example'" }
+        @{ Name = 'the keyboard and the pad type in the same entry'; Steps = 'kb:enter,wait:1.5; kb:type:q,wait:0.6; padkey:a; pad:space,wait:0.8'; LogRx = "editing SERVER on the keyboard, key a, text 'abc\.exampleqa'" }
+        @{ Name = 'the pad''s B closes the on-screen keyboard and drops that'; Steps = 'pad:backspace,wait:1.5'; LogRx = "overlay: host form, row 0 col 0, server 'abc\.example'" }
         @{ Name = 'the Down arrow goes down one row, to PORT'; Steps = 'kb:down,wait:1'; LogRx = 'overlay: host form, row 1 '; NoLogRx = 'overlay: host form, row 2 ' }
         @{ Name = 'PORT: Enter opens the numpad; only digits are taken'; Steps = 'kb:enter,wait:1.5; ' + ((@('kb:backspace') * 5) -join '; ') + '; kb:type:5x0.04,wait:1'; LogRx = "editing PORT on the numpad, key \S+, text '5004'" }
         @{ Name = 'PORT: Enter keeps it'; Steps = 'kb:enter,wait:1.5'; LogRx = "overlay: host form, row 1 col 0, server 'abc\.example', port 5004" }
         @{ Name = 'Down and the Right arrow go to CANCEL, Enter closes the form'; Steps = 'kb:down,wait:0.8,right,wait:0.8,enter,wait:2'; LogRx = @('overlay: host form, row 2 col 1', 'overlay: closed \(cancelled\)'); Buttons = @('1B76', '1B77', '1B7A') }
+        @{ Name = 'the host form again: Esc closes it, and does not host'; Steps = 'press 210,336 3500; kb:esc,wait:2'; LogRx = @('overlay: host form, row', 'overlay: closed \(cancelled\)'); NoLogRx = 'overlay: closed \(accepted\)'; Buttons = @('1B76', '1B77', '1B7A') }
+        @{ Name = 'the connect form (CUSTOM MATCH): Backspace closes it'; Steps = 'press 210,259 3500; kb:backspace,wait:2'; LogRx = @('overlay: connect form, row', 'overlay: closed \(cancelled\)'); Buttons = @('1B76', '1B77', '1B7A') }
         @{ Name = 'the connect form (CUSTOM MATCH): Esc closes it'; Steps = 'press 210,259 3500; kb:esc,wait:2'; LogRx = @('overlay: connect form, row', 'overlay: closed \(cancelled\)'); Buttons = @('1B76', '1B77', '1B7A') }
     )
 }

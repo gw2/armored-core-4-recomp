@@ -2576,7 +2576,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     // between them chooses the value shown, as A does.)
     const bool split_popup = Load32(base, dialog) == 0x82044628 && Load32(base, dialog + 0x1C) == 18 && hit.right - hit.left > 300.0f &&
                              hit.right - hit.left < 340.0f && (mx - hit.left < 45.0f || hit.right - mx < 45.0f);
-    // (KEYBOARD CONFIGURATION's key rows, 0x2441 to 0x2446, are wide but press A to change the key, not Left / Right: found by the menu test suite.)
+    // (KEYBOARD CONFIGURATION's key rows, 0x2441 to 0x2446, are wide but a click asks for the new key, not Left / Right: found by the menu test suite.)
     const bool key_row = hit.id >= 0x2441 && hit.id <= 0x2446;
     const bool row = (hit.right - hit.left > 405.0f && !key_row) || hit.id == 0x1399 || hit.id == 0x139A || split_popup;
     const bool slider = hit.right - hit.left > 900.0f;
@@ -2666,8 +2666,9 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       // press from outside the game's own input handling now and then (the direct press crashed the game with a write to guest 0x3
       // or 0x4 in the TEST's pause menu), so the control is focused and A is queued. Found by the menu test suite.
       focus(hit.id, hit.control);
-      QueueKey(kKeyConfirm);  // (the game takes it in its own input handling)
-      if (log) REXLOG_INFO("[ac4] mouse menu: pressed {:X} with A to the dialog", hit.id);
+      // (KEYBOARD CONFIGURATION's rows take START, the keyboard's Enter there; A does nothing on them)
+      QueueKey(key_row ? kKeyStart : kKeyConfirm);  // (the game takes it in its own input handling)
+      if (log) REXLOG_INFO("[ac4] mouse menu: pressed {:X} with {} to the dialog", hit.id, key_row ? "START" : "A");
     } else if (key == kKeyConfirm && PlausibleGuestPointer(hit.control) && Load32(base, hit.control) == kButtonVtable &&
         PlausibleGuestPointer(Load32(base, hit.control + 0xC))) {
       // What A does on a button: its owner presses the control with its id (the same call, no pad involved).

@@ -2,6 +2,10 @@
 
 #pragma once
 
+// While true, reads of a controller on this thread leave the keyboard emulation out (the on-screen keyboard and the ONLINE forms
+// read the PC keyboard themselves: ac4_hooks.cpp, XamInputGetState).
+void Ac4SetKeyboardAside(bool aside);
+
 #include <filesystem>
 #include <memory>
 

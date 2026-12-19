@@ -30,6 +30,7 @@
 #include "ac4_hooks.h"
 #include "ac4_keyboard.h"
 #include "ac4_control_menu.h"
+#include "ac4_controllers.h"
 #include "ac4_keys_menu.h"
 #include "ac4_mouse_menu.h"
 #include "ac4_online.h"
@@ -690,7 +691,17 @@ REX_HOOK_RAW(sub_8258A5F8) {
   Ac4CrashLogInstall();
   const uint32_t state = ctx.r4.u32;
   const uint32_t user = ctx.r3.u32;
+  // While the on-screen keyboard or an ONLINE form is open it reads the PC keyboard itself: the keyboard emulation is left out of this read,
+  // or each key would act twice, typed and as its pad button (Backspace typed and B closed the keyboard). With no pad connected the
+  // game is told of an idle one, not of one pulled out.
+  const bool typing = Ac4KeyboardOpen();
+  Ac4SetKeyboardAside(typing);
   __imp__sub_8258A5F8(ctx, base);
+  Ac4SetKeyboardAside(false);
+  if (typing && user == 0 && state && ctx.r3.u32 != 0) {
+    std::memset(base + state, 0, 16);
+    ctx.r3.u64 = 0;
+  }
   Ac4LogUser("InputGetState", user, ctx.r3.u64);
   // (diagnostic: did the game get player 2's buttons? Split-screen's SYSTEM page has not always closed on their B)
   if (user == 1 && state && ctx.r3.u32 == 0) {

@@ -18,6 +18,9 @@ void Ac4CreateKeyboardOverlay(rex::ui::ImGuiDrawer* drawer, rex::ui::ImmediateDr
 
 // True while the keyboard is up. The menus' mouse handling and pad injection stand down meanwhile.
 bool Ac4KeyboardActive();
+// True only while it is open (not for the moment after, until the closing button is let go). The overlay then reads the PC keyboard
+// and mouse itself, so their emulation of the pad must not press buttons in it as well.
+bool Ac4KeyboardOpen();
 
 // Called from the pad read (XamInputGetState): while the keyboard is up, the pad's buttons go to it and the game sees none.
 // `state` is the guest XINPUT_STATE (wButtons at +4, big-endian).
