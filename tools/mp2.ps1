@@ -211,10 +211,14 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         Start-Sleep -Seconds 3
         "both ready, START pressed"
         if ($Fight) {   # (held from now: Nav-PadHold -InMatch starts the hold itself the moment both copies are in the match)
-            foreach ($n in 1, 2) { Nav-PadHold $n '0 32767 0 0 0 0' @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'match over' -InMatch -Seconds 330 -Then "0 0 0 0 0 0 $(if ($n -eq 1) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder' })" -After 43 }
-            # (they walk until they stand in front of each other, 43 s, and fire there: A both weapons, B one (the shoulder buttons, as the test save has them), so that two equal ACs do not
-            # destroy each other at once. Until 2026-12-19 the triggers were held, which only boost: nobody fired, and the match ended when a
-            # pilot had walked off the battlefield)
+            foreach ($n in 1, 2) {
+                $fire = if ($n -eq 1) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder' }
+                Nav-PadHold $n '0 32767 0 0 0 0' @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'match over' -InMatch -Seconds 330 -Then "0 0 0 0 0 0 $fire pulse @34; 0 0 0 0 0 0 A,X @0.35; 0 0 0 0 0 0 @1.5; 0 0 0 0 0 0 $fire pulse" -After 43
+            }
+            # (they walk until they stand in front of each other, 43 s, and fire there: A both weapons, B one (the shoulder buttons, as the test
+            # save has them), so that two equal ACs do not destroy each other at once; after 34 s, when the ammunition is gone, A and X bring
+            # out the other weapons. Until 2026-12-19 the triggers were held, which only boost: nobody fired, and the match ended when a pilot
+            # had walked off the battlefield)
             "both pads: forward, then standing and firing"
         }
         if ($Result) {   # (the match to its end: both must have played it, with one winner; tools\ac4_match_check.ps1)

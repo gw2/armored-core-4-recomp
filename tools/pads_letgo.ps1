@@ -4,8 +4,9 @@
 # that started it has stopped or failed. A held stick and triggers therefore never go through a menu on their own.
 # Without InMatch: State is held from the start (it was written by Nav-PadHold) until Pattern or Seconds.
 param([int]$Pad, [string]$State = '', [string]$Logs = '', [string]$Pattern = '', [string]$InMatch = '', [int]$Seconds = 180, [string]$PadsDir, [string]$Then = '', [double]$After = 0)
-# -Then, -After: that many seconds after the battle has begun (the first "state: match AP" line) State gives way to Then, whose buttons are
-# pressed and let go over and over: a weapon held since before BATTLE START does not fire.
+# -Then, -After: that many seconds after the battle has begun (the first "state: match AP" line) State gives way to Then. Its buttons are
+# pressed and let go over and over when it ends in "pulse" (pads.ps1 does it): a weapon held since before BATTLE START does not fire. Then can be several, one after the other, each with
+# its seconds ("0 0 0 0 0 0 A,X pulse @34; 0 0 0 0 0 0 Y @0.3; 0 0 0 0 0 0 A,X pulse"); the last one stays.
 $logFiles = @($Logs -split '\|' | Where-Object { $_ })   # (one string, the paths with | between them)
 $file = Join-Path $PadsDir "$Pad.hold"
 $nothing = '0 0 0 0 0 0'
@@ -39,7 +40,7 @@ function Read-State([string]$path) {
 }
 $since = @{}; foreach ($l in $logFiles) { $since[$l] = (Get-Item $l -ErrorAction SilentlyContinue).Length }
 $start = (Get-Item $file -ErrorAction SilentlyContinue).LastWriteTimeUtc
-$holding = -not $InMatch; $pressed = $false; $fighting = $false
+$holding = -not $InMatch; $fighting = ''
 Add-Content (Join-Path $PadsDir 'letgo.log') "$(Get-Date -Format HH:mm:ss.fff) pad $Pad watching (in match: [$InMatch], over: [$Pattern], logs: $($logFiles.Count))" -ErrorAction SilentlyContinue
 for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end; Start-Sleep -Milliseconds 200) {
     if (-not $InMatch -and (Get-Item $file -ErrorAction SilentlyContinue).LastWriteTimeUtc -ne $start) { exit }   # (held anew since: not ours)
@@ -51,10 +52,9 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end; Start-Sleep -M
         if ($in -and -not $holding) { Write-Hold $State 'in the match'; $holding = $true }
         elseif (-not $in -and $holding) { Write-Hold $nothing 'a menu'; $holding = $false }
         if ($in -and $holding -and $Then -and $script:begun -and ((Get-Date) - $script:begun).TotalSeconds -ge $After) {
-            $pressed = -not $pressed
-            $what = if ($pressed) { $Then } else { $nothing }
-            if (-not $fighting) { $fighting = $true; Write-Hold $what 'stands and fires' }
-            else { $script:wrote = $what; try { Set-Content $file $what -ErrorAction Stop } catch { $script:wrote = (Get-Content $file -ErrorAction SilentlyContinue) -join '' } }
+            $t = ((Get-Date) - $script:begun).TotalSeconds - $After; $now = ''
+            foreach ($part in ($Then -split ';')) { $q = $part -split '@'; $now = $q[0].Trim(); if ($q.Count -lt 2 -or $t -lt [double]$q[1]) { break }; $t -= [double]$q[1] }
+            if ($now -ne $fighting) { $fighting = $now; Write-Hold $now 'stands and fires' }
         }
     }
 }

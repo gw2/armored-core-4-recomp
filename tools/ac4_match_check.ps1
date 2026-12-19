@@ -67,6 +67,7 @@ function Ac4-MatchResult([string]$LogA, [string]$LogB, [int]$Minutes = 6, [int[]
     foreach ($c in @(@('A', $LogA), @('B', $LogB))) { if (-not (& $has $c[1] 'picture: gameplay')) { "$($c[0]) never showed the match" } }
     $a = Ac4-ReadResult $LogA; $b = Ac4-ReadResult $LogB
     foreach ($r in @(@('A', $a), @('B', $b))) { if ($r[1]) { Write-Host "  $($r[0])'s result: $($r[1].Outcome), AP $($r[1].Ap), $($r[1].Kills) destroyed, $($r[1].Seconds) s" } }
-    Ac4-JudgeResults $a $b
-    Ac4-JudgeFight (Ac4-ReadAp $LogA) (Ac4-ReadAp $LogB)
+    $wrong = @(Ac4-JudgeResults $a $b) + @(Ac4-JudgeFight (Ac4-ReadAp $LogA) (Ac4-ReadAp $LogB))
+    if ($wrong.Count) { $t = Get-Date -Format HHmmss; Copy-Item $LogA "$PSScriptRoot\..\work\bad_match_${t}_A.log"; Copy-Item $LogB "$PSScriptRoot\..\work\bad_match_${t}_B.log" }   # (for the cause: the next start of the game deletes them)
+    $wrong
 }

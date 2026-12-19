@@ -5,7 +5,8 @@
 #
 # In the folder (work\pads):  slots.txt   the number of each pad, one per line: which controller a copy has to listen to (10 and up; -Real: the XInput slot)
 #                             <n>.press   "Button ms": pressed once, then the file is gone
-#                             <n>.hold    "LX LY RX RY LT RT [Button,Button]": held until it changes (sticks -32768..32767, triggers 0..255)
+#                             <n>.hold    "LX LY RX RY LT RT [Button,Button [pulse]]": held until it changes (sticks -32768..32767, triggers 0..255);
+#                                         pulse: the buttons are pressed for 0.2 s and let go for 0.2 s, over and over
 #                             quit        ends it
 #   -Owner <pid>  the script the pads are for: once that process is gone the pads quit by themselves (a test that failed,
 #                 was stopped or forgot to stop them holds no controller slot afterwards). 0: only "quit" ends them.
@@ -43,7 +44,12 @@ try {
                     $want = @(if ($v.Count -gt 6) { $v[6] -split ',' })
                     foreach ($b in @($p.Buttons) + $want) { if ($b) { $p.Pad.Button($b, ($want -contains $b)) } }
                     $p.Buttons = $want; $p.Held = $hold
+                    $p.Pulse = $v.Count -gt 7 -and $v[7] -eq 'pulse'; $p.Down = $true
                 }
+            }
+            if ($p.Pulse) {
+                $down = [int]([math]::Floor([Environment]::TickCount / 200)) % 2 -eq 0
+                if ($down -ne $p.Down) { foreach ($b in $p.Buttons) { $p.Pad.Button($b, $down) }; $p.Down = $down }
             }
         }
         Start-Sleep -Milliseconds 25
