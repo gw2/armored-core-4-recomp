@@ -20,7 +20,6 @@ $log = "$dir\copy.log"; Remove-Item $log -ErrorAction SilentlyContinue
 $env:NAV_LOG = $log; $script:Ac4Log = $log
 function Lines { @(Get-Content $log -ErrorAction SilentlyContinue) }
 function Since([int]$n, [string]$pat) { @(Lines | Select-Object -Skip $n | Where-Object { $_ -match $pat }) }
-$cursor = [Windows.Forms.Cursor]::Position
 try {
     $slots = @(Nav-PadsStart 1)
     # First the control: a copy WITHOUT test input does take those posted messages (so "nothing happens" below means something)
@@ -56,6 +55,7 @@ try {
     $n = @(Lines).Count
     $c = Nav-ClientPoint 640 400
     Nav-Input @("move $($c[0]) $($c[1])", 'click left') | Out-Null
+    $at = [Windows.Forms.Cursor]::Position; $rc = Nav-Rect   # (the real pointer, right after the test's own went there)
     $end = (Get-Date).AddSeconds(8); while (-not (Since $n 'title=1F[4-9A-F]').Count -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 200 }
     Check 'the test input''s move reaches the game' ((Since $n 'mouse menu: window move').Count -gt 0)
     Check 'the test input''s click passes PRESS START to the title menu' ((Since $n 'title=1F[4-9A-F]').Count -gt 0)
@@ -65,8 +65,9 @@ try {
     Nav-Strokes 's' | Out-Null   # (S: the left stick down, the keyboard emulation's default)
     $end = (Get-Date).AddSeconds(4); while ((Ac4-Title) -eq $was -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 150 }
     Check 'the test input''s key (S, the left stick) moves the title menu''s highlight' ((Ac4-Title) -and (Ac4-Title) -ne $was) "was $was, now $(Ac4-Title)"
-    $now = [Windows.Forms.Cursor]::Position
-    Check 'the person''s pointer was never moved' ($now.X -eq $cursor.X -and $now.Y -eq $cursor.Y) "before $cursor, after $now"
+    # (the person may be using their mouse meanwhile: the real pointer must not be where the test's went, not that it stood still)
+    $there = @(($rc.L + $c[0]), ($rc.T + $c[1]))
+    Check 'the person''s pointer was not moved to where the test''s went' ([math]::Abs($at.X - $there[0]) -gt 2 -or [math]::Abs($at.Y - $there[1]) -gt 2) "the pointer is at $at, the test's went to $there"
 } catch { Check 'the check ran' $false "$_" }
 finally { Nav-Stop; Nav-PadsStop }
 ""

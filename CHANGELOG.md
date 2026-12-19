@@ -12,6 +12,16 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch ac4-keyboard-tests)
+
+- Fixed: on the ONLINE forms and the on-screen keyboard every key of the PC keyboard acted twice, as itself and as its pad button
+  (Backspace deleted a letter and closed the keyboard, Up moved two rows). While one is open the keys only type and move; a pad works
+  as before. Where nothing is typed, W A S D move too, and Backspace and R go back.
+- Fixed: KEYBOARD CONFIGURATION left the highlight on a hidden row when the new group had fewer rows; it goes to the last row shown.
+- Fixed: a mouse click on a key row of KEYBOARD CONFIGURATION did nothing; it asks for the new key, as Enter does.
+- Tests: keyboard groups in the menu suite (`run_tests.ps1 -Menus -Keyboard`), 152 cases on each copy's own keyboard, all passed on
+  2026-12-18. The key change, a known gap until now, is one of them. `NoLogRx` in the cases file was never checked; now it is.
+
 ## Not released yet (branch system-link-broadcast)
 
 - **SYSTEM LINK finds a match by the LAN's broadcast** when a copy has its own LAN address (`ac4_net_ip`) and no peer list, and a
