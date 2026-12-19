@@ -2864,6 +2864,15 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       const auto it = g_bar_helpers.find((uint32_t(total) << 16) | (uint32_t(window - 1) & 0xFFFF));
       if (it != g_bar_helpers.end()) helper = it->second;
     }
+    // Only this list's own bar: the bar is part of the list (after its list object) or of the dialog that holds the list (the list at
+    // +0x138, the bar at +0x13C). A bar remembered from a screen that has closed since is freed memory: the mission menu coming back
+    // from SCHEMATICS with the pointer on a mission crashed on it, until the game had drawn the new list once. Found by the menu test suite.
+    if (helper) {
+      const bool in_list = helper > scroll_obj && helper - scroll_obj < 0xA00;
+      const bool in_dialog = helper == dialog + 0x13C && Load32(base, dialog + 0x138) + 0x30 == scroll_obj;
+      if (log) REXLOG_INFO("[ac4] mouse menu: scroll bar {:X} of list {:X} ({} rows, {} shown): {}", helper, scroll_obj, total, window, in_list ? "in the list" : in_dialog ? "in the dialog" : "not this list's, left alone");
+      if (!in_list && !in_dialog) helper = 0;
+    }
     if (total > window && window > 0 && PlausibleGuestPointer(helper)) {
       const int32_t denom = total - (window - 1), range = total - window;
       ctx.r3.u64 = helper;

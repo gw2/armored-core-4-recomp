@@ -516,6 +516,19 @@ function Boot {
     return $false
 }
 
+# A crashed copy keeps its window and its process, frozen, so it looks like a game that does not answer: its log says it ("crash: ...").
+# Every crash fails the run (the list below is counted at the end; a second try that passes does not take it back), its log is kept, and the
+# game is started again for the groups after it.
+$script:crashes = New-Object System.Collections.Generic.List[string]
+function Crash-Line { $m = @(ReadLog | Where-Object { $_ -match '\[ac4\] crash: ' }) | Select-Object -First 1; if ($m) { return ($m -replace '^.*\[ac4\] crash: ', '').Trim() }; return '' }
+function Restart-Crashed([string]$line) {
+    $n = $script:crashes.Count + 1
+    $keep = "$root\work\crash_$(if ($Worker) { "w$Worker" } else { 'w0' })_$n.log"; Copy-Item $log $keep -Force -ErrorAction SilentlyContinue
+    $script:crashes.Add("$($script:groupName): $line")
+    Say "    FAIL  (the game crashed: $line; its log: work\$(Split-Path $keep -Leaf); starting it again, launch $($script:launches + 1))"
+    return [bool](Boot)
+}
+
 # Back to the mission menu (the hub) in the game as it is, with B: a group that failed or got lost is recovered so, never by
 # starting the game again. The game is started again only when it has closed (a crash), and that is said in the results.
 function Recover-Hub {
@@ -740,14 +753,17 @@ while ($gi -lt @($groups).Count) {
                 Add-Content -Path "$env:MENU_CASE_LOG\cases_$(if ($Worker) { $Worker } else { 1 }).txt" -Value (@("=== $($g.Name) || $($c.Name) || $(if ($ok) { 'ok' } else { 'FAIL' })") + $mine) -Encoding utf8
             }
             $results.Add([pscustomobject]@{ G = $g.Name; C = $c.Name; Ok = ($ok -or $known) })
+            if (Crash-Line) { break }
         }
     }
     Pad2-Off
     $script:sinceBoot = $true   # (also after a planned restart inside the group: its cases have run on that start)
-    if ($g.Leave) { Run-Steps $g.Leave }
-    if ($g.LeaveTo) { if (-not (Back-To $g.LeaveTo 9)) { Say "    (could not get back to $($g.LeaveTo))" } }
+    if ($g.Leave -and -not (Crash-Line)) { Run-Steps $g.Leave; Start-Sleep -Milliseconds 700 }   # (a crash on the way out is in the log a moment later)
+    if ($g.LeaveTo -and -not (Crash-Line)) { if (-not (Back-To $g.LeaveTo 9)) { Say "    (could not get back to $($g.LeaveTo))" } }
     # back at the hub? If not, start the game over so one broken group does not take the rest with it.
     Start-Sleep -Milliseconds 400
+    $crash = Crash-Line
+    if ($crash) { if (-not (Restart-Crashed $crash)) { Say "    (the game did not start again: the rest of the run is not done)"; break } }
     # (a keyboard group is left as it is, perhaps with the pad ignored: whatever comes next starts the game again first, see above)
     if (-not $script:logPad -and ($g.Leave -or $g.LeaveTo -or $g.Enter)) {
         if ((Last-Buttons) -notmatch '(^|\s)BC2@' -and $gi -lt @($groups).Count - 1) {   # (nothing to restart for after the last group)
@@ -772,6 +788,8 @@ while ($gi -lt @($groups).Count) {
     $gi++
 }
 
+foreach ($x in $script:crashes) { $results.Add([pscustomobject]@{ G = $x; C = '(crash)'; Ok = $false }) }
+if ($script:crashes.Count) { Say "`n$($script:crashes.Count) crashes of the game (each one is a failure):"; foreach ($x in $script:crashes) { Say "    $x" } }
 $fail = @($results | Where-Object { -not $_.Ok }).Count
 if ($flaky.Count) { Say "`n$($flaky.Count) groups failed the first time and passed the second (flaky: timing in the menus or the suite):"; foreach ($f in $flaky) { Say "    $f" } }
 if ($knownList.Count) { Say "`n$($knownList.Count) known bugs (written down in the cases, not counted as failures):"; foreach ($k in $knownList) { Say "    $k" } }
