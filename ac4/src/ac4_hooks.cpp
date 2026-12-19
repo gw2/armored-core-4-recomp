@@ -7,6 +7,7 @@
 // frame back to its real proportions, then restore the configured mode.
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -677,6 +678,8 @@ REX_HOOK_RAW(sub_82380180) {
   }
 }
 
+REXCVAR_DEFINE_BOOL(ac4_log_pad, false, "AC4", "Testing: log player 1's controller, as the game reads it, whenever it changes (keyboard tests)");
+
 // sub_8258A5F8(user, state): XamInputGetState. wButtons is a big-endian word
 // at offset 4 of the state; X is 0x4000.
 void Ac4LogUser(const char* call, uint32_t user, uint64_t result);
@@ -694,6 +697,19 @@ REX_HOOK_RAW(sub_8258A5F8) {
     static std::atomic<uint16_t> last_two{0};
     const uint16_t buttons = uint16_t(base[state + 4] << 8 | base[state + 5]);
     if (last_two.exchange(buttons) != buttons) REXLOG_INFO("[ac4] pad 2 buttons {:04X}", buttons);
+  }
+  // (testing, ac4_log_pad: what player 1's controller, the keyboard emulation included, gives the game, one line for each change; the
+  // sticks as -1, 0 or 1. The keyboard tests read which input a key gives from it, also in a mission.)
+  if (user == 0 && state && ctx.r3.u32 == 0 && REXCVAR_GET(ac4_log_pad)) {
+    auto axis = [&](uint32_t o) { const int16_t v = int16_t(base[state + o] << 8 | base[state + o + 1]); return v > 16000 ? 1 : v < -16000 ? -1 : 0; };
+    const std::array<int, 7> now = {base[state + 4] << 8 | base[state + 5], base[state + 6] > 100, base[state + 7] > 100, axis(8), axis(10), axis(12), axis(14)};
+    static std::mutex pad_mutex;
+    static std::array<int, 7> last{};
+    std::lock_guard<std::mutex> lock(pad_mutex);
+    if (now != last) {
+      last = now;
+      REXLOG_INFO("[ac4] state: pad buttons={:04X} lt={} rt={} l={},{} r={},{}", now[0], now[1], now[2], now[3], now[4], now[5], now[6]);
+    }
   }
   {
     const Ac4KeepRegisters keep(ctx);  // (the read's result is in r3)

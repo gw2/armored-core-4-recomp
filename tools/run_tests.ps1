@@ -28,8 +28,8 @@
 #                 exactly when); the output, the status window and results.txt say Short or Full and why
 #     -Short      the short menu suite, whatever the automatic pick above says (not with -Full)
 #     -Only <regex>   of the tests picked, only those whose name matches
-#     -Mouse, -Keyboard   the menu suite's mouse tests too (-WithMouse; off unless asked for: they move the real mouse). The
-#                 suite has no keyboard tests: -Keyboard is taken and changes nothing.
+#     -Mouse, -Keyboard   the menu suite's mouse tests / keyboard groups too (-WithMouse, -WithKeyboard; off unless asked for). They
+#                 use each copy's own mouse and keyboard: the real ones are never moved or pressed.
 #     -ServerName <name>  the matchmaking server for the online tests (default acmp.duckdns.org, over HTTPS)
 #     -ShowTotals each test's total, counted as a run counts it before it starts (tools\test_counts.ps1), and stop
 #     -List       what would run, and how, and stop          -NoWindow   no status window (the console only)
@@ -81,7 +81,7 @@ $bothInLobby = { param($code, $text)
     if ($text -notmatch 'both ready') { $why += 'the match was not started' }
     $why -join '; ' }
 $passLines = { param($code, $text) $f = @($text -split "`n" | Where-Object { $_ -match '^FAIL' }); if ($f.Count) { $f -join '; ' } elseif ($text -match '(?m)^PASS') { '' } else { 'no PASS line' } }
-$menuArgs = @(); if ($Mouse) { $menuArgs += '-WithMouse' }; if ($Copies -eq 2) { $menuArgs += '-Copies', '2' }
+$menuArgs = @(); if ($Mouse) { $menuArgs += '-WithMouse' }; if ($Keyboard) { $menuArgs += '-WithKeyboard' }; if ($Copies -eq 2) { $menuArgs += '-Copies', '2' }
 $none = { param($what) { "no $what test in Armored Core 4 yet" }.GetNewClosure() }
 $tests = @(
     # (Total: how many results the test gives, counted from the test itself before the run starts; Rule: how its results are read
@@ -90,7 +90,7 @@ $tests = @(
     @{ Name = 'ownpad'; Row = 'Core'; On = $OwnPad; File = 'tools\own_pad_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\own_pad_test.ps1' } }
     @{ Name = 'testinput'; Row = 'Core'; On = $TestInput; File = 'tests\test_input_check.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\test_input_check.ps1' } }
     @{ Name = 'menus'; Row = 'Menus'; On = $Menus; File = 'tools\menu_suite.ps1'; Args = $menuArgs; Pass = $byExit; Game = $true; Rule = 'suite'
-       Total = { @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\menu_suite.ps1" -List @($script:suitePick) | Where-Object { $_ -match '^\s{4}\S' }).Count } }
+       Total = { @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\menu_suite.ps1" -List @($script:suitePick) @(if ($Keyboard) { '-WithKeyboard' }) | Where-Object { $_ -match '^\s{4}\S' }).Count } }
     @{ Name = 'skipintro'; Row = 'Menus'; On = $SkipIntro; File = 'tools\skip_intro_test.ps1'; Args = @('-Part', 'on'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\skip_intro_test.ps1' @('-Part', 'on') } }
     @{ Name = 'skipintro-off'; Row = 'Menus'; On = $SkipIntro; File = 'tools\skip_intro_test.ps1'; Args = @('-Part', 'off'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\skip_intro_test.ps1' @('-Part', 'off') } }
     @{ Name = 'online'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-NoForm', '-Server', $ServerName, '-Ready'); Pass = $bothInLobby; Game = $true; Rule = 'state'; Total = { 1 } }
@@ -122,7 +122,7 @@ if ($menusRun) {
     # (RUN_TESTS_CHANGED, RUN_TESTS_NOW: the self-tests' changed files, "a|b" or "-" for none, and time, "yyyy-MM-dd HH:mm:ss")
     $ch = if ($env:RUN_TESTS_CHANGED) { @{ Files = @(($env:RUN_TESTS_CHANGED -split '\|') | Where-Object { $_ -and $_ -ne '-' }); Error = '' } } else { Get-BranchChanges $root }
     $now = if ($env:RUN_TESTS_NOW) { [datetime]::ParseExact($env:RUN_TESTS_NOW, 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture) } else { Get-Date }
-    $script:menuScope = Get-MenuScope -FullAsked:$Full -OtherInputs (@(if ($Mouse) { 'mouse' }) -join '') -Changed $ch.Files -ChangeError $ch.Error -Patterns $menuPaths -Runs @(Read-FullRuns $script:fullRuns) -Now $now
+    $script:menuScope = Get-MenuScope -FullAsked:$Full -OtherInputs (@(if ($Mouse) { 'mouse' }; if ($Keyboard) { 'keyboard' }) -join ' and ') -Changed $ch.Files -ChangeError $ch.Error -Patterns $menuPaths -Runs @(Read-FullRuns $script:fullRuns) -Now $now
     if ($Short) {   # (-Short: the short suite, asked for: it overrides the automatic pick)
         if ($Full) { throw 'give -Short or -Full, not both' }
         $script:menuScope = @{ Scope = 'Short'; Why = 'asked for with -Short' }

@@ -77,11 +77,13 @@ class Ac4DeviceAssignment final : public rex::input::DeviceAssignment {
     if (const int32_t pad = REXCVAR_GET(ac4_test_pad); pad >= 0) {
       constexpr uint32_t kXInput = 0x58490000;  // ("XI", then the slot)
       out.clear();
-      if (user_index == 0) out.push_back(static_cast<rex::input::DeviceId>(kXInput + uint32_t(pad)));
+      // (INPUT DEVICE on KEYBOARD ignores controllers: the test's pad too)
+      const bool pads = !g_keyboard_only.load(std::memory_order_relaxed);
+      if (user_index == 0 && pads) out.push_back(static_cast<rex::input::DeviceId>(kXInput + uint32_t(pad)));
       // (a copy with its own test mouse and keyboard, ac4_test_input, has the keyboard emulation as player 1 too: the real keyboard
       // never reaches it, only the test's)
       if (user_index == 0 && Ac4TestInputOn()) out.insert(out.end(), synthetic_.begin(), synthetic_.end());
-      if (const int32_t pad2 = REXCVAR_GET(ac4_test_pad2); user_index == 1 && pad2 >= 0)
+      if (const int32_t pad2 = REXCVAR_GET(ac4_test_pad2); user_index == 1 && pad2 >= 0 && pads)
         out.push_back(static_cast<rex::input::DeviceId>(kXInput + uint32_t(pad2)));
       return;
     }

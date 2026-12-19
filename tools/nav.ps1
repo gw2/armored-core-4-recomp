@@ -299,6 +299,8 @@ function Nav-Launch([string[]]$GameArgs = @()) {
         foreach ($o in @('--fullscreen=false', '--window_width=1152', '--window_height=648', '--log_level=debug', '--gpu_plugin=xenos',
                          '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', '--mnk_mode=false')) {
             $name = ($o -split '=')[0]
+            # (a planned restart keeps the settings the copy saved: INPUT DEVICE is then the file's, not this default)
+            if ($name -eq '--mnk_mode' -and $env:NAV_KEEP_DATA -and (Select-String -Path "$data\ac4.toml" -Pattern '^\s*mnk_mode\s*=' -Quiet -ErrorAction SilentlyContinue)) { continue }
             if (-not @($GameArgs | Where-Object { $_ -like "$name=*" }).Count) { $GameArgs += $o }
         }
     }
@@ -470,12 +472,31 @@ function Nav-ClientPoint([double]$x, [double]$y) {
 # The key names of Nav-Keys' kb: items as SDL names (what the test input takes).
 $script:SdlKey = @{ enter = 'Return'; space = 'Space'; backspace = 'Backspace'; esc = 'Escape'; tab = 'Tab'; up = 'Up'; down = 'Down'; left = 'Left'; right = 'Right' }
 1..12 | ForEach-Object { $script:SdlKey["f$_"] = "F$_" }
+$script:SdlKey.shift = 'Left Shift'; $script:SdlKey.ctrl = 'Left Ctrl'; $script:SdlKey.alt = 'Left Alt'
+$script:MouseKey = @{ lmb = 'left'; rmb = 'right'; mmb = 'middle' }   # (the mouse buttons, which keys of the game can be bound to)
 function Nav-Strokes([string]$Keys) {
     if (Nav-InputDir) {   # (the copy's own keyboard: the window need not be in front, and no real key is pressed)
         $lines = @('focus')
         foreach ($item in $Keys.Split(',')) {
             $k = $item.Trim().ToLower()
             if ($k -like 'wait:*') { $lines += "wait $([int]([double]$k.Substring(5) * 1000))"; continue }
+            if ($script:MouseKey.ContainsKey($k)) { $lines += "click $($script:MouseKey[$k])", 'wait 140'; continue }
+            if ($k -like 'type:*') {   # (text typed as a person does: for each character its key and the character it makes)
+                foreach ($ch in $item.Trim().Substring(5).ToCharArray()) {
+                    $up = [char]::IsUpper($ch)
+                    if ($up) { $lines += 'keydown Left Shift' }
+                    $lines += "keydown $([string]$ch.ToString().ToUpper())", "text $ch", 'wait 60', "keyup $([string]$ch.ToString().ToUpper())"
+                    if ($up) { $lines += 'keyup Left Shift' }
+                    $lines += 'wait 100'
+                }
+                continue
+            }
+            if ($k -match '^(\w+)\+(.+)$') {   # (a key with another held: "shift+up", "w+space")
+                $kk = $Matches[2]; $mod = if ($script:SdlKey.ContainsKey($Matches[1])) { $script:SdlKey[$Matches[1]] } else { $Matches[1].ToUpper() }
+                $kn = if ($script:SdlKey.ContainsKey($kk)) { $script:SdlKey[$kk] } elseif ($kk.Length -eq 1) { $kk.ToUpper() } else { $null }
+                if (-not $kn) { "unknown key '$item'"; continue }
+                $lines += "keydown $mod", 'wait 60', "key $kn", 'wait 60', "keyup $mod", 'wait 140'; continue
+            }
             $n = if ($script:SdlKey.ContainsKey($k)) { $script:SdlKey[$k] } elseif ($k.Length -eq 1) { $k.ToUpper() } else { $null }
             if (-not $n) { "unknown key '$item'"; continue }
             $lines += "key $n", 'wait 140'

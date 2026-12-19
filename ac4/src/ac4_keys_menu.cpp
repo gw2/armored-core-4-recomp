@@ -48,6 +48,7 @@ REX_EXTERN(sub_82384198);  // play a menu sound(id)
 REX_EXTERN(sub_824A6FE0);  // dialog: find an object by name (ASCII)(dialog, name) -> object
 REX_EXTERN(sub_824A7B60);  // object: show (non-zero) or hide (0)(object, flag)
 
+REXCVAR_DECLARE(bool, ac4_log_state);
 REXCVAR_DEFINE_BOOL(ac4_mouse_look, false, "AC4",
                     "The mouse aims the camera (needs the keyboard on, see INPUT DEVICE). While it is on the right "
                     "stick keys are unassigned. Set on the KEYBOARD CONFIGURATION screen, CAMERA group");
@@ -361,6 +362,7 @@ void ShowAll(PPCContext& ctx, uint8_t* base) {
   if (!g_scratch || !g_dialog) return;
   const Group& group = Groups()[g_group];
   SetText(ctx, base, g_scratch + kScratchValueNames, group.name);
+  std::string shown;  // (for the menu test suite, ac4_log_state: the whole group as the screen shows it, in one line)
   for (int row = 1; row < kAc4KeysRowCount; ++row) {
     const int i = row - 1;
     const bool used = i < int(group.inputs.size());
@@ -379,7 +381,10 @@ void ShowAll(PPCContext& ctx, uint8_t* base) {
       else value = g_capturing == row ? u"PRESS A KEY" : Display(g_pending[FlatIndex(g_group, i)]);
     }
     SetText(ctx, base, g_scratch + kScratchValueNames + uint32_t(row) * 0x20, value);
+    if (used) shown += std::string(group.inputs[i].label) + " = " + std::string(value.begin(), value.end()) + "; ";
   }
+  if (REXCVAR_GET(ac4_log_state))
+    REXLOG_INFO("[ac4] keyboard keys: group {}: {}", std::string(group.name, group.name + std::char_traits<char16_t>::length(group.name)), shown);
   SetText(ctx, base, g_scratch + kScratchTypeName, u"KEYBOARD");
   // The keyboard keys that do these things now (the keys bound to the pad buttons the screen answers to).
   const std::u16string hints[5] = {

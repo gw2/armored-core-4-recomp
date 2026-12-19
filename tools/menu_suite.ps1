@@ -9,6 +9,8 @@
 #   powershell -File tools\menu_suite.ps1 -List           print the cases and stop
 #   powershell -File tools\menu_suite.ps1 -WithMouse      also the mouse tests (left out by default). They use the copy's own mouse
 #                                                         (--ac4_test_input, tools\nav.ps1 Nav-Input): the person's pointer is never moved
+#   powershell -File tools\menu_suite.ps1 -WithKeyboard   also the keyboard groups (Input = 'Keyboard' in the cases; left out by default). They use
+#                                                         the copy's own keyboard (--ac4_test_input too): no real key is pressed
 #   powershell -File tools\menu_suite.ps1 -CasesFile <f> the groups of another cases file (tests\menu_read.ps1: the reading pass that measures rows and pages)
 #   powershell -File tools\menu_suite.ps1 -Copies 2       two copies of the game at once, side by side, each with virtual pads of its own and a
 #                                                         folder of its own (%USERPROFILE%\ac4_test_w1 / _w2): one queue of the groups, each copy
@@ -22,7 +24,7 @@
 # Results go to work\menu_suite.txt, screenshots of failures to work\suite_<case>.png. The exit code is the number of failures.
 # The game's own FPS and animation make pixel checks fragile, so the suite reads the game's state and log, not the picture; a case
 # may take a screenshot ("Shot") for a person to look at afterwards.
-param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry, [switch]$Split, [switch]$WithMouse, [switch]$Short, [string]$CasesFile = '',
+param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry, [switch]$Split, [switch]$WithMouse, [switch]$WithKeyboard, [switch]$Short, [string]$CasesFile = '',
       [ValidateRange(1, 2)][int]$Copies = 1, [int]$Worker = 0, [int]$Workers = 1)
 
 $root = Split-Path $PSScriptRoot -Parent
@@ -44,6 +46,7 @@ function LogCount { return @(ReadLog).Count }
 # The cases.
 $groups = & $(if ($CasesFile) { $CasesFile } else { "$root\tests\menu_cases.ps1" })
 if ($Split) { $Only = '^SPLIT-SCREEN \(' }   # (the split-screen group alone)
+if (-not $WithKeyboard) { $groups = @($groups | Where-Object { $_.Input -ne 'Keyboard' }) }   # (the keyboard groups: only when asked for)
 if ($Only) { $groups = @($groups | ForEach-Object { $g = $_; if ($g.Name -match $Only) { $g } else { $c = @($g.Cases | Where-Object { $_.Name -match $Only }); if ($c) { $h = $g.Clone(); $h.Cases = $c; $h } } }) }
 if ($Short) { . "$PSScriptRoot\menu_scope.ps1"; $groups = @(Select-ShortGroups $groups) }
 # (SPLIT-SCREEN last: with two copies it is run only once the other copy has given its pad back, see Pad2-Start. The same order in both
@@ -56,7 +59,7 @@ if ($List) { foreach ($g in $groups) { "[$($g.Name)]"; foreach ($c in $g.Cases) 
 # creating its file, which only one can do. A group is the unit: its cases start from where the case before left the screen)
 if ($Copies -eq 2 -and -not $Worker) {
     $pass = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Workers', '2')
-    if ($Only) { $pass += '-Only', "`"$Only`"" }; if ($Short) { $pass += '-Short' }; if ($KeepRunning) { $pass += '-KeepRunning' }; if ($WithMouse) { $pass += '-WithMouse' }
+    if ($Only) { $pass += '-Only', "`"$Only`"" }; if ($Short) { $pass += '-Short' }; if ($KeepRunning) { $pass += '-KeepRunning' }; if ($WithMouse) { $pass += '-WithMouse' }; if ($WithKeyboard) { $pass += '-WithKeyboard' }
     if ($NoRetry) { $pass += '-NoRetry' }; if ($CasesFile) { $pass += '-CasesFile', "`"$CasesFile`"" }
     Remove-Item "$root\work\menu_queue" -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force "$root\work\menu_queue" | Out-Null
     $w = @(); $seen = @{}
@@ -287,6 +290,23 @@ function Run-Steps([string]$steps) {
             }
             if ((Last-State) -notmatch "\bfocus=$want\s*$") { $script:pressProblems += "padto:${want}: the focus did not get there ($((Last-State) -replace '^.*focus=', 'focus '))" }
         }
+        elseif ($s -like 'kb:*') {   # keys of the copy's own keyboard (tools\nav.ps1, Nav-Strokes): "kb:enter,wait:0.5,shift+up,type:abc"
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            foreach ($k in ($s.Substring(3) -split ',')) {
+                if ($k.Trim() -match '^wait:([\d.]+)$') { Start-Sleep -Milliseconds ([int]([double]$Matches[1] * 1000)); continue }
+                $bad = @(Nav-Strokes $k.Trim()); if ($bad.Count) { $script:pressProblems += "kb:${k}: $($bad -join '; ')" }
+            }
+        }
+        elseif ($s -match '^kbto:(\w+),([0-9A-F]+)$') {   # (a key again and again until that button has the highlight, as a player moves with the keyboard)
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $k = $Matches[1]; $want = [Convert]::ToInt32($Matches[2], 16)
+            for ($i = 0; $i -lt 16 -and (Pad-Focus @{ $want = 1 }) -ne $want; $i++) {
+                $was = Pad-Focus @{ $want = 1 }; Nav-Strokes $k | Out-Null
+                $e = (Get-Date).AddMilliseconds(1200); while ((Get-Date) -lt $e -and (Pad-Focus @{ $want = 1 }) -eq $was) { Start-Sleep -Milliseconds 30 }
+                Start-Sleep -Milliseconds 200
+            }
+            if ((Pad-Focus @{ $want = 1 }) -ne $want) { $script:pressProblems += ("kbto:{0}: the highlight did not get to {1:X} (it is on {2:X})" -f $k, $want, (Pad-Focus @{ $want = 1 })) }
+        }
         elseif ($s -like 'pad2:*') {   # keys of a second virtual pad (player 2: the split-screen's START, a second player's menus)
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             Pad2-Keys $s.Substring(5)
@@ -462,6 +482,7 @@ function Where-Now {
 # (The game's window is placed once by Nav-Launch, as soon as it exists: tools\nav.ps1, Nav-PlaceOnce.)
 $script:launches = 0
 function Boot {
+    $script:bootedWithPadLog = [bool]$script:logPad
     $script:sinceBoot = $false   # (nothing run on this start yet: see Fresh)
     Pad2-Off
     Nav-PadDisconnect   # (the game's boot plugs in its own pad in another process; it must be the first, player 1)
@@ -472,7 +493,7 @@ function Boot {
         Start-Sleep -Milliseconds 500
         Reset-Log   # (the boot makes the log anew; Windows may even give the new file the old one's creation time)
         $script:launches++
-        $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs (($gameArgs + ' ' + $script:gameArgsPads) -replace ' ', ',') 2>&1 | Out-String
+        $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs (($gameArgs + ' ' + $script:gameArgsPads + $(if ($script:logPad) { ' --ac4_log_pad=true' })) -replace ' ', ',') 2>&1 | Out-String
         Start-Sleep -Milliseconds 800
         if (-not (Nav-Game)) { continue }
         $end = (Get-Date).AddSeconds(25)
@@ -532,6 +553,16 @@ function Check-Case($c, [int]$from, [string]$stateBefore) {
     $saveDir = "$script:TestDir\B13EBABEBABEBABE\465307D6\00000001"
     foreach ($f in @($c.Exists)) { if (-not $f) { continue }; $e = (Get-Date).AddSeconds(8); while (-not (Test-Path "$saveDir\$f") -and (Get-Date) -lt $e) { Start-Sleep -Milliseconds 250 }; if (-not (Test-Path "$saveDir\$f")) { $problems += "no $f in the save folder" } }
     foreach ($f in @($c.Missing)) { if (-not $f) { continue }; $e = (Get-Date).AddSeconds(8); while ((Test-Path "$saveDir\$f") -and (Get-Date) -lt $e) { Start-Sleep -Milliseconds 250 }; if (Test-Path "$saveDir\$f") { $problems += "$f is still in the save folder" } }
+    # (Toml: what the game wrote to the copy's own settings file, e.g. @{ keybind_left_shoulder = '"Z"' }; '' = not in the file)
+    if ($c.Toml) {
+        $file = @(Get-Content "$script:TestDir\ac4.toml" -ErrorAction SilentlyContinue)
+        foreach ($k in $c.Toml.Keys) {
+            $line = @($file | Where-Object { $_ -match "^\s*$([regex]::Escape($k))\s*=" }) | Select-Object -Last 1
+            $have = if ($line) { ($line -replace '^[^=]*=\s*', '').Trim() } else { '' }
+            if ($have -cne [string]$c.Toml[$k]) { $problems += "ac4.toml: wanted $k = $($c.Toml[$k]), have: $have" }
+        }
+    }
+    foreach ($p in @($c.NoLogRx)) { if ($p -and $text -match $p) { $problems += "log has (rx): $p" } }
     if ($c.State) {
         $st = Last-State
         foreach ($k in $c.State.Keys) {
@@ -569,6 +600,7 @@ function Say([string]$s) { Write-Host $s; $summary.Add($s) }
 
 # (every way out stops this suite's pads, so none is left holding a controller slot: also an error, by the finally at the end)
 try {
+$script:logPad = -not @($groups | Where-Object { $_.Input -ne 'Keyboard' }).Count   # (only keyboard groups: the first start logs the controller already)
 if (-not $NoBoot) { if (-not (Boot)) { Say 'the game did not start'; Nav-PadsStop; exit 99 } }
 if (-not (Nav-Game)) { Say 'no game running'; Nav-PadsStop; exit 99 }
 $hub = Last-State
@@ -585,11 +617,14 @@ while ($gi -lt @($groups).Count) {
     if ($Worker -and -not $retry -and -not (Take-Group $gi)) { $gi++; continue }   # (the queue: another copy has this group)
     # (a group marked Fresh, the settings and save screens, checks exact values the save holds: it starts from the fresh test data, the
     # copy started again on its own folder as at the start of the run, unless nothing has run since the last start)
-    if ($g.Fresh -and $script:sinceBoot) {   # (a second try too: the first changed the save)
+    # (a keyboard group changes INPUT DEVICE and the keys: the group after it starts from the fresh test data too. While it runs the game
+    # also logs its controller, as the keys drive it)
+    $script:logPad = $g.Input -eq 'Keyboard'
+    if (($script:sinceBoot -and ($g.Fresh -or $script:logPad -or $script:afterKeys)) -or ($script:logPad -and -not $script:bootedWithPadLog)) {   # (a second try too: the first changed the save)
         Say "    (starting the game again on fresh test data for $($g.Name))"
         if (-not (Boot)) { Say "    (the game did not start again: the rest of the run is not done)"; break }
     }
-    $script:sinceBoot = $true
+    $script:sinceBoot = $true; $script:afterKeys = $script:logPad
     # (player 2's pad only while SPLIT-SCREEN runs: taken for it, given back after it; see Pad2-Start)
     $split = $g.Name -match '^SPLIT-SCREEN'
     if ($split -and $script:pad2Slot -lt 0 -and -not (Pad2-Start)) { Say "[$($g.Name)]"; Say "    FAIL  (could not enter the screen)  player 2's pad or the game's start failed"; $results.Add([pscustomobject]@{ G = $g.Name; C = '(enter)'; Ok = $false }); $gi++; continue }
@@ -687,11 +722,13 @@ while ($gi -lt @($groups).Count) {
         }
     }
     Pad2-Off
+    $script:sinceBoot = $true   # (also after a planned restart inside the group: its cases have run on that start)
     if ($g.Leave) { Run-Steps $g.Leave }
     if ($g.LeaveTo) { if (-not (Back-To $g.LeaveTo 9)) { Say "    (could not get back to $($g.LeaveTo))" } }
     # back at the hub? If not, start the game over so one broken group does not take the rest with it.
     Start-Sleep -Milliseconds 400
-    if ($g.Leave -or $g.LeaveTo -or $g.Enter) {
+    # (a keyboard group is left as it is, perhaps with the pad ignored: whatever comes next starts the game again first, see above)
+    if (-not $script:logPad -and ($g.Leave -or $g.LeaveTo -or $g.Enter)) {
         if ((Last-Buttons) -notmatch '(^|\s)BC2@' -and $gi -lt @($groups).Count - 1) {   # (nothing to restart for after the last group)
             Say "    (did not come back to the mission menu: $(Last-Buttons); going back with B)"
             if (-not (Recover-Hub)) { Say "    (could not get back to the mission menu: $(Last-Buttons); the rest of the run is not done)"; break }
@@ -705,7 +742,7 @@ while ($gi -lt @($groups).Count) {
         $results.RemoveRange($startCount, $results.Count - $startCount)
         Say "    ($gf failed: running the group once more)"
         $retry = $true
-        if (-not (Recover-Hub)) { Say "    (could not get back to the mission menu for the second try: $(Last-Buttons))"; break }   # (the same game, back at the hub: it is never started again for a retry)
+        if (-not $script:logPad -and -not (Recover-Hub)) { Say "    (could not get back to the mission menu for the second try: $(Last-Buttons))"; break }   # (the same game, back at the hub: it is never started again for a retry)
         continue
     }
     if ($retry -and $gf -eq 0) { $flaky.Add($g.Name) }

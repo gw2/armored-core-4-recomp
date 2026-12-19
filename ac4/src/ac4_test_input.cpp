@@ -126,8 +126,15 @@ void Button(Uint8 b, bool down) {
 void Key(const std::string& name, bool down) {
   const SDL_Scancode sc = SDL_GetScancodeFromName(name.c_str());
   if (sc == SDL_SCANCODE_UNKNOWN) { REXLOG_WARN("[ac4] test input: no key named '{}'", name); return; }
+  // (a held Shift, Ctrl or Alt goes with every key, as a real keyboard's does)
+  static SDL_Keymod mods = SDL_KMOD_NONE;
+  const SDL_Keymod mod = sc == SDL_SCANCODE_LSHIFT ? SDL_KMOD_LSHIFT : sc == SDL_SCANCODE_RSHIFT ? SDL_KMOD_RSHIFT
+                       : sc == SDL_SCANCODE_LCTRL ? SDL_KMOD_LCTRL : sc == SDL_SCANCODE_RCTRL ? SDL_KMOD_RCTRL
+                       : sc == SDL_SCANCODE_LALT ? SDL_KMOD_LALT : sc == SDL_SCANCODE_RALT ? SDL_KMOD_RALT : SDL_KMOD_NONE;
+  mods = SDL_Keymod(down ? mods | mod : mods & ~mod);
   SDL_Event e{};
   e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+  e.key.mod = mods;
   e.key.scancode = sc;
   e.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
   e.key.down = down;
