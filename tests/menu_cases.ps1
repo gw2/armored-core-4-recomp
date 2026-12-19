@@ -1117,12 +1117,16 @@ $at = { param($v) "state: value 232D $([regex]::Escape($v))\s*$" }
 # B asks "Apply changes to schematic?" (YES 6, NO 7, CANCEL 2). Applied, the next head is the one on the AC: back on the screen,
 # left on HEAD gives the head it had before.
 @{
-    Name = 'player paths: a part changed and applied'; Enter = 'press 1119,424 3500; press 180,234 3500'; EnterState = @{ garage_page = 0 }; LeaveTo = 'BC2'
+    Name = 'player paths: a part changed and applied'; Fresh = $true; Enter = 'press 1119,424 3500; press 180,234 3500'; EnterState = @{ garage_page = 0 }; LeaveTo = 'BC2'
+    # (the game says the part the picker shows and the part fitted: "state: part slot 0 shown <name> fitted <name>". Right only shows the next
+    # part, A fits it. The names are the test save's)
     Cases = @(
-        @{ Short = $true; Name = 'right on HEAD takes the next head'; Steps = 'wait 1500; pad:d,wait:1.5'; LogRx = 'state: value 3E8 \S'; State = @{ garage_focus = '3E8' }; Known = 'the game does not say which part a row holds yet: the part is drawn by the assembly scene, not by a label (2026-12-16)' }
+        @{ Short = $true; Name = 'right on HEAD shows the next head, and leaves the fitted one'; Steps = 'wait 1500; pad:d,wait:1.5'; LogRx = '(?m)state: part slot 0 shown GAN01-SS-H fitted SALAUX-HEAD\s*$'; State = @{ garage_focus = '3E8' } }
+        @{ Short = $true; Name = 'A fits it'; Steps = 'pad:space,wait:1.5'; LogRx = '(?m)state: part slot 0 shown GAN01-SS-H fitted GAN01-SS-H\s*$' }
         @{ Short = $true; Name = 'B asks to apply (YES first)'; Steps = 'pad:backspace,wait:2'; State = @{ focus = '6' } }
         @{ Short = $true; Name = 'YES applies it and leaves the screen'; Steps = 'pad:space,wait:3'; Buttons = @('FA0') }
-        @{ Short = $true; Name = 'back on the screen, left on HEAD gives the head it had before (the new one was kept)'; Steps = 'press 180,234 3500; wait 1500; pad:a,wait:1.5'; LogRx = 'state: value 3E8 \S'; Known = 'the game does not say which part a row holds yet: the part is drawn by the assembly scene, not by a label (2026-12-16)' }
+        @{ Short = $true; Name = 'back on the screen the new head is still the fitted one, and left shows the head before it'; Steps = 'press 180,234 3500; wait 1500; pad:a,wait:1.5'; LogRx = '(?m)state: part slot 0 shown SALAUX-HEAD fitted GAN01-SS-H\s*$' }
+        @{ Short = $true; Name = 'A fits the old head again, and YES keeps it'; Steps = 'pad:space,wait:1.5; pad:backspace,wait:2; pad:space,wait:3'; LogRx = '(?m)state: part slot 0 shown SALAUX-HEAD fitted SALAUX-HEAD\s*$'; Buttons = @('FA0') }
     )
 }
 # --- the keyboard (Input = 'Keyboard': only with -WithKeyboard; the copy's own keyboard, never a real key) ---

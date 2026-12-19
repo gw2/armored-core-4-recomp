@@ -596,6 +596,12 @@ function Check-Case($c, [int]$from, [string]$stateBefore) {
     return $problems
 }
 
+# Does the case check anything of the game's answer (its log, its state, its files)? tests\menu_scope_selftest.ps1 wants it of every case.
+function Case-Checks($c) {
+    if ($c.HoverAll -or $c.BackTo -or $c.NoStateChange -or ($null -ne $c.TopOpen)) { return $true }
+    foreach ($k in 'Log', 'LogRx', 'NoLog', 'NoLogRx', 'State', 'Buttons', 'ButtonsNot', 'Exists', 'Missing', 'Toml') { if (@($c[$k] | Where-Object { $_ }).Count) { return $true } }
+    return [bool]([string]$c.Steps -split ';' | Where-Object { $_.Trim() -match '^(until|kbto|padto|padovl|padkey):' -or $_.Trim() -eq 'restart' })   # (steps that fail by themselves when the game does not get there)
+}
 $script:marks = @{}
 $savedLogs = @{}
 $knownList = New-Object System.Collections.Generic.List[string]
@@ -717,9 +723,9 @@ while ($gi -lt @($groups).Count) {
                 if (-not $savedLogs[$keep]) { $savedLogs[$keep] = $true; Copy-Item $log $keep -Force -ErrorAction SilentlyContinue } }
             Say ("    {0}  {1}{4}{3}{2}" -f $(if ($ok) { 'ok  ' } elseif ($known) { 'KNOWN' } else { 'FAIL' }), $c.Name, $(if ($ok) { '' } else { "`n          " + ($problems -join "`n          ") }), $(if ($late -gt 1.5) { ('   (the game took {0:N1} s to answer)' -f $late) } else { '' }), $diffNote)
             if ($c.Show) { Say ("          buttons: " + (Last-Buttons)) }
-            # (MENU_CASE_LOG: a reading aid, not a check: the game's own [ac4] lines of each case that compares a picture, to replace
-            # that check with one on the log)
-            if ($env:MENU_CASE_LOG -and $regionSpec) {
+            # (MENU_CASE_LOG: a reading aid, not a check: the game's own [ac4] lines of each case that compares a picture, lets a click hit
+            # nothing or checks nothing, to give it a check on the log)
+            if ($env:MENU_CASE_LOG -and ($regionSpec -or $c.AllowMiss -or -not (Case-Checks $c))) {
                 $lines = @(ReadLog); $mine = @(if ($from -lt $lines.Count) { $lines[$from..($lines.Count - 1)] | Where-Object { $_ -match '\[ac4\]' -and $_ -notmatch 'window move|working on' } | ForEach-Object { ($_ -replace '^.*?\[ac4\] ', '').TrimEnd() } })
                 Add-Content -Path "$env:MENU_CASE_LOG\cases_$(if ($Worker) { $Worker } else { 1 }).txt" -Value (@("=== $($g.Name) || $($c.Name) || $(if ($ok) { 'ok' } else { 'FAIL' })") + $mine) -Encoding utf8
             }

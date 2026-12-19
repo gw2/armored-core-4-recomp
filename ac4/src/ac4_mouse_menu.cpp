@@ -646,6 +646,42 @@ REX_HOOK_RAW(sub_822FBE28) {
   __imp__sub_822FBE28(ctx, base);
 }
 
+// The assembly screen's part picker, for the menu test suite (ac4_log_state). sub_822FAE78(screen) redraws the part after every step of
+// the picker, after a part is fitted and after one is bought or sold. At screen + 0x14 is the picker: the slot at +0x18 (a byte), the
+// part shown at +0x1A, and the AC as it stands at +0x20. sub_823D1E88(out, picker) looks the part shown up (out[0]), and
+// sub_823D2720(picker, slot) gives where the AC keeps the slot's part; a part has its name at +0x10 (ASCII). Whenever either is another
+// one: "[ac4] state: part slot <slot> shown <name> fitted <name>" ('-': none). Nothing is logged for players (the setting is off).
+REX_EXTERN(__imp__sub_822FAE78);
+REX_EXTERN(sub_823D1E88);
+REX_EXTERN(sub_823D2720);
+REX_HOOK_RAW(sub_822FAE78) {
+  const uint32_t picker = ctx.r3.u32 + 0x14;
+  __imp__sub_822FAE78(ctx, base);
+  if (!REXCVAR_GET(ac4_log_state) || !PlausibleGuestPointer(picker)) return;
+  const Ac4KeepRegisters keep(ctx);
+  auto name_of = [&](uint32_t part) {
+    std::string name;
+    if (PlausibleGuestPointer(part))
+      for (uint32_t i = 0; i < 40 && base[part + 0x10 + i] >= 0x20 && base[part + 0x10 + i] < 0x7F; ++i) name += char(base[part + 0x10 + i]);
+    return name.empty() ? std::string("-") : name;
+  };
+  ctx.r1.u64 -= 0x200;  // (a frame of our own on the game's stack, for the part looked up)
+  const uint32_t out = ctx.r1.u32 + 0x100;
+  ctx.r3.u64 = out;
+  ctx.r4.u64 = picker;
+  sub_823D1E88(ctx, base);
+  const std::string shown = name_of(Load32(base, out));
+  const uint32_t slot = base[picker + 0x18];
+  ctx.r3.u64 = picker;
+  ctx.r4.u64 = slot;
+  sub_823D2720(ctx, base);
+  const std::string fitted = PlausibleGuestPointer(ctx.r3.u32) ? name_of(Load32(base, ctx.r3.u32)) : "-";
+  static std::string s_last;
+  const std::string line = std::format("slot {} shown {} fitted {}", slot, shown, fitted);
+  if (line != s_last) REXLOG_INFO("[ac4] state: part {}", line);
+  s_last = line;
+}
+
 // The tuning panel (the four rows of a category, each a bar of 50 steps with arrows) is run by one persistent command object
 // (vtable 820231B0) that holds the screen's tuning data (+0x18: +0 the selected row, +4 the category, +0xC one byte per
 // category and row: the steps given). Its refresh sub_822FAA68 runs often, so that is where the object is seen. The game's
