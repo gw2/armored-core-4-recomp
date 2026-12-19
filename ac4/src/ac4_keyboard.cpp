@@ -142,6 +142,7 @@ struct Session {
   int selected = 0;
   // The connect form (ONLINE): rows MODE / ADDRESS / PORT and CONNECT / CANCEL; the keyboard is only a way to edit a row.
   bool is_connect = false;
+  int keys_clear = 0;    // frames in a row without a key held since it opened (the key that opened it must not press anything in it)
   int view = 0;          // 0: the form, 1: editing a field with the keyboard
   int edit_field = 0;    // 1: address, 2: port
   bool port_edit = false;
@@ -605,7 +606,15 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     const bool k_right = ImGui::IsKeyPressed(ImGuiKey_RightArrow, true) || ImGui::IsKeyPressed(ImGuiKey_D, true);
     const bool k_enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
     const bool k_back = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false) || ImGui::IsKeyPressed(ImGuiKey_R, false);
-    if (ses.is_trust) {
+    // The key that opened this (Enter on the game's button) is often still down in the first frames and would press a second time, here:
+    // CONNECT on the form, or OK on a name. Nothing is taken from the PC keyboard until two frames have had none of these keys down.
+    if (ses.keys_clear < 2) {
+      bool down = false;
+      for (ImGuiKey k : {ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_Escape, ImGuiKey_Backspace, ImGuiKey_R, ImGuiKey_UpArrow, ImGuiKey_DownArrow,
+                         ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_W, ImGuiKey_A, ImGuiKey_S, ImGuiKey_D, ImGuiKey_F5})
+        down = down || ImGui::IsKeyDown(k);
+      ses.keys_clear = down ? 0 : ses.keys_clear + 1;
+    } else if (ses.is_trust) {
       if (k_left) ses.list_button = 0;
       if (k_right) ses.list_button = 1;
       if (k_enter) list_pick(ses.list_button == 0 ? 0 : -1);

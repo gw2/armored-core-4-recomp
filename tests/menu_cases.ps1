@@ -831,9 +831,12 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'its OK closes the message'; Steps = 'press 638,382 1500'; ButtonsNot = @('1'); Buttons = @('44C', '44D'); Shot = 'pw_display_ok' }
             @{ Name = 'DISPLAY again, and the pad A closes the message'; Steps = 'press 625,515 1500; pad:wait:1.5,space,wait:1.5'; ButtonsNot = @('1'); Buttons = @('44C', '44D'); Shot = 'pw_display_a' }
             @{ Name = 'SELL, then NO closes the question'; Steps = 'press 625,454 1800; press 733,440 1500'; Buttons = @('44C', '44D'); Shot = 'pw_sell_no2' }
-            @{ Name = 'SELL, then YES on the equipped part is refused'; Steps = 'press 625,454 1800; press 542,440 2000'; Shot = 'pw_sell_yes'; Show = $true }
-            @{ Name = 'SELL asks "Sell this part?"'; Steps = 'press 625,454 1800'; Shot = 'pw_sell'; Show = $true }
-            @{ Name = 'B answers it and the window is back'; Steps = 'pad:backspace,wait:1.5'; Shot = 'pw_sell_no'; Show = $true }
+            # (YES sells the part though it is equipped: the AC is then "DATA ONLY" and the game does not let the player out of ACSIS with it)
+            @{ Name = 'SELL, then YES sells the part'; Steps = 'press 625,454 1800; press 542,440 2000'; Shot = 'pw_sell_yes'; Buttons = @('44C', '44D') }
+            @{ Name = 'the button is BUY now, and asks "Purchase?"'; Steps = 'press 625,454 1800'; Shot = 'pw_sell'; Buttons = @('44E', '44F') }
+            @{ Name = 'B answers it and the window is back'; Steps = 'pad:backspace,wait:1.5'; Shot = 'pw_sell_no'; Buttons = @('44C', '44D') }
+            @{ Name = 'BUY, then OK buys it back'; Steps = 'press 625,454 1800; press 542,440 2000'; Shot = 'pw_buy_ok'; Buttons = @('44C', '44D') }
+            @{ Name = 'the AC is whole again: the game lets the player out to the mission menu'; Steps = 'wait 100'; BackTo = 'BC2' }
         )
     }
     @{
@@ -1318,6 +1321,8 @@ $empty = (@('kb:backspace') * 26) -join '; '
         @{ Name = 'the host form again: Esc closes it, and does not host'; Steps = 'press 210,336 3500; kb:esc,wait:2'; LogRx = @('overlay: host form, row', 'overlay: closed \(cancelled\)'); NoLogRx = 'overlay: closed \(accepted\)'; Buttons = @('1B76', '1B77', '1B7A') }
         @{ Name = 'the connect form (CUSTOM MATCH): Backspace closes it'; Steps = 'press 210,259 3500; kb:backspace,wait:2'; LogRx = @('overlay: connect form, row', 'overlay: closed \(cancelled\)'); Buttons = @('1B76', '1B77', '1B7A') }
         @{ Name = 'the connect form (CUSTOM MATCH): Esc closes it'; Steps = 'press 210,259 3500; kb:esc,wait:2'; LogRx = @('overlay: connect form, row', 'overlay: closed \(cancelled\)'); Buttons = @('1B76', '1B77', '1B7A') }
+        @{ Name = 'the connect form opened six times: the Enter that opens it never presses CONNECT too'; Steps = ((@('kb:enter,wait:1.8,esc,wait:1.2') * 6) -join '; '); LogRx = '(?s)' + ((@('overlay: connect form, row') * 6) -join '.*'); NoLogRx = "(error '[^']|overlay: closed \(accepted\))"; Buttons = @('1B76', '1B77', '1B7A') }
+        @{ Name = 'out of the menus as fast as the keys go (Backspace, twelve times), and the game still runs'; Steps = ((@('kb:backspace') * 12) -join '; ') + '; wait 3000; kb:s,wait:1'; LogRx = 'test input: key S' }
     )
 }
 # Every key of the standard layout in a mission, with INPUT DEVICE on KEY + CON: what each gives the game ("state: pad ...").
