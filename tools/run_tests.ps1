@@ -1,13 +1,13 @@
 # Armored Core 4: the one script that runs the tests. Pick the tests with switches (several at once are
-# fine); with none, all of them run. It calls the test scripts of tools\ and tests\ one after the other, shows how
-# far it is in a small status window (on the screen the game windows are not on, never made the active window),
+# fine); with none, all of them run. It puts them in the test queue both games share (X360 decomp\tools\test_master.ps1), which plays
+# up to four game copies at once; shows how far it is in a small status window (never made the active window),
 # and ends with one table: each test's result and time. Results also go to work\run_tests\results.txt, and each
 # test's own output to work\run_tests\<test>.txt. The exit code is the number of tests that failed.
 #
 #   powershell -File tools\run_tests.ps1 [switches]
 #     -SelfTest   this script's own tests, no game (tests\run_tests_selftest.ps1)
 #     -OwnPad     a copy hears its own virtual pad and no other (tools\own_pad_test.ps1)
-#     -Menus      the menu suite with the pad (tools\menu_suite.ps1); -Copies 2 plays it on two copies at once, each with pads of its own
+#     -Menus      the menu suite with the pad (tools\menu_suite.ps1); its groups are shared by as many copies as there are free spots
 #     -Online     two copies through ONLINE and the matchmaking server (tools\mp2.ps1 -Online -NoForm -Server <name> -Ready)
 #     -TestInput  a copy's own mouse and keyboard (--ac4_test_input): it ignores the real ones and takes its own (tests\test_input_check.ps1)
 #     -Security   the sealed ONLINE match against others, in the real game through the server (tests\ac4_security_test.ps1):
@@ -20,6 +20,7 @@
 #     -Https      the HTTPS client (tools\test_https.bat)
 #     -Server     the matchmaking server's own tests (python -I server\test_server.py, test_relay.py, test_https_keeper.py)
 #     -All        every one of these
+#     -Copies <1-4>  at most so many copies for the menu suite (4: as many as there are free spots)
 #     -MenuOnly <regex>  of the menu suite, only the groups / cases whose name matches (the suite's -Only)
 #     -MenuRead   the menu suite's reading pass instead of its cases (tests\menu_read.ps1): it checks nothing, it reads each
 #                 screen's rows, pages and values from the game, for the map and the extremes' cases
@@ -39,7 +40,7 @@
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
 param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
       [switch]$Https, [switch]$Server, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
-      [ValidateRange(1, 2)][int]$Copies = 1, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
+      [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
 $dir = if ($env:RUN_TESTS_DIR) { $env:RUN_TESTS_DIR } else { "$root\work\run_tests" }   # (RUN_TESTS_DIR: the self-tests' runs, beside a real one)
 New-Item -ItemType Directory -Force $dir | Out-Null
@@ -83,34 +84,34 @@ $bothInLobby = { param($code, $text)
     if ($text -match '(?m)^MATCH BAD: (.*)$') { $why += $Matches[1].Trim() } elseif ($text -notmatch '(?m)^MATCH OK') { $why += 'the match has no result' }
     $why -join '; ' }
 $passLines = { param($code, $text) $f = @($text -split "`n" | Where-Object { $_ -match '^FAIL' }); if ($f.Count) { $f -join '; ' } elseif ($text -match '(?m)^PASS') { '' } else { 'no PASS line' } }
-$menuArgs = @(); if ($Mouse) { $menuArgs += '-WithMouse' }; if ($Keyboard) { $menuArgs += '-WithKeyboard' }; if ($Copies -eq 2) { $menuArgs += '-Copies', '2' }
+$menuArgs = @(); if ($Mouse) { $menuArgs += '-WithMouse' }; if ($Keyboard) { $menuArgs += '-WithKeyboard' }
 $none = { param($what) { "no $what test in Armored Core 4 yet" }.GetNewClosure() }
 $tests = @(
     # (Total: how many results the test gives, counted from the test itself before the run starts; Rule: how its results are read
     # as it runs. tools\test_counts.ps1)
     @{ Name = 'selftest'; Row = 'Core'; On = $SelfTest; File = 'tests\run_tests_selftest.ps1'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tests\run_tests_selftest.ps1' } }
-    @{ Name = 'ownpad'; Row = 'Core'; On = $OwnPad; File = 'tools\own_pad_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\own_pad_test.ps1' } }
+    @{ Name = 'ownpad'; Row = 'Core'; On = $OwnPad; File = 'tools\own_pad_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Key = 'real-pads'; Rule = 'lines'; Total = { Count-Of 'tools\own_pad_test.ps1' } }
     @{ Name = 'testinput'; Row = 'Core'; On = $TestInput; File = 'tests\test_input_check.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\test_input_check.ps1' } }
     @{ Name = 'menus'; Row = 'Menus'; On = $Menus; File = 'tools\menu_suite.ps1'; Args = $menuArgs; Pass = $byExit; Game = $true; Rule = 'suite'
-       Total = { @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\menu_suite.ps1" -List @($script:suitePick) @(if ($Keyboard) { '-WithKeyboard' }) | Where-Object { $_ -match '^\s{4}\S' }).Count } }
+       Total = { $script:suiteList = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\menu_suite.ps1" -List @($script:suitePick) @(if ($Keyboard) { '-WithKeyboard' })); @($script:suiteList | Where-Object { $_ -match '^\s{4}\S' }).Count } }
     @{ Name = 'skipintro'; Row = 'Menus'; On = $SkipIntro; File = 'tools\skip_intro_test.ps1'; Args = @('-Part', 'on'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\skip_intro_test.ps1' @('-Part', 'on') } }
     @{ Name = 'skipintro-off'; Row = 'Menus'; On = $SkipIntro; File = 'tools\skip_intro_test.ps1'; Args = @('-Part', 'off'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\skip_intro_test.ps1' @('-Part', 'off') } }
-    @{ Name = 'online'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-NoForm', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Rule = 'state'; Total = { 1 } }
-    @{ Name = 'lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Rule = 'state'; Total = { 1 }
+    @{ Name = 'online'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-NoForm', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
+    @{ Name = 'lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
        Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there (tools\test_lan.ps1 adds it)' } } }
-    @{ Name = 'security-strangers'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'strangers', '-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'strangers') } }
-    @{ Name = 'security-damage'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'damage', '-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'damage') } }
-    @{ Name = 'security-replay'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'replay', '-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'replay') } }
-    @{ Name = 'security-relay'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'relay', '-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'relay') } }
-    @{ Name = 'samesave-lan'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Lan'); Pass = $passLines; Game = $true; Rule = 'state'; Total = { 1 }
+    @{ Name = 'security-strangers'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'strangers', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'strangers') } }
+    @{ Name = 'security-damage'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'damage', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'damage') } }
+    @{ Name = 'security-replay'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'replay', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'replay') } }
+    @{ Name = 'security-relay'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'relay', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'relay') } }
+    @{ Name = 'samesave-lan'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Lan'); Pass = $passLines; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
        Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there' } } }
-    @{ Name = 'samesave-online'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Server', $ServerName); Pass = $passLines; Game = $true; Rule = 'state'; Total = { 1 } }
+    @{ Name = 'samesave-online'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Server', $ServerName); Pass = $passLines; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
     @{ Name = 'fuzz'; Row = 'Network code'; On = $Fuzz; File = ''; Args = @(); Pass = $byExit; Rule = 'state'; Total = { 0 }; Skip = { 'no fuzz script in the repository yet (the old runs, work\ac4_fuzz_loop.ps1, went by address, which no longer counts)' } }
     @{ Name = 'tunnel'; Row = 'Network code'; On = $Tunnel; File = 'tools\test_tunnel.bat'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tools\test_tunnel.bat' } }
     @{ Name = 'https'; Row = 'Network code'; On = $Https; File = 'tools\test_https.bat'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'tools\test_https.bat' } }
-    @{ Name = 'server'; Row = 'Server'; On = $Server; File = 'server\test_server.py'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_server.py' } }
-    @{ Name = 'server-relay'; Row = 'Server'; On = $Server; File = 'server\test_relay.py'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_relay.py' } }
-    @{ Name = 'server-https'; Row = 'Server'; On = $Server; File = 'server\test_https_keeper.py'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_https_keeper.py' } }
+    @{ Name = 'server'; Row = 'Server'; On = $Server; File = 'server\test_server.py'; Args = @(); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_server.py' } }
+    @{ Name = 'server-relay'; Row = 'Server'; On = $Server; File = 'server\test_relay.py'; Args = @(); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_relay.py' } }
+    @{ Name = 'server-https'; Row = 'Server'; On = $Server; File = 'server\test_https_keeper.py'; Args = @(); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_https_keeper.py' } }
 )
 $picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server
 $run = @($tests | Where-Object { ($All -or -not $picked -or $_.On) -and (-not $Only -or $_.Name -match $Only) })
@@ -141,12 +142,20 @@ if ($menusRun) {
 function Command-Of($t) { if ($t.File -like '*.py') { "python -I $($t.File)" } elseif ($t.File -like '*.bat') { "cmd /c $($t.File) $($t.Args -join ' ')" } elseif ($t.File) { "powershell -File $($t.File) $($t.Args -join ' ')" } else { '(none)' } }
 if ($List) { foreach ($t in $run) { '{0,-16} {1}' -f $t.Name, (Command-Of $t) }; if ($script:menuScope) { "menu suite: $($script:menuScope.Scope) ($($script:menuScope.Why))" }; return }
 if (-not $run.Count) { 'no test picked'; exit 0 }
+# (a self-test's run, RUN_TESTS_DIR, never opens a game: its game tests are stand-ins, RUN_TESTS_FAKE_GAME, in a queue of its own, or it is
+# refused. 2026-12-19 a self-test's run opened four real copies, with no status window)
+$pretend = [bool]$env:RUN_TESTS_FAKE_GAME
+if ($env:RUN_TESTS_DIR -and -not $pretend -and -not $ShowTotals -and @($run | Where-Object { $_.Game }).Count) { 'refused: a self-test''s run (RUN_TESTS_DIR) with a game test in it, and no stand-in for the game (RUN_TESTS_FAKE_GAME)'; exit 1 }
+if ($pretend -and -not $env:TEST_QUEUE_DIR) { $env:TEST_QUEUE_DIR = "$dir\queue" }
 
 # --- every test's total, counted before the run starts (tools\test_counts.ps1) ---
 # Each test says how many results it gives, without running: a PowerShell test with -Count, a .bat with "count", a Python test
 # through tools\count_tests.py (its unittest cases), the menu suite by its list. Written to totals.txt once, before the status window
 # opens; nothing changes it during the run. A test that cannot be counted stops the run before anything is started.
 . "$PSScriptRoot\test_counts.ps1"
+$queue = "$(Split-Path (Split-Path $root -Parent) -Parent)\tools\test_queue.ps1"
+if (-not (Test-Path $queue)) { throw "the shared test queue is not there: $queue (the tests run through X360 decomp\tools\test_master.ps1, above both games repositories)" }
+. $queue
 function Count-Of([string]$file, [string[]]$more = @()) {
     $f = "$root\$file"
     $o = if ($file -like '*.ps1') { & powershell -NoProfile -ExecutionPolicy Bypass -File $f @more -Count }
@@ -162,22 +171,13 @@ if ($ShowTotals) { foreach ($t in $run) { '{0,-16} {1}' -f $t.Name, $script:tota
 Write-Totals $dir $script:totals
 "totals: $(($run | ForEach-Object { "$($_.Name) $($script:totals[$_.Name].Total)" }) -join ', ')"
 
-# (no lock between the games: Armored Core 4's network tests and For Answer's use addresses and ports of their own, so both
-# games' runs can play every test at the same time)
-
-function Stop-TestPads {
-    foreach ($d in @(Get-ChildItem "$root\work" -Directory -Filter 'pads*' -ErrorAction SilentlyContinue)) { if (Test-Path "$($d.FullName)\slots.txt") { Set-Content "$($d.FullName)\quit" 'quit' } }
-    $end = (Get-Date).AddSeconds(5); $mine = "$root\tools\pads.ps1"
-    do { $left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($mine) }); if ($left.Count) { Start-Sleep -Milliseconds 200 } } while ($left.Count -and (Get-Date) -lt $end)
-    $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-}
-
 # --- the status: a file the status window reads (tools\run_tests_status.ps1) ---
 $status = "$dir\status.txt"
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $rows = [ordered]@{}; foreach ($t in $run) { $rows[$t.Name] = @{ State = 'waiting'; Time = ''; Why = '' } }
 if ($script:menuScope) { $rows['menus'].Why = "$($script:menuScope.Scope): $($script:menuScope.Why)"; "menu suite: $($script:menuScope.Scope) ($($script:menuScope.Why))" }
-function Write-Status([string]$now) {
+function Write-Status([string]$now, [string[]]$copies = @()) {   # ($copies: what each game copy is doing, "<spot><TAB><test><TAB><text>", copies.txt)
+    try { Set-Content "$dir\copies.txt" $copies -Encoding UTF8 -ErrorAction Stop } catch { }
     $p = @($rows.Values | Where-Object State -eq 'PASS').Count; $f = @($rows.Values | Where-Object State -eq 'FAIL').Count
     $lines = @("Armored Core 4 tests", "$now", "passed $p   failed $f   of $($rows.Count)   elapsed $([math]::Floor($clock.Elapsed.TotalMinutes)):$('{0:00}' -f $clock.Elapsed.Seconds)", '')
     foreach ($k in $rows.Keys) { $lines += '{0,-16} {1,-8} {2,7}  {3}' -f $k, $rows[$k].State, $rows[$k].Time, $rows[$k].Why }
@@ -188,44 +188,47 @@ Write-Status 'starting'
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'run_tests_status\.ps1' -and $_.CommandLine.Contains("-StatusFile `"$status`"") } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 if (-not $NoWindow) { Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\run_tests_status.ps1`"", '-StatusFile', "`"$status`"", '-Title', "`"Armored Core 4 tests`"", '-Suite', "`"$PSScriptRoot\menu_suite.ps1`"", '-SuiteArgs', "`"$(if ($script:menuScope) { $script:suitePick -join "`t" })`"", '-Row', '0', '-Game', 'ac4', '-RunPid', "$PID" | Out-Null }
 # (a window the person clicks comes to the front also when a test window covers it: tools\raise_clicked.ps1)
-if (@($run | Where-Object { $_.Game }).Count) { Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\raise_clicked.ps1`"", '-RunPid', "$PID" | Out-Null }
+if (@($run | Where-Object { $_.Game }).Count -and -not $pretend) { Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\raise_clicked.ps1`"", '-RunPid', "$PID" | Out-Null }
 
 $script:retries = 0; $script:slow = 0
-foreach ($t in $run) {
+# --- the run: every test goes into the shared queue (X360 decomp\tools\test_queue.ps1), which For Answer's and Armored Core 4's runs share ---
+# The test master (X360 decomp\tools\test_master.ps1, started when none is up) gives each test its window spots, as many at once as fit on
+# four, starts it, keeps track of its game copies and their controllers, and closes all it leaves behind. Matches, with two copies side by
+# side, go first, one at a time for each game; the one-copy tests and the menu suite's groups fill the other spots; the tests with no game
+# run beside them. The results are read here, as each test ends.
+# (Copies = 2: a match. Key: two tests with the same one never run at the same time: they use the same saves and addresses, the same
+# build, the server's own tests, or real controllers, of which Windows has four)
+if ($menusRun) { Remove-Item "$root\work\suite_failures.txt", "$dir\menus.txt" -ErrorAction SilentlyContinue }
+$queued = [ordered]@{}; $outs = @{}; $script:since = @{}
+foreach ($t in @($run | Sort-Object { if ($_.Copies -eq 2) { 0 } else { 1 } }, { [array]::IndexOf($run, $_) })) {
     $name = $t.Name
     if ($t.Skip) { $why = & $t.Skip; if ($why) { $rows[$name].State = 'SKIP'; $rows[$name].Why = $why; Write-Status "skipped $name"; "SKIP  $name : $why"; continue } }
-    $rows[$name].State = 'running'; Write-Status "running $name"
-    "...   $name  ($(Command-Of $t))"
-    $log = "$dir\$name.txt"
-    $tt = [Diagnostics.Stopwatch]::StartNew()
-    $p = $null
-    try {
-    if ($t.File -like '*.py') {
-        $p = Start-Process python -PassThru -WindowStyle Hidden -WorkingDirectory $root -RedirectStandardOutput $log -RedirectStandardError "$log.err" -ArgumentList '-I', "`"$root\$($t.File)`""
-    } elseif ($t.File -like '*.bat') {
-        $p = Start-Process cmd -PassThru -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" -ArgumentList (@('/c', "`"$root\$($t.File)`"") + @($t.Args | Where-Object { $_ }))
-    } else {
-        $p = Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$root\$($t.File)`"") + $t.Args)
+    $log = "$dir\$name.txt"; Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue; $outs[$name] = $log
+    $file = "$root\$($t.File)"; $cwd = $root
+    if ($t.File -like '*.py') { $exe = 'python'; $line = Join-Args @('-I', $file); $cwd = $root }
+    elseif ($t.File -like '*.bat') { $exe = 'cmd'; $line = Join-Args (@('/c', $file) + $t.Args) }
+    else { $exe = 'powershell'; $line = Join-Args (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $file) + $t.Args) }
+    if ($pretend -and $t.Game) {
+        $exe = 'powershell'; $line = Join-Args @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$(Split-Path (Split-Path $queue -Parent) -Parent)\tests\pretend_test.ps1", '-Name', $name, '-Results', $script:totals[$name].Total)
+        if ($name -eq 'menus') { Set-Content "$dir\suite_list.txt" $script:suiteList; $line += ' ' + (Join-Args @('-List', "$dir\suite_list.txt")) }
     }
-    } catch { $p = $null; "$_" | Set-Content "$log.err" }
-    if (-not $p) {   # (it did not start: a failure, never a pass)
-        $rows[$name].State = 'FAIL'; $rows[$name].Why = "did not start: $(Get-Content "$log.err" -ErrorAction SilentlyContinue | Select-Object -First 1)"; $rows[$name].Time = '0 min'
-        Write-Status "finished $name"; "FAIL  $name : $($rows[$name].Why)"; continue
-    }
-    $null = $p.Handle   # (without this, Windows PowerShell 5.1 forgets the exit code of a process started with -RedirectStandardOutput)
-    while (-not $p.HasExited) {
-        Start-Sleep -Seconds 1
-        $last = Get-Content $log -Tail 1 -ErrorAction SilentlyContinue
-        Write-Status "running $name ($([math]::Round($tt.Elapsed.TotalMinutes, 1)) min): $last"
-    }
-    $p.WaitForExit()
-    # (a game test leaves no copy behind: the test copies, each started with its own pad, are closed; no other game is touched)
-    if ($t.Game) { Get-CimInstance Win32_Process -Filter "Name='ac4.exe'" | Where-Object { $_.CommandLine -match '--ac4_test_pad=\d' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
-    # (nor any virtual pad of this repository's tools: a pad left connected holds one of Windows' four controller slots, and the next
-    # test, or For Answer's, then gets none. mp2.ps1 leaves its pads up for the fight; they go here. For Answer's pads are not touched)
-    if ($t.Game) { Stop-TestPads }
+    $need = if (-not $t.Game) { 0 } elseif ($t.Copies -eq 2) { 2 } else { 1 }
+    $key = if ($t.Key) { $t.Key } elseif ($need -eq 2) { "ac4-match" } elseif ($need -eq 0) { "ac4-code" } else { '' }
+    $order = @(); if ($name -eq 'menus') { $order = @(Get-GroupOrder @($script:suiteList | Where-Object { $_ -match '^\[(.+?)\]' } | ForEach-Object { [void]($_ -match '^\[(.+?)\]'); $Matches[1] }) "$dir\group_times.txt") }
+    # (each test its own pads and, but for the menu suite's copies, w1 to w4 by their spot, a copy name of its own: no test finds or closes another's game)
+    $tag = $name -replace '\W', ''
+    $mine = if ($order.Count) { @{ NAV_PADS_DIR = "$root\work\pads_w{n}"; NAV_COPY = 'w{n}'; NAV_LOG = "$env:USERPROFILE\ac4_suite_run_w{n}.log" } } else { @{ NAV_PADS_DIR = "$root\work\pads_$tag"; NAV_COPY = $tag } }
+    $queued[$name] = Submit-Job -Game ac4 -Name $name -Need $need -Exe $exe -CommandLine $line -Cwd $cwd -Out $log -Env $mine -Key $key -Groups $order -Cap $Copies
+}
+$onStart = { param($name) $script:since[$name] = Get-Date; $rows[$name].State = 'running'; Write-Host "...   $name  ($(Command-Of ($run | Where-Object { $_.Name -eq $name })))" }
+$onTick = { param($now, $lines)
+    if (-not $now.Count) { Write-Status 'waiting for a free spot' $lines; return }
+    $main = if ($now -contains 'menus') { 'menus' } else { $now[0] }
+    Write-Status "running $($now -join ',') ($([math]::Round(((Get-Date) - $script:since[$main]).TotalMinutes, 1)) min): $(if ($main -ne 'menus') { @(Read-Shared $outs[$main]) | Select-Object -Last 1 })" $lines }
+$onDone = { param($name, $code, $minutes, $stopped)
+    $t = $run | Where-Object { $_.Name -eq $name }; $log = "$dir\$name.txt"
     $text = (@(Get-Content $log -ErrorAction SilentlyContinue) + @(Get-Content "$log.err" -ErrorAction SilentlyContinue)) -join "`n"
-    $why = & $t.Pass $p.ExitCode $text
+    $why = (@($stopped; & $t.Pass $code $text) | Where-Object { $_ }) -join '; '
     # (its results must come to exactly the total counted before the run: one more or fewer is a failure of its own, so a total that is
     # wrong, or a test that stopped part way, never passes unseen)
     $c = Get-Counts $dir $name $script:totals[$name].Rule $(if ($why) { 'FAIL' } else { 'PASS' })
@@ -235,19 +238,21 @@ foreach ($t in $run) {
     $rt = [regex]::Matches($text, '(?m)^\s*RETRY\s').Count; $sl = [regex]::Matches($text, '(?m)^\s*SLOW\s').Count
     $script:retries += $rt; $script:slow += $sl; $rows[$name].Notes = "$rt retries, $sl slow"
     if ($rt + $sl) { $why = "$rt retries, $sl slow answers. $why".Trim() }
-    if ($text -match 'game launches in this run: (\d+)') { $why = ("game launches: $($Matches[1]). " + $why).Trim() }   # (the menu suite starts its game once; again only after a crash)
+    $gl = [regex]::Matches($text, 'game launches in this run: (\d+)'); if ($gl.Count) { $why = ("game launches: $(($gl | ForEach-Object { [int]$_.Groups[1].Value } | Measure-Object -Sum).Sum). " + $why).Trim() }   # (the menu suite's copies, added up)
     $rows[$name].Why = $why
-    $rows[$name].Time = "$([math]::Round($tt.Elapsed.TotalMinutes, 1)) min"
+    $rows[$name].Time = "$([math]::Round($minutes, 1)) min"
     if ($name -eq 'menus' -and $script:menuScope) {   # (which suite, and why; a Full run is recorded with its result for the 7-day rule)
         $rows[$name].Why = ("$($script:menuScope.Scope) suite ($($script:menuScope.Why)). " + $rows[$name].Why).Trim()
         if ($script:menuScope.Scope -eq 'Full') { Add-FullRun $script:fullRuns $rows[$name].State "$(& git -C $root rev-parse --short HEAD 2>$null)" $script:menuScope.Why }
+        Save-GroupTimes $log "$dir\group_times.txt"
     }
     Write-Status "finished $name"
     # (each test's time, for the status window's estimate of the time left in the next runs)
     $tm = @{}; foreach ($l in @(Get-Content "$dir\times.txt" -ErrorAction SilentlyContinue)) { $q = $l -split '\s+'; if ($q.Count -ge 2) { $tm[$q[0]] = $q[1] } }
-    $tm[$name] = '{0:0.00}' -f $tt.Elapsed.TotalMinutes; $tm.Keys | Sort-Object | ForEach-Object { "$_ $($tm[$_])" } | Set-Content "$dir\times.txt"
-    '{0,-5} {1} ({2}){3}' -f $rows[$name].State, $name, $rows[$name].Time, $(if ($why) { " : $why" })
+    $tm[$name] = '{0:0.00}' -f $minutes; $tm.Keys | Sort-Object | ForEach-Object { "$_ $($tm[$_])" } | Set-Content "$dir\times.txt"
+    Write-Host ('{0,-5} {1} ({2}){3}' -f $rows[$name].State, $name, $rows[$name].Time, $(if ($why) { " : $why" }))
 }
+if ($queued.Count) { Start-Master; Wait-Jobs $queued "$dir\menus.txt" $onStart $onDone $onTick $outs }
 $table = @('', 'test             result     time  why', '---------------- -------- -------  ---')
 foreach ($k in $rows.Keys) { $table += '{0,-16} {1,-8} {2,7}  {3}' -f $k, $rows[$k].State, $rows[$k].Time, $rows[$k].Why }
 $failed = @($rows.Values | Where-Object State -eq 'FAIL').Count

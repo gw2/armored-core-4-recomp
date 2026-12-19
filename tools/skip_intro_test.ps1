@@ -18,6 +18,7 @@ $Declared = @{ '' = 8; on = 5; off = 3 }[$Part]
 if ($Count) { $Declared; exit 0 }
 
 $root = Split-Path $PSScriptRoot -Parent
+if ($Part) { $env:NAV_COPY = $Part }   # (one copy, named as its folder, ac4_test_on / _off: the helpers press and look at that one)
 . "$PSScriptRoot\nav.ps1"
 $dir = "$root\work\skip_intro"
 New-Item -ItemType Directory -Force $dir | Out-Null
@@ -53,7 +54,7 @@ foreach ($k in $copies.Keys) {
 }
 $t0 = Get-Date
 Nav-Mute @($procs.Values | ForEach-Object { $_.Id })
-if ($procs.Count -eq 2) { Nav-MultiLayout @($procs['on'].Id, $procs['off'].Id) } else { Add-Type -AssemblyName System.Windows.Forms; $m = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $h = Nav-WindowOf @($procs.Values)[0].Id; if ($h -ne [IntPtr]::Zero) { Nav-PlaceVisible $h ($m.X + 1154) $m.Y | Out-Null } }   # (the test layout, tools\nav.ps1: two side by side; one copy alone in B's place)
+if ($procs.Count -eq 2) { Nav-MultiLayout @($procs['on'].Id, $procs['off'].Id) } else { Nav-PlaceOnce @($procs.Values)[0].Id }   # (the test layout, tools\nav.ps1: two side by side; one copy alone in B's place)
 
 $results = New-Object System.Collections.Generic.List[string]
 function Result([string]$name, [bool]$ok, [string]$detail) { $results.Add(("{0}  {1}  {2}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $detail)) }

@@ -12,6 +12,13 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch shared-test-queue)
+
+- Tests: every test of this game and of For Answer goes through one queue now (X360 decomp\tools\test_master.ps1, above both repositories),
+  which plays up to four game copies at once, of one game or both. It gives each test its window spots, keeps track of the copies and their
+  controllers, and closes what a test leaves behind. `run_tests.ps1 -Copies` is the most copies for the menu suite (4 unless given). The status
+  window has a line for each copy. A self-test can not open a game any more.
+
 ## Not released yet (branch ac4-leaderboards-freeze)
 
 - Fixed: the game stood still for 3 seconds each time LEADERBOARDS opened. The game waits after each of its ranking requests until a
