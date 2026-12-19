@@ -198,7 +198,8 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         Start-Sleep -Seconds 3
         "both ready, START pressed"
         if ($Fight) {   # (held from now: Nav-PadHold -InMatch starts the hold itself the moment both copies are in the match)
-            foreach ($n in 1, 2) { Nav-PadHold $n '0 32767 6000 0 255 255' @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'match over' -InMatch }
+            foreach ($n in 1, 2) { Nav-PadHold $n "0 32767 6000 0 $(if ($n -eq 1) { '255' } else { '0' }) 255" @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'match over' -InMatch }
+            # (not the same on both: A holds both triggers, B one. Two equal ACs that do the same destroyed each other at once, a draw, on 2026-12-19)
             "both pads forward and firing"
         }
         if ($Result) {   # (the match to its end: both must have played it, with one winner; tools\ac4_match_check.ps1)

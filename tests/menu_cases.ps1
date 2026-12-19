@@ -680,6 +680,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'the layer menu: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'B closes the layer menu'; Steps = 'pad:backspace,wait:1.5'; Shot = 'edit_lb'; LogRx = 'state: layer menu hidden' }
             @{ Name = 'editor: the wheel moves through the layers'; Steps = 'wheel 3 1000'; Shot = 'edit_lw'; LogRx = 'state: layer \d+ selected' }
+            @{ Name = 'editor: a hover selects layers again after the layer menu'; Steps = 'hover 200,279 800; hover 200,479 800'; LogRx = 'mouse menu: list row 2 \(' }
             @{ Name = 'editor: B leaves it for the popup'; Steps = 'pad:backspace,wait:2'; Shot = 'edit_b'; Show = $true; Buttons = @('2EEA', '2EEB', '2EEC') }
         )
     }

@@ -1355,6 +1355,9 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         const long long age = UpdateAgeMs(d);
         if (age < 0 || age > 1000) continue;
       }
+      // The image editor's layer menu (buttons 2EFE to 2F02) is hidden, never closed (+0xF0: 1 fading in, -1 fading out): after B on it the
+      // mouse stayed on it, and the pointer selected no layer any more. Found by the menu test suite.
+      if (holds_button(d, 0x2EFE) && !(LoadFloat(base, d + 0xF0) > 0.0f)) continue;
       // The schematics row menu (82045718, five buttons) is a popup that the tracker sees when it opens; once it is closed it still looks
       // focused, and in the schematics FULL view (no tracked dialog) it was taken for the screen: the hover then focused its hidden
       // buttons and the next Y crashed the game. Found by the menu test suite.
@@ -1575,6 +1578,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         // (the image editor's layer menu, buttons 2EFE to 2F02: the way it fades, +0xF0, 1 in, -1 out)
         if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x2EFE && Load32(base, c) == kButtonVtable) layer_menu = LoadFloat(base, dialog + 0xF0) > 0.0f ? 1 : 0;
       }
+      if (layer_menu < 0 && s_layer_menu == 1) layer_menu = 0;  // (hidden: the mouse works on the editor again, not on the menu)
       if (layer_menu != s_layer_menu && layer_menu >= 0) REXLOG_INFO("[ac4] state: layer menu {}", layer_menu ? "shown" : "hidden");
       s_layer_menu = layer_menu;
       if (tile != s_tile && tile >= 0) REXLOG_INFO("[ac4] state: tile menu {}", tile ? "shown" : "hidden");

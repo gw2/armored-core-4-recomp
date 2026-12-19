@@ -21,6 +21,17 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Fixed: a mouse click on a key row of KEYBOARD CONFIGURATION did nothing; it asks for the new key, as Enter does.
 - Tests: keyboard groups in the menu suite (`run_tests.ps1 -Menus -Keyboard`), 152 cases on each copy's own keyboard, all passed on
   2026-12-18. The key change, a known gap until now, is one of them. `NoLogRx` in the cases file was never checked; now it is.
+- Fixed: the game could crash on the way back from SCHEMATICS to the mission menu with the pointer on a mission (the scroll bar of the
+  closed screen was used again).
+- Fixed: in the image editor the mouse selected no layer any more once the layer menu had been closed.
+- Fixed: the pointer could select a tile that is not there in a small image grid (EDIT IMAGE).
+- Tests: every case of the menu suite checks the game's own log or data (61 checked nothing, 8 compared a picture). For that the game logs,
+  with `ac4_log_state` only, the part shown and fitted, the mission page, the colour values, the image and layer selection and the end of a
+  SYSTEM LINK match. A multiplayer match counts only with one winner and one loser on both copies; a draw fails.
+- Tests: what a run got past is listed and counted: each press or group tried again (RETRY), each late answer and each time the game stood
+  still for a second or more (SLOW). A crash of the game fails the run, also when the second try passes.
+- Tests: a test copy listens to a private controller that Windows does not have (`ac4_test_pad`), so other programs no longer react to the
+  tests; only the own-pad test needs ViGEmBus. A window clicked by a person comes to the front of the test windows.
 
 ## Not released yet (branch system-link-broadcast)
 

@@ -8,7 +8,7 @@ Each one says when it was found, what was run, and what was seen. Fixed ones are
   one test copy with its own pad and test input).
 - After DEFAULT and OK had made the copy BORDERLESS at the screen's size, each later DISPLAY MODE change (BORDERLESS to WINDOWED, then
   WINDOWED to BORDERLESS) left the game not answering for about 25 s ("the game took 25.1 s to answer" on three cases in a row).
-- Not fixed (2026-12-17: only to be written down). The menu cases wait long enough for it.
+- Not fixed (2026-12-17: only to be written down). The menu suite lists it as a SLOW answer in each run.
 
 ## Server: a pilot's page by name shows only one of two pilots with the same name
 

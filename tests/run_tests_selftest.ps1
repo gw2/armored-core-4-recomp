@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 177
+$Declared = 181
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -177,7 +177,8 @@ $ms = Get-Content "$root\tools\menu_suite.ps1" -Raw
 $boots = @([regex]::Matches($ms, '\(Boot\)') | ForEach-Object { $_.Index })
 # (the places: the start; Recover-Hub: a group that leaves the mission menu, a mission, the game closed; "restart" in a case; a Fresh group;
 # SPLIT-SCREEN's second pad taken and given back)
-Check 'the menu suite starts its game in eight places only: the start, Recover-Hub (a group that left the mission menu, a mission, the game closed), a planned restart in a case ("restart"), a group on fresh data (Fresh), and player 2''s pad taken / given back (SPLIT-SCREEN)' ($boots.Count -eq 8 -and $ms -match "(?s)elseif \(\`$s -eq 'restart'\) \{.*?\(Boot\)" -and $ms -match "(?s)function Recover-Hub \{.*?groupLeaves.*?\(Boot\).*?inMission.*?\(Boot\).*?if \(-not \(Nav-Game\)\) \{.*?\(Boot\).*?\n\}" -and $ms -match "(?s)function Pad2-Start \{.*?\(Boot\)\s*\n\}" -and $ms -match "(?s)function Pad2-Stop.*?\(Boot\)\s*\n\}" -and $ms -match "(?s)if \(\(\`$script:sinceBoot -and \(\`$g\.Fresh -or.*?\(Boot\)") "Boot calls: $($boots.Count)"
+Check 'the menu suite starts its game in nine places only: the start, Restart-Crashed (a crash, which fails the run), Recover-Hub (a group that left the mission menu, a mission, the game closed), a planned restart in a case ("restart"), a group on fresh data (Fresh), and player 2''s pad taken / given back (SPLIT-SCREEN)' ($boots.Count -eq 9 -and $ms -match "(?s)elseif \(\`$s -eq 'restart'\) \{.*?\(Boot\)" -and $ms -match "(?s)function Recover-Hub \{.*?groupLeaves.*?\(Boot\).*?inMission.*?\(Boot\).*?if \(-not \(Nav-Game\)\) \{.*?\(Boot\).*?\n\}" -and $ms -match "(?s)function Pad2-Start \{.*?\(Boot\)\s*\n\}" -and $ms -match "(?s)function Pad2-Stop.*?\(Boot\)\s*\n\}" -and $ms -match "(?s)if \(\(\`$script:sinceBoot -and \(\`$g\.Fresh -or.*?\(Boot\)") "Boot calls: $($boots.Count)"
+Check 'a crash of the game fails the run, also when the second try of its group passes' ($ms -match '(?s)\$script:crashes\.Add\(' -and $ms -match '(?s)foreach \(\$x in \$script:crashes\) \{ \$results\.Add\([^\r\n]*Ok = \$false[^\r\n]*\r?\n.*?\$fail = ')
 Check 'a failed group is tried again in the same game (Recover-Hub), never by starting it again' ($ms -match '(?s)running the group once more.*?Recover-Hub' -and $ms -notmatch '(?s)running the group once more\)"\s*\r?\n\s*\$retry = \$true\s*\r?\n\s*if \(-not \(Boot\)\)')
 Check 'a group that leaves the game lost goes back with B, not a new game' ($ms -match 'going back with B' -and $ms -notmatch 'starting the game over')
 $nav = Get-Content "$root\tools\nav.ps1" -Raw
