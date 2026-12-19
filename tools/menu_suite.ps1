@@ -36,7 +36,7 @@ $SeqLibrary = $true
 . "$PSScriptRoot\seq.ps1"   # (the mouse steps run in this process: Seq-Run. Before $gameArgs, which seq.ps1's own parameters would overwrite.)
 $log = $env:NAV_LOG
 $out = if ($Worker) { "$root\work\menu_suite_w$Worker.txt" } else { "$root\work\menu_suite.txt" }
-$gameArgs = "--ac4_log_mouse_menu=true --ac4_log_state=true --log_file=$($log -replace '\\', '/') --fullscreen=false --ac4_skip_intro=true"   # (skip intro: straight to PRESS START, no logos or opening movie)
+$gameArgs = "--ac4_log_mouse_menu=true --ac4_log_state=true --log_file=$($log -replace '\\', '/') --fullscreen=false --ac4_skip_intro=true --ac4_online_server=acmp.duckdns.org --ac4_online_dir=$($script:TestDir -replace '\\', '/')"   # (skip intro: straight to PRESS START, no logos or opening movie; the server LEADERBOARDS asks, and the copy's own folder for its online files: the player's were read before)
 
 
 function ReadLog { return Nav-ReadLog $log }
@@ -724,7 +724,7 @@ while ($gi -lt @($groups).Count) {
             $late = ((Get-Date) - $tc).TotalSeconds
             if (-not $problems.Count -and $late -gt 1.5) { Note SLOW ("{0}: {1:N1} s more than the case allows for" -f $c.Name, $late) }
             # (a case's fixed waits hide a game that stands still: the game says so itself, ac4_hooks.cpp "stall: ...")
-            foreach ($l in @(ReadLog | Select-Object -Skip $from)) { if ($l -match 'stall: the game read no controller for (\d+) ms') { Note SLOW "$($c.Name): the game stood still for $($Matches[1]) ms" } }
+            foreach ($l in @(ReadLog | Select-Object -Skip $from)) { if ($l -match 'stall: the game read no controller for (\d{4,}) ms') { Note SLOW "$($c.Name): the game stood still for $($Matches[1]) ms" } }
             $diffNote = ''
             if ($regionSpec) {
                 $regAfter = Region-Hash $regionSpec

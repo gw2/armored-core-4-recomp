@@ -12,6 +12,14 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch ac4-leaderboards-freeze)
+
+- Fixed: the game stood still for 3 seconds each time LEADERBOARDS opened. The game waits after each of its ranking requests until a
+  second has passed, so as not to ask Xbox Live too often; the console did that on a network thread, the port on the game's own. Nothing is
+  waited for any more when our server's ranking answers.
+- Tests: LEADERBOARDS is opened twice by pad in every full menu run, with the ranking from acmp.duckdns.org; a pause of a quarter of a second or
+  more fails it. The menu suite's copies keep their online files in their own folder; they read the player's before.
+
 ## Not released yet (branch ac4-keyboard-tests)
 
 - Fixed: on the ONLINE forms and the on-screen keyboard every key of the PC keyboard acted twice, as itself and as its pad button

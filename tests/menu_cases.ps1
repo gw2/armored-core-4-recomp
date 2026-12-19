@@ -39,6 +39,12 @@ function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
 # The same page with the controller, from the BASE page the assembly screen opens on: RB n times (for getting there; Dot is the mouse test).
 function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
 
+# The game stood still (it read no controller for a quarter of a second or more, ac4_hooks.cpp). For a case where it must not.
+$stoodStill = 'stall: the game read no controller for \d+ ms'
+# LEADERBOARDS has the server's ranking, and the game has had the answer to each of its three requests for it: a list that never came
+# must not pass for a quick one.
+$boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader was told the request finished.*){3}'
+
 @(
     @{
         Name = 'Mission menu'
@@ -982,7 +988,7 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'ONLINE opens'; Steps = 'press 210,163 3000'; ButtonsNot = @('1B58'); Shot = 'mp_online' }
             @{ Name = 'ONLINE: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'ONLINE: RANKED MATCH needs Xbox Live and stays on the menu'; Steps = 'press 210,161 2500'; Shot = 'on_ranked'; Buttons = @('1B6C', '1B6F') }
-            @{ Name = 'ONLINE: LEADERBOARDS opens the ranking'; Steps = 'press 210,346 4500'; Shot = 'on_board'; Log = 'LEADERBOARDS pressed' }
+            @{ Name = 'ONLINE: LEADERBOARDS opens the ranking'; Steps = 'press 210,346 4500'; Shot = 'on_board'; Log = 'LEADERBOARDS pressed'; NoLogRx = $stoodStill }
             @{ Name = 'the ranking: B leaves for the MULTIPLAYER menu'; Steps = 'pad:backspace,wait:2.5'; Buttons = @('1B58', '1B5B') }
             @{ Name = 'ONLINE again, PLAYER MATCH opens its page'; Steps = 'press 210,163 3000; press 210,222 3500'; Shot = 'on_player'; Buttons = @('1B76', '1B77', '1B7A') }
             @{ Name = 'PLAYER MATCH lists QUICK / CUSTOM / CREATE MATCH'; Steps = 'wait 100'; Show = $true; Buttons = @('1B76', '1B77', '1B7A'); State = @{ focus = '1B7A' } }
@@ -1007,6 +1013,16 @@ function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
             @{ Name = 'connect form: CONNECT with no server does not leave the form'; Steps = 'padovl:w,row 0 ; pad:space,wait:1.5; padkey:DELETE; pad:space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2; padkey:OK; pad:space,wait:1.5; padovl:s,row 1 ; padovl:a,col 0; pad:space,wait:2.5'; Shot = 'on_connect'; LogRx = "overlay: connect form, row 1 col 0, server '', port \d+, error '.+'" }
             @{ Name = 'connect form: CANCEL closes it'; Steps = 'padovl:d,col 1; pad:space,wait:1.8'; Shot = 'on_custom_cancel'; LogRx = 'overlay: closed \(cancelled\)'; Buttons = @('1B76', '1B77', '1B7A') }
             @{ Name = 'the PLAYER MATCH menu answers the mouse again'; Steps = 'hover 210,182 600; hover 210,259 600'; LogRx = 'mouse menu: focus 1B' }
+        )
+    }
+    # (2026-12-19: the game stood still for 3 s each time LEADERBOARDS opened, a second for each of its requests. By pad, so that every full run has it)
+    @{
+        Name = 'pad: LEADERBOARDS (leaves the mission menu: the suite starts the game over afterwards)'
+        Enter = 'press 1118,605 3500; press 210,540 1500; press 545,382 6000; pad:enter,wait:3; wait 1500; press 642,585 3000; press 731,382 3000; press 210,163 3000'
+        Cases = @(
+            @{ Name = 'LEADERBOARDS opens the server''s ranking, and the game does not stand still'; Steps = 'press 210,346 4500'; LogRx = $boardCame; NoLogRx = $stoodStill }
+            @{ Name = 'B leaves it for the MULTIPLAYER menu, and the game does not stand still'; Steps = 'pad:backspace,wait:2.5'; Buttons = @('1B58', '1B5B'); NoLogRx = $stoodStill }
+            @{ Name = 'opened a second time it does not stand still either'; Steps = 'press 210,163 3000; press 210,346 4500'; LogRx = $boardCame; NoLogRx = $stoodStill }
         )
     }
 # --- the D-pad round the rows, and the first and last page (written from the reading pass of 2026-12-16, tests\menu_read.ps1) ---

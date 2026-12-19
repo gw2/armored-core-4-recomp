@@ -82,6 +82,7 @@ REX_EXTERN(__imp__sub_829B2C78);  // XamEnumerate (handle, buffer, size, &count,
 REX_EXTERN(__imp__sub_824C8910);
 REX_EXTERN(__imp__sub_824C8670);
 REX_EXTERN(__imp__sub_821C36B0);
+REX_EXTERN(__imp__sub_821C5240);  // statistics requests: the pause after each call (the time it began, in seconds)
 REX_EXTERN(sub_821AC470);  // the network manager (singleton getter)
 REX_EXTERN(__imp__sub_821AD3B8);
 REX_EXTERN(__imp__sub_821AD458);
@@ -809,6 +810,7 @@ bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id) {
           const HttpReply r = Http("GET", ServerBase(server), "/v1/leaderboard?limit=100", "", "");
           if (r.status == 200) {
             std::vector<Ac4BoardRow> rows = ParseBoard(r.body);
+            REXLOG_INFO("[ac4] online: the ranking: {} rows from {}", rows.size(), ServerBase(server));
             { std::lock_guard<std::mutex> lk(g_native_rows_mutex); g_native_rows = std::move(rows); }
             g_pending = 5;
             return;
@@ -1008,6 +1010,15 @@ REX_HOOK_RAW(sub_821C36B0) {
   }
   __imp__sub_821C36B0(ctx, base);
   if (g_native_board.load()) REXLOG_INFO("[ac4] board: stats submit returned {}", ctx.r3.u32);
+}
+
+// The pause after each statistics call (the time the call began, in f1; it returns the time now): it sleeps until a second has passed since
+// then, so that Xbox Live is not asked more often. The game's network worker slept there; here Ac4OnlineTick runs the requests on the game
+// thread, and the game stood still for a second for each of them. Our server's rows are there already, so nothing is waited for: with a
+// beginning long ago the game's own function finds the second over and returns the time.
+REX_HOOK_RAW(sub_821C5240) {
+  if (g_native_board.load()) ctx.f1.f64 = -1000.0;
+  __imp__sub_821C5240(ctx, base);
 }
 
 REX_HOOK_RAW(sub_821AD3B8) {
