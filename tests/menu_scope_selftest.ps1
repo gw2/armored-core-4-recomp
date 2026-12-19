@@ -174,6 +174,14 @@ if ($fa) {
     $g = $short | Where-Object Name -eq 'ACSIS assembly: the first and last page'
     Check 'short: the assembly screen''s first and last page, and one past each' ($g -and @($g.Cases | Where-Object { $_.State.ContainsKey('garage_page') }).Count -eq 4)
     Check 'short: a page change (RB / LB), a question and its CANCEL, the Y view' ((@($short.Cases | ForEach-Object Name) -match '^pad (RB|LB)').Count -eq 2 -and (@($short.Cases | ForEach-Object Name) -match 'asks').Count -ge 2 -and (@($short.Cases | ForEach-Object Name) -match '^CANCEL').Count -ge 2 -and (@($short.Cases | ForEach-Object Name) -match '^pad Y').Count -eq 2)
+    # (every case checks what the game answered, on its log, its state or its files: 61 once checked nothing, and 8 compared the picture. A
+    # click the mouse code says hit nothing may pass only with a check of what it did)
+    . ([scriptblock]::Create([regex]::Match((Get-Content "$root\tools\menu_suite.ps1" -Raw), '(?s)function Case-Checks.*?\r?\n\}').Value))
+    $named = { param($which) @(foreach ($g in $groups) { foreach ($c in $g.Cases) { if (& $which $c) { "$($g.Name) / $($c.Name)" } } }) }
+    $none = @(& $named { param($c) -not (Case-Checks $c) }); $pics = @(& $named { param($c) $c.Changes -or $c.Same }); $loose = @(& $named { param($c) $c.AllowMiss -and -not ($c.LogRx -or $c.State -or $c.Buttons) })
+    Check 'every case checks what the game answered' (-not $none.Count) ($none -join '; ')
+    Check 'no case compares the picture' (-not $pics.Count) ($pics -join '; ')
+    Check 'a click that may "hit nothing" has a check of what it did' (-not $loose.Count) ($loose -join '; ')
     $suiteArgs = ''; $suite = 'tools\\menu_suite.ps1'
 }
 

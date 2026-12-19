@@ -1161,7 +1161,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (REXCVAR_GET(ac4_log_state)) {
     // For the menu test suite: EDIT COLOR changes that no focus or value line shows, one line when they change: its mode (+0x148:
     // 0 RGB, 1 HSV, 2 PALLET) and the row the mark is on, the focused button of the mode's panel (+0x138 RGB, +0x13C HSV, +0x140
-    // PALLET): "state: paint colour mode <n> row <id>".
+    // PALLET): "state: paint colour mode <n> row <id> values <a>,<b>,<c>".
     static std::string s_colour = "-";
     std::string colour = "-";
     for (const auto& [list, d] : Ac4AllDialogs()) {
@@ -1171,6 +1171,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       const uint32_t panel = mode < 3 ? Load32(base, d + 0x138 + 4 * mode) : 0;
       const uint32_t pf = PlausibleGuestPointer(panel) ? Load32(base, panel + 0x68) : 0;
       colour = fmt::format("{} row {:X}", mode, PlausibleGuestPointer(pf) ? Load32(base, pf + 4) : 0);
+      // (the three values: RGB as the bytes of the panel's word at +0x138, HSV as three floats from there)
+      if (PlausibleGuestPointer(panel) && mode == 0) {
+        const uint32_t v = Load32(base, panel + 0x138);
+        colour += fmt::format(" values {},{},{}", v >> 24, (v >> 16) & 0xFF, (v >> 8) & 0xFF);
+      } else if (PlausibleGuestPointer(panel) && mode == 1) {
+        colour += fmt::format(" values {:.0f},{:.0f},{:.0f}", LoadFloat(base, panel + 0x138), LoadFloat(base, panel + 0x13C), LoadFloat(base, panel + 0x140));
+      }
     }
     if (colour != s_colour && colour != "-") REXLOG_INFO("[ac4] state: paint colour mode {}", colour);
     s_colour = colour;
@@ -1559,15 +1566,26 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       // is shown and hidden (the dialog's +0xE0, bit 0x40000000: hidden), with no focus or button line of its own changing when B
       // closes it: "state: tile menu shown" / "hidden". (Found with a probe while the pad moved in it: the pad and the mouse move the
       // same focus there, +0x68.)
-      static int s_tile = -1;
-      int tile = -1;
+      static int s_tile = -1, s_layer_menu = -1;
+      int tile = -1, layer_menu = -1;
       const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
       for (uint32_t i = 0; PlausibleGuestPointer(arr) && i < cnt && i < 400; ++i) {
         const uint32_t c = Load32(base, arr + i * 4);
         if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x2B0C && Load32(base, c) == kButtonVtable) tile = (Load32(base, dialog + 0xE0) & 0x40000000u) ? 0 : 1;
+        // (the image editor's layer menu, buttons 2EFE to 2F02: the way it fades, +0xF0, 1 in, -1 out)
+        if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0x2EFE && Load32(base, c) == kButtonVtable) layer_menu = LoadFloat(base, dialog + 0xF0) > 0.0f ? 1 : 0;
       }
+      if (layer_menu != s_layer_menu && layer_menu >= 0) REXLOG_INFO("[ac4] state: layer menu {}", layer_menu ? "shown" : "hidden");
+      s_layer_menu = layer_menu;
       if (tile != s_tile && tile >= 0) REXLOG_INFO("[ac4] state: tile menu {}", tile ? "shown" : "hidden");
       s_tile = tile;
+      // (and where the selection of the image grid (EMBLEM's SELECT, EDIT IMAGE) and of DECAL's image list stands, whoever moved it)
+      static std::string s_images;
+      std::string images;
+      if (const uint32_t ig = ImageGrid(base, dialog)) images = fmt::format("image grid tile {} of {}, first row {}", Load32(base, ig + 0x34), Load32(base, ig + 0x30), Load32(base, ig + 0x6C));
+      else if (const uint32_t il = ImageList(base, dialog)) images = fmt::format("image list tile {} of {}", int32_t(Load32(base, il + 0x34)), Load32(base, il + 0x3C));
+      if (images != s_images && !images.empty()) REXLOG_INFO("[ac4] state: {}", images);
+      s_images = images;
     }
     std::string button_list;  // (for the menu test suite: every visible button of the dialog the mouse works on, with its rectangle)
     const uint32_t arr = Load32(base, dialog + 0x18), cnt = Load32(base, dialog + 0x1C);
@@ -1753,6 +1771,19 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
     scene = mission_menu ? cached_scene : 0;
     g_mission_pane = scene ? int(Load32(base, scene + 0x11C)) : -1;
+    if (scene && REXCVAR_GET(ac4_log_state)) {
+      // For the menu test suite: which page is shown, whoever turned it (LB / RB say nothing else): +0x12C 1 is MISSION LIST; a chapter is told
+      // by its missions, their number (+0x2FC) and the first one's name (+0x59C, ASCII); +0x1E8 is the chapter's row.
+      static std::string s_page;
+      std::string page = "MISSION LIST";
+      if (Load32(base, scene + 0x12C) == 0) {
+        std::string first;
+        for (uint32_t i = 0; i < 40 && base[scene + 0x59C + i] >= 0x20 && base[scene + 0x59C + i] < 0x7F; ++i) first += char(base[scene + 0x59C + i]);
+        page = fmt::format("chapter of {} missions from '{}', row {}", Load32(base, scene + 0x2FC), first, Load32(base, scene + 0x1E8));
+      }
+      if (page != s_page) REXLOG_INFO("[ac4] state: mission page {}", page);
+      s_page = page;
+    }
   }
   auto set_pane = [&](uint32_t direction) {  // 0: the list, 1: the buttons
     const uint32_t mode = Load32(base, scene + 0x11C);
@@ -1977,7 +2008,10 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       const bool click = input.clicks > 0;
       const bool pm = std::abs(mx - gx) > 3.0f || std::abs(my - gy) > 3.0f;
       const int idx = (first + rw) * 6 + col;
-      if (pm || click) {
+      // (while the grid is just coming up its first row is -1, and a small grid has fewer tiles than places: a place with no tile under the
+      // pointer selects nothing. Before, it put the selection on a tile that is not there. Found by the menu test suite.)
+      const bool there = first >= 0 && idx >= 0 && idx < int(Load32(base, ig + 0x30));
+      if (there && (pm || click)) {
         gx = mx; gy = my;
         if (int(Load32(base, ig + 0x34)) != idx) {
           ctx.r3.u64 = ig;
@@ -1986,7 +2020,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
           if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: image grid tile {} selected", idx);
         }
       }
-      if (click) {
+      if (there && click) {
         input.clicks = 0;
         SendKey(ctx, base, Load32(base, ig + 0xC), kKeyConfirm);  // (A as a key to the grid's owner)
       }
@@ -2018,6 +2052,12 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
                     layers ? int(Load32(base, layers + 0x38)) : 0, layers ? int(Load32(base, layers + 0x3C)) : 0, layers ? int(Load32(base, layers + 0x40)) : 0);
       told = layers;
       told_for = dialog;
+    }
+    if (layers && REXCVAR_GET(ac4_log_state)) {
+      static int s_layer = -1;
+      const int layer = int(Load32(base, layers + 0x34));
+      if (layer != s_layer) REXLOG_INFO("[ac4] state: layer {} selected", layer);
+      s_layer = layer;
     }
     if (layers) {
       const int shown = int(Load32(base, layers + 0x38)), total = int(Load32(base, layers + 0x3C)), first = std::max(int(Load32(base, layers + 0x40)), 0);
