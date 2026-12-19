@@ -190,6 +190,19 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
             Nav-Shot 'mp2_b' | Out-Null
         }
     }
+    if ($Fight -and -not $NoEnter) {   # (the map where two pilots who walk forward meet: PARABOLIC GROVE, 7 right of DESERT; the host picks it in the lobby)
+        $which = 'A'; . Use-Pad 'A'
+        Go '1B90'; Start-Sleep -Seconds 1
+        foreach ($i in 1..7) { Nav-Keys 'right'; Start-Sleep -Milliseconds 500 }
+        Nav-Keys 'space'
+        foreach ($which in 'A', 'B') {   # ("Multiplayer rules have been changed": OK on both)
+            . Use-Pad $which
+            if (-not (Ac4-WaitFocus @('1') 15)) { throw "${which}: no message about the new map (highlight on $(Ac4-Focus))" }
+            Start-Sleep -Milliseconds 700
+            Go '1' @('1B8A', '1B90') 15
+        }
+        "map: PARABOLIC GROVE"
+    }
     if ($Ready -and -not $NoEnter) {
         if (-not (Both 'ready')) { return }
         $which = 'A'; . Use-Pad 'A'; Start-Sleep -Seconds 2
@@ -198,9 +211,11 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         Start-Sleep -Seconds 3
         "both ready, START pressed"
         if ($Fight) {   # (held from now: Nav-PadHold -InMatch starts the hold itself the moment both copies are in the match)
-            foreach ($n in 1, 2) { Nav-PadHold $n "0 32767 6000 0 $(if ($n -eq 1) { '255' } else { '0' }) 255" @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'match over' -InMatch }
-            # (not the same on both: A holds both triggers, B one. Two equal ACs that do the same destroyed each other at once, a draw, on 2026-12-19)
-            "both pads forward and firing"
+            foreach ($n in 1, 2) { Nav-PadHold $n '0 32767 0 0 0 0' @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'match over' -InMatch -Seconds 330 -Then "0 0 0 0 0 0 $(if ($n -eq 1) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder' })" -After 43 }
+            # (they walk until they stand in front of each other, 43 s, and fire there: A both weapons, B one (the shoulder buttons, as the test save has them), so that two equal ACs do not
+            # destroy each other at once. Until 2026-12-19 the triggers were held, which only boost: nobody fired, and the match ended when a
+            # pilot had walked off the battlefield)
+            "both pads: forward, then standing and firing"
         }
         if ($Result) {   # (the match to its end: both must have played it, with one winner; tools\ac4_match_check.ps1)
             . "$PSScriptRoot\ac4_match_check.ps1"

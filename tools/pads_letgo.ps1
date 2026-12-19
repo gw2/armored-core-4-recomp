@@ -3,7 +3,9 @@
 # otherwise nothing. It ends, holding nothing, once a log has a line like Pattern (the match is over) or after Seconds, also if the test
 # that started it has stopped or failed. A held stick and triggers therefore never go through a menu on their own.
 # Without InMatch: State is held from the start (it was written by Nav-PadHold) until Pattern or Seconds.
-param([int]$Pad, [string]$State = '', [string]$Logs = '', [string]$Pattern = '', [string]$InMatch = '', [int]$Seconds = 180, [string]$PadsDir)
+param([int]$Pad, [string]$State = '', [string]$Logs = '', [string]$Pattern = '', [string]$InMatch = '', [int]$Seconds = 180, [string]$PadsDir, [string]$Then = '', [double]$After = 0)
+# -Then, -After: that many seconds after the battle has begun (the first "state: match AP" line) State gives way to Then, whose buttons are
+# pressed and let go over and over: a weapon held since before BATTLE START does not fire.
 $logFiles = @($Logs -split '\|' | Where-Object { $_ })   # (one string, the paths with | between them)
 $file = Join-Path $PadsDir "$Pad.hold"
 $nothing = '0 0 0 0 0 0'
@@ -17,23 +19,27 @@ function Write-Hold([string]$what, [string]$why) {
 }
 # Each log is read as it grows, from where the last look ended, so its last "state:" line is always known (during a match the game logs a lot
 # and the state not at all, so a look at its end only would not find it).
-$script:readTo = @{}; $script:lastState = @{}
+$script:readTo = @{}; $script:lastState = @{}; $script:begun = $null
 function Read-State([string]$path) {
     try {
         $s = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite,Delete')
         try {
             $from = if ($script:readTo.ContainsKey($path) -and $script:readTo[$path] -le $s.Length) { $script:readTo[$path] } else { 0 }
             $s.Seek($from, 'Begin') | Out-Null
-            $r = New-Object IO.StreamReader($s)
-            while ($null -ne ($line = $r.ReadLine())) { if ($line.Contains('state: top=')) { $script:lastState[$path] = $line } }   # (the "state: top=" lines, not "state: value")
-            $script:readTo[$path] = $s.Length
+            # (only whole lines, and the next look starts right after the last of them: what the game wrote during the look, or half a line at
+            # its end, was skipped before, and with it the line that says the match has begun: the pads then held nothing)
+            $buf = New-Object byte[] ($s.Length - $from); $n = 0
+            while ($n -lt $buf.Length -and ($k = $s.Read($buf, $n, $buf.Length - $n)) -gt 0) { $n += $k }
+            $whole = if ($n) { [Array]::LastIndexOf($buf, [byte]10, $n - 1) + 1 } else { 0 }
+            foreach ($line in ([Text.Encoding]::UTF8.GetString($buf, 0, $whole) -split "`n")) { if ($line.Contains('state: top=')) { $script:lastState[$path] = $line.TrimEnd() } elseif (-not $script:begun -and $line.Contains('state: match AP')) { $script:begun = Get-Date } }   # (the "state: top=" lines, not "state: value")
+            $script:readTo[$path] = $from + $whole
         } finally { $s.Close() }
     } catch {}
     return $script:lastState[$path]
 }
 $since = @{}; foreach ($l in $logFiles) { $since[$l] = (Get-Item $l -ErrorAction SilentlyContinue).Length }
 $start = (Get-Item $file -ErrorAction SilentlyContinue).LastWriteTimeUtc
-$holding = -not $InMatch
+$holding = -not $InMatch; $pressed = $false; $fighting = $false
 Add-Content (Join-Path $PadsDir 'letgo.log') "$(Get-Date -Format HH:mm:ss.fff) pad $Pad watching (in match: [$InMatch], over: [$Pattern], logs: $($logFiles.Count))" -ErrorAction SilentlyContinue
 for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end; Start-Sleep -Milliseconds 200) {
     if (-not $InMatch -and (Get-Item $file -ErrorAction SilentlyContinue).LastWriteTimeUtc -ne $start) { exit }   # (held anew since: not ours)
@@ -44,6 +50,12 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end; Start-Sleep -M
         foreach ($l in $logFiles) { if ((Read-State $l) -notmatch $InMatch) { $in = $false } }
         if ($in -and -not $holding) { Write-Hold $State 'in the match'; $holding = $true }
         elseif (-not $in -and $holding) { Write-Hold $nothing 'a menu'; $holding = $false }
+        if ($in -and $holding -and $Then -and $script:begun -and ((Get-Date) - $script:begun).TotalSeconds -ge $After) {
+            $pressed = -not $pressed
+            $what = if ($pressed) { $Then } else { $nothing }
+            if (-not $fighting) { $fighting = $true; Write-Hold $what 'stands and fires' }
+            else { $script:wrote = $what; try { Set-Content $file $what -ErrorAction Stop } catch { $script:wrote = (Get-Content $file -ErrorAction SilentlyContinue) -join '' } }
+        }
     }
 }
 Write-Hold $nothing 'done'

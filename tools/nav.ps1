@@ -171,7 +171,7 @@ function Nav-Mute([int[]]$Ids) {
 # test that held it stops or fails. -InMatch: held only while the logs (the copies') say the game shows no menu, and nothing otherwise:
 # held in a menu, a stick and triggers go through it on their own.
 $script:InMatch = 'state: top=.* focus=0\s*$'   # (what this game's "state:" line says during a match)
-function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$Pattern = '', [int]$Seconds = 180, [switch]$InMatch) {
+function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$Pattern = '', [int]$Seconds = 180, [switch]$InMatch, [string]$Then = '', [double]$After = 0) {
     $nothing = $State -match '^[0\s]*$'
     if (-not $InMatch -or $nothing) {
         for ($try = 0; $try -lt 30; $try++) {   # (the pads' own program reads the file now and then)
@@ -183,6 +183,7 @@ function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$
     if ($Logs) { $argv += '-Logs', "`"$($Logs -join '|')`"" }
     if ($Pattern) { $argv += '-Pattern', "`"$Pattern`"" }
     if ($InMatch) { $argv += '-State', "`"$State`"", '-InMatch', "`"$script:InMatch`"" }
+    if ($Then) { $argv += '-Then', "`"$Then`"", '-After', "$After" }   # (a fight: forward, then standing and firing; tools\pads_letgo.ps1)
     Start-Process powershell -WindowStyle Hidden -ArgumentList $argv | Out-Null
 }
 function Nav-PadConnect {

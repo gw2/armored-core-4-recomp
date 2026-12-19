@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 181
+$Declared = 187
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -116,6 +116,16 @@ $mlog = "$env:TEMP\ac4_match_selftest.log"
 Set-Content $mlog '[x] [ac4] online: match over: slot 0 of 2: win, AP 31692, 1 destroyed, 142 s'; $mr = Ac4-ReadResult $mlog
 Set-Content $mlog '[x] [ac4] match over (SYSTEM LINK or split screen: nothing reported): slot 1 of 2: loss, AP 0, 0 destroyed, 90 s'; $mr2 = Ac4-ReadResult $mlog; Remove-Item $mlog
 Check 'the game''s result lines are read (ONLINE and SYSTEM LINK)' ($mr -and $mr.Outcome -eq 'win' -and $mr.Ap -eq 31692 -and $mr.Seconds -eq 142 -and $mr.Pilots -eq 2 -and $mr2 -and $mr2.Outcome -eq 'loss' -and $mr2.Seconds -eq 90)
+# (the fight, by both copies' AP lines)
+$shotA = @{ Mine = 36892, 36000, 35489; Other = 36892, 30000, 8290, 0 }; $shotB = @{ Mine = 36892, 30001, 8290, 0; Other = 36892, 36000, 35489 }
+$walkA = @{ Mine = 36892, 0; Other = 36892, 36892 }; $walkB = @{ Mine = 36892, 36892; Other = 36892, 0 }
+Check 'a pilot shot down, and the winner hit too, is a fight' (-not @(Ac4-JudgeFight $shotA $shotB).Count)
+Check 'a pilot who walks off the battlefield is no fight' (@(Ac4-JudgeFight $walkA $walkB | Where-Object { $_ -match 'not shot down' }).Count -eq 2)
+Check 'a winner who was never hit fails' (@(Ac4-JudgeFight @{ Mine = 36892, 36892; Other = $shotA.Other } @{ Mine = $shotB.Mine; Other = 36892, 36892 } | Where-Object { $_ -match 'pilot A was never hit' }).Count -eq 2)
+Check 'a copy whose log has no AP fails' (@(Ac4-JudgeFight $shotA @{ Mine = @(); Other = @() }).Count -ge 2)
+Check 'both pilots destroyed fails' (@(Ac4-JudgeFight @{ Mine = 36892, 9000, 0; Other = 36892, 8290, 0 } $shotB | Where-Object { $_ -match '2 pilots' }).Count -eq 1)
+Set-Content $mlog '[x] [ac4] state: match AP 100 90', '[x] [ac4] state: match AP 80 70', '[x] [ac4] match over (SYSTEM LINK or split screen: nothing reported): slot 1 of 2: loss, AP 0, 0 destroyed, 90 s'; $map = Ac4-ReadAp $mlog; Remove-Item $mlog
+Check 'the AP lines are read for the own slot' ("$($map.Mine)" -eq '90 70' -and "$($map.Other)" -eq '100 80')
 
 # --- a run (of tests that are skipped: nothing is started) ---
 & powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Fuzz -NoWindow | Out-Null

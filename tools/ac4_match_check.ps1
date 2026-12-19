@@ -5,6 +5,9 @@
 #
 #   Ac4-MatchResult $logA $logB [-Minutes 6] [-Pids a, b]   waits for both results; returns what is wrong (nothing: a real match)
 #   Ac4-ReadResult $log     one copy's result: @{ Outcome; Ap; Kills; Deaths; Seconds; Pilots }, or $null
+#   Ac4-ReadAp $log         the AP lines of one copy's match: @{ Mine; Other }, lists, the first to the last
+#   Ac4-JudgeFight $a $b    what is wrong with the fight by both copies' AP lines: both pilots hit, and one shot down step by step (a pilot who
+#                           walks off the battlefield goes from the AP they have to 0 at once; every match until 2026-12-19 ended so)
 #   Ac4-JudgeResults $a $b  what is wrong with two results (no game: tests\run_tests_selftest.ps1 tries it)
 # The game's line (ac4\src\ac4_online.cpp): "match over...: slot 0 of 2: win, AP 31692, 1 destroyed, 142 s", ONLINE always, SYSTEM LINK with
 # ac4_log_state.
@@ -27,6 +30,31 @@ function Ac4-JudgeResults($A, $B, [int]$MinSeconds = 5) {
     if ($A.Seconds -lt $MinSeconds -or $B.Seconds -lt $MinSeconds) { "the match took $($A.Seconds) s (A) and $($B.Seconds) s (B): no real match" }
     if ([math]::Abs($A.Seconds - $B.Seconds) -gt 2) { "the match time is $($A.Seconds) s on A and $($B.Seconds) s on B" }
 }
+function Ac4-ReadAp([string]$Log) {
+    $res = Select-String -LiteralPath $Log -Pattern 'match over.*: slot (\d+) of' -ErrorAction SilentlyContinue | Select-Object -Last 1
+    $me = if ($res) { [int]$res.Matches[0].Groups[1].Value } else { 0 }
+    $ap = @(Select-String -LiteralPath $Log -Pattern 'state: match AP (\d+) (\d+)\s*$' -ErrorAction SilentlyContinue | ForEach-Object { , @([int]$_.Matches[0].Groups[1].Value, [int]$_.Matches[0].Groups[2].Value) })
+    return @{ Mine = @($ap | ForEach-Object { $_[$me] }); Other = @($ap | ForEach-Object { $_[1 - $me] }) }
+}
+function Ac4-JudgeFight($A, $B) {
+    foreach ($c in @(@('A', $A, 'A', 'B'), @('B', $B, 'B', 'A'))) {   # (each copy saw both pilots)
+        $sides = @(@($c[2], @($c[1].Mine)), @($c[3], @($c[1].Other)))
+        $down = 0
+        foreach ($s in $sides) {
+            $list = @($s[1])
+            if ($list.Count -lt 2) { "$($c[0])'s log has no AP of pilot $($s[0]) during the match"; continue }
+            $full = $list[0]
+            $hits = 0; for ($i = 1; $i -lt $list.Count; $i++) { if ($list[$i] -lt $list[$i - 1] -and $list[$i] -gt 0) { $hits++ } }
+            if (-not $hits) { "pilot $($s[0]) was never hit by a shot (by $($c[0])'s log)" }
+            $left = @($list | Where-Object { $_ -gt 0 })
+            if ($list[-1] -le 0) {
+                $down++
+                if ($left[-1] -gt $full / 2) { "pilot $($s[0]) went from AP $($left[-1]) of $full to 0 at once: not shot down (by $($c[0])'s log)" }
+            }
+        }
+        if ($down -ne 1) { "$down pilots were destroyed by $($c[0])'s log, not 1" }
+    }
+}
 function Ac4-MatchResult([string]$LogA, [string]$LogB, [int]$Minutes = 6, [int[]]$Pids = @()) {
     $has = { param($log, $what) [bool](Select-String -LiteralPath $log -SimpleMatch $what -Quiet -ErrorAction SilentlyContinue) }
     $end = (Get-Date).AddMinutes($Minutes); $gone = $false
@@ -40,4 +68,5 @@ function Ac4-MatchResult([string]$LogA, [string]$LogB, [int]$Minutes = 6, [int[]
     $a = Ac4-ReadResult $LogA; $b = Ac4-ReadResult $LogB
     foreach ($r in @(@('A', $a), @('B', $b))) { if ($r[1]) { Write-Host "  $($r[0])'s result: $($r[1].Outcome), AP $($r[1].Ap), $($r[1].Kills) destroyed, $($r[1].Seconds) s" } }
     Ac4-JudgeResults $a $b
+    Ac4-JudgeFight (Ac4-ReadAp $LogA) (Ac4-ReadAp $LogB)
 }

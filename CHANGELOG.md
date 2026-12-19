@@ -28,6 +28,9 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Tests: every case of the menu suite checks the game's own log or data (61 checked nothing, 8 compared a picture). For that the game logs,
   with `ac4_log_state` only, the part shown and fitted, the mission page, the colour values, the image and layer selection and the end of a
   SYSTEM LINK match. A multiplayer match counts only with one winner and one loser on both copies; a draw fails.
+- Tests: the two pilots of a test match really fight. Until now the test held the boost triggers, nobody fired a shot, and the match ended
+  when a pilot had walked off the battlefield. They now walk up to each other on PARABOLIC GROVE, stop and fire, and the match counts only
+  when the game's log (`state: match AP`, with `ac4_log_state`) shows both pilots hit and one shot down, on both copies.
 - Tests: what a run got past is listed and counted: each press or group tried again (RETRY), each late answer and each time the game stood
   still for a second or more (SLOW). A crash of the game fails the run, also when the second try passes.
 - Tests: a test copy listens to a private controller that Windows does not have (`ac4_test_pad`), so other programs no longer react to the

@@ -697,6 +697,43 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
 }
 }  // namespace
 
+// The versus match's per-frame update (scene, seconds in f1), for the multiplayer tests (ac4_log_state): scene + 52 has 16 bytes for each
+// pilot, the first word its pilot object, whose virtual method +84 answers the AP left (what the game puts in the results, sub_823578D8);
+// the number of pilots is at +0x1F3AC.
+// Every change is told, at most twice a second and always the last: "state: match AP <slot 0> <slot 1>". The tests see by it that shots
+// decided the match, on both copies, and not a pilot who left the battlefield. Only read, and only with the setting.
+REX_EXTERN(__imp__sub_824BED28);
+REX_HOOK_RAW(sub_824BED28) {
+  const uint32_t scene = ctx.r3.u32;
+  __imp__sub_824BED28(ctx, base);
+  if (!REXCVAR_GET(ac4_log_state)) return;
+  const Ac4KeepRegisters keep(ctx);
+  const uint32_t players = Load32(base, scene + 0x10000 + 62380);
+  if (players < 2 || players > 8) return;
+  std::string line;
+  bool down = false;
+  for (uint32_t i = 0; i < players; ++i) {
+    const uint32_t pilot = Load32(base, scene + 52 + 16 * i);
+    if (pilot < 0x82000000u || pilot >= 0xE0000000u) return;
+    const uint32_t method = Load32(base, Load32(base, pilot) + 84);
+    if (method < 0x82000000u || method >= 0x83000000u) return;
+    ctx.r3.u64 = pilot;
+    PPCFunc* const ap_left = REX_KERNEL_STATE()->function_dispatcher()->GetFunction(method);
+    if (!ap_left) return;
+    ap_left(ctx, base);
+    const int32_t ap = ctx.r3.s32;
+    down = down || ap <= 0;
+    line += fmt::format(" {}", ap);
+  }
+  static std::string s_last;
+  static std::chrono::steady_clock::time_point s_told{};
+  const auto now = std::chrono::steady_clock::now();
+  if (line == s_last || (!down && now - s_told < std::chrono::milliseconds(500))) return;
+  s_last = line;
+  s_told = now;
+  REXLOG_INFO("[ac4] state: match AP{}", line);
+}
+
 REX_HOOK_RAW(sub_8232ACA8) {
   if (const bool online = REXCVAR_GET(ac4_online) && g_active.load(); online || REXCVAR_GET(ac4_log_state)) ReportGameResult(ctx, base, ctx.r3.u32, ctx.r4.u32, online);
   else REXLOG_INFO("[ac4] match over (SYSTEM LINK or split screen: nothing reported)");  // (what the tests wait for)
