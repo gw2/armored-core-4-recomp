@@ -925,19 +925,30 @@ static void TurnGaragePage(PPCContext& ctx, uint8_t* base, uint32_t gd, int step
 }
 
 // A chapter page of the mission menu (the plate says "Chapter N") keeps its missions in a scrolling list: the list object (vtable
-// 820474A8) sits inside the scene's page object (scene + 0x104, vtable 820475E0) at +0x170. Like every list here its scroll state is at
+// 820474A8) is an object of its own, which the scene's page object (scene + 0x104, vtable 820475E0) points at with +0x138. Like every list here its scroll state is at
 // list + 0x30: +4 selected, +8 rows shown, +0xC rows in all, +0x10 first row. Rows are 110 apart from y 204, 290 wide from x 703.
-// (The scene's +0x12C is 1 on the MISSION LIST page, whose tile grid is at +0x108, and 0 on a chapter page.)
+// (The scene's +0x12C is 1 on the MISSION LIST page, whose page object is at +0x108, and 0 on a chapter page.)
+// (Until 2026-12-19 the list was read at a fixed distance after the page, where the game's memory puts it while it is fresh. After many
+// visits to ACSIS it comes to lie elsewhere, and the mouse did nothing on the missions. The same for MissionGrid.)
 static uint32_t ChapterList(const uint8_t* base, uint32_t scene) {
   if (!scene) return 0;
   if (Load32(base, scene + 0x12C) != 0) return 0;  // 1 on the MISSION LIST page, 0 on a chapter page
   const uint32_t page = Load32(base, scene + 0x104);
   if (!PlausibleGuestPointer(page) || Load32(base, page) != 0x820475E0) return 0;
-  const uint32_t list = page + 0x170;
-  if (Load32(base, list) != 0x820474A8) return 0;
+  const uint32_t list = Load32(base, page + 0x138);
+  if (!PlausibleGuestPointer(list) || Load32(base, list) != 0x820474A8) return 0;
   const uint32_t shown = Load32(base, list + 0x38), total = Load32(base, list + 0x3C);
   if (shown == 0 || shown > 16 || total == 0 || total > 1000) return 0;
   return list;
+}
+// The MISSION LIST page's tile grid: an object of its own, which the page object (scene + 0x108) points at with +0x138. +0x34 is the selected
+// index (3 * row + column), +0x48 and +0x4C the columns, and its row axis at +0x5C is a scroll state as above (+0x64 rows shown, +0x6C the first).
+static uint32_t MissionGrid(const uint8_t* base, uint32_t scene) {
+  if (!scene || Load32(base, scene + 0x12C) != 1) return 0;
+  const uint32_t page = Load32(base, scene + 0x108);
+  const uint32_t grid = PlausibleGuestPointer(page) ? Load32(base, page + 0x138) : 0;
+  if (!PlausibleGuestPointer(grid) || Load32(base, grid + 0x48) != 3 || Load32(base, grid + 0x4C) != 3 || Load32(base, grid + 0x64) != 4) return 0;
+  return grid;
 }
 // A key for the control that has the focus on a page: the button's own key handler (virtual slot 8), the one the pad's keys reach.
 // False where the focus is not on a button.
@@ -978,11 +989,17 @@ static void StabSelectorKey(PPCContext& ctx, uint8_t* base, uint32_t page, uint3
   }
   SendKey(ctx, base, page, key);
 }
+// PAINT's PALLET panel's grid: an object of its own, which the panel (edit dialog + 0x140) points at with +0x138 (not at a fixed distance
+// after it: see ChapterList). +0x30 count, +0x34 selected = 12 * row + column, +0x1C8 the page (0 to 3).
+static uint32_t PaletteGrid(const uint8_t* base, uint32_t dialog) {
+  const uint32_t pan = Load32(base, dialog + 0x140), list = PlausibleGuestPointer(pan) ? Load32(base, pan + 0x138) : 0;
+  return PlausibleGuestPointer(list) && Load32(base, list + 0x30) == 36 && Load32(base, list + 0x48) == 12 ? list : 0;
+}
 // PAINT's PALLET page turns (1 / 4) when the selection goes past its first or last row: the selection is put on that edge row and
 // the step made (as for the colour sets), here through the edit dialog's own key handler.
 static void PalettePage(PPCContext& ctx, uint8_t* base, uint32_t dialog, bool up) {
-  const uint32_t pan = Load32(base, dialog + 0x140), list = pan + 0x150;
-  if (!PlausibleGuestPointer(pan) || Load32(base, list + 0x30) != 36) return;
+  const uint32_t pan = Load32(base, dialog + 0x140), list = PaletteGrid(base, dialog);
+  if (!list) return;
   const int col = int(Load32(base, list + 0x34)) % 12;
   ctx.r3.u64 = pan;
   ctx.r4.u64 = 0x1FEA;
@@ -1177,6 +1194,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         colour += fmt::format(" values {},{},{}", v >> 24, (v >> 16) & 0xFF, (v >> 8) & 0xFF);
       } else if (PlausibleGuestPointer(panel) && mode == 1) {
         colour += fmt::format(" values {:.0f},{:.0f},{:.0f}", LoadFloat(base, panel + 0x138), LoadFloat(base, panel + 0x13C), LoadFloat(base, panel + 0x140));
+      } else if (const uint32_t tiles = mode == 2 ? PaletteGrid(base, d) : 0) {
+        colour += fmt::format(" tile {} page {}", Load32(base, tiles + 0x34), Load32(base, tiles + 0x1C8));
       }
     }
     if (colour != s_colour && colour != "-") REXLOG_INFO("[ac4] state: paint colour mode {}", colour);
@@ -1771,6 +1790,12 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
             cached_scene = a;
         }
         if (cached_scene && REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission scene {:08X}", cached_scene);
+        // (how far the two lists lie from their pages: 150 and 170 only while the game's memory is fresh)
+        if (cached_scene && REXCVAR_GET(ac4_log_mouse_menu))
+          for (const uint32_t at : {0x104u, 0x108u}) {
+            const uint32_t page = Load32(base, cached_scene + at), list = Load32(base, page + 0x138);
+            REXLOG_INFO("[ac4] mouse menu: mission {} at {:08X}, its page at {:08X} (distance {:X})", at == 0x108 ? "tiles" : "chapter list", list, page, list - page);
+          }
       }
     }
     scene = mission_menu ? cached_scene : 0;
@@ -1781,9 +1806,11 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       static std::string s_page;
       std::string page = "MISSION LIST";
       if (Load32(base, scene + 0x12C) == 0) {
+        const uint32_t chapter = Load32(base, scene + 0x104), list = PlausibleGuestPointer(chapter) ? Load32(base, chapter + 0x138) : 0;
         std::string first;
-        for (uint32_t i = 0; i < 40 && base[scene + 0x59C + i] >= 0x20 && base[scene + 0x59C + i] < 0x7F; ++i) first += char(base[scene + 0x59C + i]);
-        page = fmt::format("chapter of {} missions from '{}', row {}", Load32(base, scene + 0x2FC), first, Load32(base, scene + 0x1E8));
+        const bool there = PlausibleGuestPointer(list);
+        for (uint32_t i = 0; there && i < 40 && base[list + 0x2DC + i] >= 0x20 && base[list + 0x2DC + i] < 0x7F; ++i) first += char(base[list + 0x2DC + i]);
+        page = fmt::format("chapter of {} missions from '{}', row {}", there ? Load32(base, list + 0x3C) : 0, first, there ? Load32(base, chapter + 0x98) : 0);
       }
       if (page != s_page) REXLOG_INFO("[ac4] state: mission page {}", page);
       s_page = page;
@@ -1810,7 +1837,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       ctx.lr = 0;
       (rex::runtime::ResolveIndirectFunction(Load32(base, Load32(base, 0x87C93C10) + 8)))(ctx, base);
       if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission title arrow {}", prev ? "previous" : "next");
-      if (REXCVAR_GET(ac4_log_state)) REXLOG_INFO("[ac4] mission page: {} (scene +0x12C {}, selected {})", Load32(base, scene + 0x12C) ? "MISSION LIST" : "chapter", Load32(base, scene + 0x12C), Load32(base, scene + 0x188));
+      if (REXCVAR_GET(ac4_log_state)) REXLOG_INFO("[ac4] mission page: {} (scene +0x12C {})", Load32(base, scene + 0x12C) ? "MISSION LIST" : "chapter", Load32(base, scene + 0x12C));
     }
   }
   // CONTROLLER CONFIGURATION (dialog 82049078) and KEYBOARD CONFIGURATION (82030B98): the category selector (MOVE, SIGHT, ...) between its two arrows is what LB and RB step.
@@ -1858,16 +1885,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
   }
   // The MISSION LIST: a grid of picture tiles (three to a row, the first row holding one) that are no controls, so the pointer is
-  // matched to them by place. The grid object (scene + 0x108 + 0x138) keeps the selected index at +0x34 (3 * row + column) and the
-  // game's own sub_8238A280(grid, index) sets it; the wrapper's column / row / first row (+0x188, +0x18C, +0x1BC) follow.
+  // matched to them by place. The grid object (MissionGrid) keeps the selected index, and the game's own
+  // sub_8238A280(grid, index) sets it; its row axis follows.
   {
-    const uint32_t lo = scene ? Load32(base, scene + 0x108) : 0;
-    const bool grid = PlausibleGuestPointer(lo) && Load32(base, lo + 0x198) == 3 && Load32(base, lo + 0x19C) == 3 &&
-                      Load32(base, lo + 0x1B4) == 4 && Load32(base, scene + 0x12C) == 1;
-    if (grid) {
-      const uint32_t top = Load32(base, lo + 0x1BC), inner = Load32(base, lo + 0x138);
+    if (const uint32_t inner = MissionGrid(base, scene)) {
+      const uint32_t top = Load32(base, inner + 0x6C);
       int col = -1, srow = -1;
-      if (top <= 100 && PlausibleGuestPointer(inner) && inside && mx >= 114.0f && mx <= 964.0f && my >= 153.0f && my <= 524.0f) {
+      if (top <= 100 && inside && mx >= 114.0f && mx <= 964.0f && my >= 153.0f && my <= 524.0f) {
         col = int((mx - 114.0f) / 290.0f);
         srow = int((my - 153.0f) / 96.0f);
         if ((mx - 114.0f) - 290.0f * col > 270.0f || (my - 153.0f) - 96.0f * srow > 82.0f) col = srow = -1;
@@ -1906,11 +1930,11 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     }
   }
   // PAINT's PALLET page: a grid of 36 colour tiles (12 across, 3 down; 1 / 4 pages) in the panel the edit-colour dialog keeps at +0x140.
-  // The panel holds a list object at +0x150 like the colour sets' (+0x30 count, +0x34 selected = 12 * row + column); the game's
+  // The panel's grid (PaletteGrid) is a list object like the colour sets'; the game's
   // sub_8238A280(list, index) selects a tile. Tiles are 45 apart from (148, 549) (their centres) in menu space, about 28 square.
   if (Load32(base, dialog) == 0x82023FD0 && Load32(base, dialog + 0x148) == 2) {
-    const uint32_t pan = Load32(base, dialog + 0x140), list = pan + 0x150;
-    if (PlausibleGuestPointer(pan) && Load32(base, list + 0x30) == 36 && Load32(base, list + 0x48) == 12) {
+    const uint32_t pan = Load32(base, dialog + 0x140), list = PaletteGrid(base, dialog);
+    if (list) {
       int col = -1, row_hit = -1;
       const float gx = 134.0f, gy = 535.0f;
       if (inside && mx >= gx && my >= gy) {
@@ -2851,13 +2875,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (const uint32_t list = VisibleListOf(base, dialog)) scroll_obj = list + 0x30;
   else if (const uint32_t cl = ChapterList(base, scene)) scroll_obj = cl + 0x30;
   else if (const uint32_t il2 = ImageList(base, dialog)) scroll_obj = il2 + 0x30;
-  else if (scene && Load32(base, scene + 0x12C) == 1) {
-    const uint32_t lo = Load32(base, scene + 0x108);
-    if (PlausibleGuestPointer(lo) && Load32(base, lo + 0x198) == 3 && Load32(base, lo + 0x19C) == 3 && Load32(base, lo + 0x1B4) == 4) {
-      const uint32_t inner = Load32(base, lo + 0x138);
-      if (PlausibleGuestPointer(inner)) scroll_obj = inner + 0x5C;
-    }
-  }
+  else if (const uint32_t grid = MissionGrid(base, scene)) scroll_obj = grid + 0x5C;
   // The thumb is only re-aimed by the game when the selection changes, so when the mouse moves the view or selects, the game's own
   // aiming call is made once with the position the view stands for; the game eases the thumb there itself.
   if (g_bar_dirty.exchange(false) && scroll_obj && g_scroll_list.load() == scroll_obj && g_scroll_first.load() >= 0) {

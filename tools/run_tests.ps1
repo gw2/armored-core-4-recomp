@@ -22,6 +22,7 @@
 #     -All        every one of these
 #     -Copies <1-4>  at most so many copies for the menu suite (4: as many as there are free spots)
 #     -MenuOnly <regex>  of the menu suite, only the groups / cases whose name matches (the suite's -Only)
+#     -MenuLast <regex>  the groups whose list line ("[name]") matches are taken last; with -Copies 1, after all the others in the same game copy
 #     -MenuRead   the menu suite's reading pass instead of its cases (tests\menu_read.ps1): it checks nothing, it reads each
 #                 screen's rows, pages and values from the game, for the map and the extremes' cases
 #     -Full       the whole menu suite. Without it -Menus plays the short suite, unless this branch changes menu files vs main,
@@ -39,7 +40,7 @@
 # Every game copy these tests start listens to a private controller of its own (tools\pads.ps1, --ac4_test_pad; Windows has none), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
 param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
-      [switch]$Https, [switch]$Server, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
+      [switch]$Https, [switch]$Server, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
 $dir = if ($env:RUN_TESTS_DIR) { $env:RUN_TESTS_DIR } else { "$root\work\run_tests" }   # (RUN_TESTS_DIR: the self-tests' runs, beside a real one)
@@ -215,6 +216,7 @@ foreach ($t in @($run | Sort-Object { if ($_.Copies -eq 2) { 0 } else { 1 } }, {
     $need = if (-not $t.Game) { 0 } elseif ($t.Copies -eq 2) { 2 } else { 1 }
     $key = if ($t.Key) { $t.Key } elseif ($need -eq 2) { "ac4-match" } elseif ($need -eq 0) { "ac4-code" } else { '' }
     $order = @(); if ($name -eq 'menus') { $order = @(Get-GroupOrder @($script:suiteList | Where-Object { $_ -match '^\[(.+?)\]' } | ForEach-Object { [void]($_ -match '^\[(.+?)\]'); $Matches[1] }) "$dir\group_times.txt") }
+    if ($order.Count -and $MenuLast) { $gn = @($script:suiteList | Where-Object { $_ -match '^\[' }); $order = @($order | Where-Object { $gn[$_] -notmatch $MenuLast }) + @($order | Where-Object { $gn[$_] -match $MenuLast }) }
     # (each test its own pads and, but for the menu suite's copies, w1 to w4 by their spot, a copy name of its own: no test finds or closes another's game)
     $tag = $name -replace '\W', ''
     $mine = if ($order.Count) { @{ NAV_PADS_DIR = "$root\work\pads_w{n}"; NAV_COPY = 'w{n}'; NAV_LOG = "$env:USERPROFILE\ac4_suite_run_w{n}.log" } } else { @{ NAV_PADS_DIR = "$root\work\pads_$tag"; NAV_COPY = $tag } }

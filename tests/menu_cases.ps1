@@ -587,6 +587,10 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'HSV changes the rows to hue, saturation and value'; Steps = 'press 394,476 1500'; Settle = 500; LogRx = 'state: paint colour mode 1 row 1FE3'; Shot = 'ec_hsv' }
             @{ Name = 'a click on the first HSV bar sets it'; Steps = 'go 415,528 1500'; Settle = 500; Shot = 'ec_hsv_bar'; AllowMiss = $true; LogRx = @('mouse menu: PAINT slider row 0 clicked at 416', 'state: paint colour mode 1 row 1FE3 values 180,\d+,\d+\s') }
             @{ Name = 'PALLET shows the grid of color tiles'; Steps = 'press 493,476 2000'; LogRx = 'state: paint colour mode 2 row'; Shot = 'ec_pallet' }
+            @{ Name = 'PALLET: the pointer picks the tile under it'; Steps = 'hover 283,584 800'; LogRx = @('mouse menu: palette tile 15 selected', 'state: paint colour mode 2 row \w+ tile 15 page 0\s') }
+            @{ Name = 'PALLET: and one in another row'; Steps = 'hover 463,549 800'; LogRx = @('mouse menu: palette tile 7 selected', 'state: paint colour mode 2 row \w+ tile 7 page 0\s') }
+            @{ Name = 'PALLET: the arrow below turns the page'; Steps = 'go 395,649 1200'; AllowMiss = $true; LogRx = 'state: paint colour mode 2 row \w+ tile \d+ page 1\s' }
+            @{ Name = 'PALLET: the arrow above turns it back'; Steps = 'go 395,522 1200'; AllowMiss = $true; LogRx = 'state: paint colour mode 2 row \w+ tile \d+ page 0\s' }
             @{ Name = 'RGB brings the three rows back'; Steps = 'press 296,476 1800'; LogRx = 'state: paint colour mode 0 row 1FE0'; Shot = 'ec_rgb' }
             @{ Name = 'the mode right arrow goes to HSV'; Steps = 'go 561,476 1500'; Settle = 500; AllowMiss = $true; LogRx = @('mouse menu: PAINT mode arrow right', 'state: paint colour mode 1 row 1FE3'); Shot = 'ec_mr' }
             @{ Name = 'the mode left arrow goes back to RGB'; Steps = 'go 229,476 1500'; Settle = 500; AllowMiss = $true; LogRx = @('mouse menu: PAINT mode arrow left', 'state: paint colour mode 0 row 1FE0'); Shot = 'ec_ml' }

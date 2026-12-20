@@ -12,6 +12,13 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch ac4-mission-list-mouse)
+
+- Fixed: after some minutes in ACSIS the mouse did nothing on the mission list's tiles, its wheel and the chapters' rows. The mouse code read
+  the lists at a fixed distance after their page in memory, true only while the game's memory is fresh; it follows the game's own pointers
+  now. The same in PAINT's PALLET (the tiles, the page arrows and the wheel).
+- Tests: four mouse cases for PALLET, which had none; `run_tests.ps1 -MenuLast <regex>` plays the groups that match last.
+
 ## Not released yet (branch shared-test-queue)
 
 - Tests: every test of this game and of For Answer goes through one queue now (X360 decomp\tools\test_master.ps1, above both repositories),
