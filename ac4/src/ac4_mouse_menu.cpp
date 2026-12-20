@@ -1048,28 +1048,23 @@ static uint32_t ColorSetList(const uint8_t* base, uint32_t dialog) {
   return list;
 }
 // The SELECT IMAGE popup (EMBLEM / EDIT IMAGE): a grid object (vtable 82028AA0) of 6 columns whose +0x34 is the selected tile, +0x38 /
-// +0x3C its column / row and +0x6C the first visible row (6 rows show). Found near the dialog by its vtable.
+// +0x3C its column / row and +0x6C the first visible row (6 rows show). The popup's dialog (vtable 82028AF8) makes it in sub_823126E8 and
+// keeps it at +0x138. The dialog the mouse works on can be the page under the popup, so the last one made is remembered.
+// (Until 2026-12-20 the grid was searched for in 32 MB each way of every menu's dialog, once for each menu. Where that reached far below
+// the game's own image, 82000000, the game stood still for 0.3 to 3.4 s as the menu opened.)
+static std::atomic<uint32_t> g_select_image{0};
+REX_EXTERN(__imp__sub_823126E8);
+REX_HOOK_RAW(sub_823126E8) {
+  const uint32_t popup = ctx.r3.u32;
+  __imp__sub_823126E8(ctx, base);
+  g_select_image = popup;
+}
 static uint32_t ImageGrid(const uint8_t* base, uint32_t dialog) {
-  static uint32_t cached = 0, cached_for = 0;
-  if (cached_for == dialog && cached && Load32(base, cached) == 0x82028AA0) return cached;
-  // (The grid can sit far from the dialog when the heap is busy, as in a long run of the menu suite: the search covers 4 MB each way, and a failed search
-  // is repeated at most every 300 ms.)
-  static std::chrono::steady_clock::time_point last_search{};
-  if (cached_for == dialog && !cached && std::chrono::steady_clock::now() - last_search < std::chrono::milliseconds(500)) return 0;
-  last_search = std::chrono::steady_clock::now();
-  cached_for = dialog;
-  cached = 0;
   if (!dialog || (Load32(base, dialog) != 0x82044628 && Load32(base, dialog) != 0x82028AF8)) return 0;
-  for (uint32_t a = (dialog > 0x400000 ? dialog - 0x400000 : dialog) & ~15u; a < dialog + 0x400000 && !cached; a += 16)
-    if (Load32(base, a) == 0x82028AA0 && Load32(base, a + 0x48) == 6) cached = a;
-  // (one wider search per dialog, never repeated: the long scan starved the title screen when it ran every frame)
-  static uint32_t wide_for = 0;
-  if (!cached && wide_for != dialog) {
-    wide_for = dialog;
-    for (uint32_t a = (dialog > 0x2000000 ? dialog - 0x2000000 : dialog) & ~15u; a < dialog + 0x2000000 && !cached; a += 16)
-      if (Load32(base, a) == 0x82028AA0 && Load32(base, a + 0x48) == 6) cached = a;
-  }
-  return cached;
+  const uint32_t popup = Load32(base, dialog) == 0x82028AF8 ? dialog : g_select_image.load();
+  if (!popup || Load32(base, popup) != 0x82028AF8) return 0;  // (none yet, or closed: the game takes the class off a dialog it ends)
+  const uint32_t grid = Load32(base, popup + 0x138);
+  return PlausibleGuestPointer(grid) && Load32(base, grid) == 0x82028AA0 && Load32(base, grid + 0x48) == 6 ? grid : 0;
 }
 // Is a pause menu of a mission, the craft test or a tutorial (buttons 0x2710 to 0x27FF: CONTINUE, RESTART, QUIT ...) open? Its
 // questions ("Restart the test?") and its own buttons take the mouse's presses as a queued A, not as a direct call: the direct
@@ -1104,6 +1099,14 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   const auto now = clock::now();
   if (now - last < std::chrono::milliseconds(8)) return;
   last = now;
+  // For the menu test suite: a pass of this code that keeps the game waiting says so (a search through memory did, unseen for a month).
+  struct PassTime {
+    clock::time_point from;
+    ~PassTime() {
+      const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - from).count();
+      if (ms >= 100 && REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: this pass took {} ms", ms);
+    }
+  } pass_time{now};
   g_ok_lo = g_ok_hi = 0;
 
   static uint32_t last_top = 1;

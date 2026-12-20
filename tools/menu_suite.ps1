@@ -511,6 +511,7 @@ function Check-Case($c, [int]$from, [string]$stateBefore) {
     foreach ($p in @($c.LogRx)) { if ($p -and $text -notmatch $p) { $problems += "log lacks (rx): $p" } }
     foreach ($p in @($c.NoLog)) { if ($p -and $text -match [regex]::Escape($p)) { $problems += "log has: $p" } }
     foreach ($p in @('click at \(\d+,\d+\) hit nothing')) { if ($c.AllowMiss -ne $true -and $text -match $p) { $problems += "a click hit nothing" } }
+    if ($text -match 'mouse menu: this pass took (\d+) ms') { $problems += "the mouse code held the game up for $($Matches[1]) ms" }   # (a memory search did for a month: 2026-12-20)
     if ($text -match 'test input: LOST') { $problems += 'the test input was lost (the game could not read it)' }
     if ($text -match 'Unhandled|access violation|CRASH|crash') { $problems += 'the log mentions a crash' }
     # (Exists / Missing: what a save or delete really did, in the copy's own save folder (tools\nav.ps1, Nav-TestData), e.g.
@@ -662,7 +663,7 @@ while ($true) {
             # (the game's log reaches the file a moment late, so a check that fails is repeated for a few seconds before it counts)
             $problems = Check-Case $c $from $before
             $tc = Get-Date; $until = $tc.AddSeconds(25)
-            while ($problems.Count -gt 0 -and (Get-Date) -lt $until -and -not ($problems | Where-Object { $_ -match 'log has|crash|hit nothing|state changed|^press ' })) { Start-Sleep -Milliseconds 300; $problems = Check-Case $c $from $before }
+            while ($problems.Count -gt 0 -and (Get-Date) -lt $until -and -not ($problems | Where-Object { $_ -match 'log has|crash|hit nothing|state changed|held the game up|^press ' })) { Start-Sleep -Milliseconds 300; $problems = Check-Case $c $from $before }
             $late = ((Get-Date) - $tc).TotalSeconds
             if (-not $problems.Count -and $late -gt 1.5) { Note SLOW ("{0}: {1:N1} s more than the case allows for" -f $c.Name, $late) }
             # (a case's fixed waits hide a game that stands still: the game says so itself, ac4_hooks.cpp "stall: ...")

@@ -12,6 +12,12 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch ac4-menu-pause)
+
+- Fixed: menus stood still for 0.3 to 3.4 s as they opened, when the game had put them low in its memory (the title menu, ACSIS, the mission
+  menu, MULTIPLAYER after LEADERBOARDS). The mouse code searched 64 MB for PAINT's image grid at every menu; it takes the game's own pointer now.
+- Tests: the game logs a pass of the mouse code of 0.1 s or more, and the menu suite fails the case it happens in.
+
 ## Not released yet (branch ac4-mission-list-mouse)
 
 - Fixed: after some minutes in ACSIS the mouse did nothing on the mission list's tiles, its wheel and the chapters' rows. The mouse code read
