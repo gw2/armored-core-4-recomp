@@ -16,6 +16,8 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 
 - Fixed: menus stood still for 0.3 to 3.4 s as they opened, when the game had put them low in its memory (the title menu, ACSIS, the mission
   menu, MULTIPLAYER after LEADERBOARDS). The mouse code searched 64 MB for PAINT's image grid at every menu; it takes the game's own pointer now.
+- Fixed: after a trip to ACSIS the mouse could do nothing on the mission list again: its scene was searched for in memory from one place up, and
+  the game had put it lower. It is the game's own pointer now; the other searches of the mouse code begin where the game's objects begin.
 - Fixed: with VSYNC off one press of a direction acted up to 13 times in the menus (the highlight ran on, an option changed and changed back). The
   game counts how long a direction is held in frames, meant for 60 a second; it counts by the clock now, the same at any frame rate.
 - Tests: the game logs a pass of the mouse code of 0.1 s or more, and the menu suite fails the case it happens in.

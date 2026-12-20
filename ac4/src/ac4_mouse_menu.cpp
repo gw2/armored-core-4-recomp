@@ -80,6 +80,7 @@ std::atomic<bool> g_moved{false};
 // Which pane of the mission menu has the input, from its scene's mode word (+0x11C): 0 the mission list, 1 the buttons on the
 // right, -1 not on the mission menu (or its scene not found yet). Written where the scene is found, said in the state line.
 std::atomic<int> g_mission_pane{-1};
+std::atomic<uint32_t> g_mission_scene{0};  // the mission menu's scene as the game made it last (sub_823A6C98)
 std::atomic<int> g_left_clicks{0}, g_right_clicks{0};
 std::atomic<int> g_wheel{0};
 std::atomic<int64_t> g_wheel_ms{0};  // when the wheel last turned (steady clock, ms)
@@ -219,6 +220,9 @@ float LoadFloat(const uint8_t* base, uint32_t addr) {
 }
 
 bool PlausibleGuestPointer(uint32_t p) { return p >= 0x82000000u && p < 0xA0000000u; }
+// Where the game's objects can lie: from just after its code up. (Until 2026-12-20 the searches below began at 83000000, and the game puts
+// objects lower too: the mission menu's scene at 82DA.... was never found, and the mouse did nothing on the mission list.)
+constexpr uint32_t kObjectsFrom = 0x82A80000u, kObjectsTo = 0x88000000u;
 
 struct Hit {
   uint32_t control = 0, id = 0;
@@ -334,6 +338,14 @@ REX_HOOK_RAW(sub_824A6C78) {
 REX_HOOK_RAW(sub_824A6C08) {
   NoteFocusDialog(ctx.r3.u32);
   __imp__sub_824A6C08(ctx, base);
+}
+
+// The mission menu's scene: made by the game in sub_823A6C98(scene, ...) each time the menu opens (MissionSelectScene keeps it at +0x4C8).
+REX_EXTERN(__imp__sub_823A6C98);
+REX_HOOK_RAW(sub_823A6C98) {
+  const uint32_t made = ctx.r3.u32;
+  __imp__sub_823A6C98(ctx, base);
+  g_mission_scene = made;
 }
 
 // The title scene (sub_8235C930(scene, state)): state 0 is the PRESS START screen, which has no dialog to find until the
@@ -810,7 +822,7 @@ rex::ui::WindowInputListener* Ac4MouseMenuListener() { return &g_listener; }
 static uint32_t MenuRoot(uint8_t* base) {
   static uint32_t root = 0;
   if (root && Load32(base, root) != 0x82041E68) root = 0;
-  for (uint32_t a2 = 0x83000000; !root && a2 < 0x88000000; a2 += 16)
+  for (uint32_t a2 = kObjectsFrom; !root && a2 < kObjectsTo; a2 += 16)
     if (Load32(base, a2) == 0x82041E68 && PlausibleGuestPointer(Load32(base, a2 + 4))) root = a2;
   return root;
 }
@@ -906,7 +918,7 @@ static void TurnGaragePage(PPCContext& ctx, uint8_t* base, uint32_t gd, int step
   if (scene_for != gd || !scene || Load32(base, scene + 0xA74) != gd) {
     scene_for = gd;
     scene = 0;
-    for (uint32_t a = 0x83000000 + 0xA74; a < 0x88000000 && !scene; a += 4)
+    for (uint32_t a = kObjectsFrom + 0xA74; a < kObjectsTo && !scene; a += 4)
       if (Load32(base, a) == gd && !(a >= gd && a < gd + 0x4000)) { const uint32_t o = a - 0xA74, vt = Load32(base, o); if (vt >= 0x82000000 && vt < 0x82800000) scene = o; }
   }
   if (!scene) {
@@ -1779,26 +1791,19 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         if (PlausibleGuestPointer(c) && Load32(base, c + 4) == 0xBC2) mission_menu = true;
       }
     }
-    // A scene that no longer points at the dialog is stale (the menu was left and entered again): look for it again.
-    if (cached_scene && Load32(base, cached_scene + 0x110) != dialog) cached_scene = 0;
-    if (mission_menu && !cached_scene) {
-      // The scene points at the dialog only once it has set itself up, so look again until it does.
-      static auto last_scan = std::chrono::steady_clock::now() - std::chrono::seconds(1);
-      if (std::chrono::steady_clock::now() - last_scan > std::chrono::milliseconds(150)) {
-        last_scan = std::chrono::steady_clock::now();
-        // Objects are 16-byte aligned; the scene can be anywhere in the heap (about 1.6 MB from the dialog on a fresh launch).
-        for (uint32_t a = 0x83000000; a < 0x88000000 && !cached_scene; a += 16) {
-          if (Load32(base, a + 0x110) == dialog && Load32(base, a + 0x11C) <= 1 &&
-              PlausibleGuestPointer(Load32(base, a + 0x104)) && PlausibleGuestPointer(Load32(base, a + 0x108)))
-            cached_scene = a;
-        }
-        if (cached_scene && REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse menu: mission scene {:08X}", cached_scene);
+    // The scene, as the game made it last (sub_823A6C98, below): it counts while it points at the dialog shown. (Until 2026-12-20 it was searched
+    // for in memory, from 83000000 up; the game puts it lower too, and then the mouse did nothing on the mission list.)
+    const uint32_t made = g_mission_scene.load();
+    const uint32_t found = made && Load32(base, made + 0x110) == dialog && Load32(base, made + 0x11C) <= 1 ? made : 0;
+    if (found != cached_scene) {
+      cached_scene = found;
+      if (cached_scene && REXCVAR_GET(ac4_log_mouse_menu)) {
+        REXLOG_INFO("[ac4] mouse menu: mission scene {:08X}", cached_scene);
         // (how far the two lists lie from their pages: 150 and 170 only while the game's memory is fresh)
-        if (cached_scene && REXCVAR_GET(ac4_log_mouse_menu))
-          for (const uint32_t at : {0x104u, 0x108u}) {
-            const uint32_t page = Load32(base, cached_scene + at), list = Load32(base, page + 0x138);
-            REXLOG_INFO("[ac4] mouse menu: mission {} at {:08X}, its page at {:08X} (distance {:X})", at == 0x108 ? "tiles" : "chapter list", list, page, list - page);
-          }
+        for (const uint32_t at : {0x104u, 0x108u}) {
+          const uint32_t page = Load32(base, cached_scene + at), list = Load32(base, page + 0x138);
+          REXLOG_INFO("[ac4] mouse menu: mission {} at {:08X}, its page at {:08X} (distance {:X})", at == 0x108 ? "tiles" : "chapter list", list, page, list - page);
+        }
       }
     }
     scene = mission_menu ? cached_scene : 0;
@@ -2071,7 +2076,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
         if (Load32(base, a) == 0x82045E30 && Load32(base, a + 4) == 0x2EF4 && Load32(base, a + 0x38) == 4) layers = a;
       // The list is allocated on its own and can be further from the dialog than that: then the whole heap, nearest first.
       const bool near_by = layers != 0;
-      for (uint32_t a = 0x83000000, best = 0xFFFFFFFFu; !near_by && a < 0x88000000; a += 16) {
+      for (uint32_t a = kObjectsFrom, best = 0xFFFFFFFFu; !near_by && a < kObjectsTo; a += 16) {
         if (Load32(base, a) != 0x82045E30 || Load32(base, a + 4) != 0x2EF4 || Load32(base, a + 0x38) != 4) continue;
         const uint32_t away = a > dialog ? a - dialog : dialog - a;
         if (away < best) { best = away; layers = a; }
