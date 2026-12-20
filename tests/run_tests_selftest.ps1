@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 187
+$Declared = 188
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -127,6 +127,8 @@ Check 'a copy whose log has no AP fails' (@(Ac4-JudgeFight $shotA @{ Mine = @();
 Check 'both pilots destroyed fails' (@(Ac4-JudgeFight @{ Mine = 36892, 9000, 0; Other = 36892, 8290, 0 } $shotB | Where-Object { $_ -match '2 pilots' }).Count -eq 1)
 Set-Content $mlog '[x] [ac4] state: match AP 100 90', '[x] [ac4] state: match AP 80 70', '[x] [ac4] match over (SYSTEM LINK or split screen: nothing reported): slot 1 of 2: loss, AP 0, 0 destroyed, 90 s'; $map = Ac4-ReadAp $mlog; Remove-Item $mlog
 Check 'the AP lines are read for the own slot' ("$($map.Mine)" -eq '90 70' -and "$($map.Other)" -eq '100 80')
+Set-Content $mlog '[x] [ac4] state: match AP 100 90', '[x] [ac4] state: match AP 80 0', '[x] [ac4] state: match AP 40 0', '[x] [ac4] state: match AP 0 0'; $map = Ac4-ReadAp $mlog; Remove-Item $mlog
+Check 'the AP lines end when a pilot is down: what still hits the winner afterwards does not count' ("$($map.Mine)" -eq '100 80' -and "$($map.Other)" -eq '90 0')
 
 # --- a run (of tests that are skipped: nothing is started) ---
 & powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Fuzz -NoWindow | Out-Null

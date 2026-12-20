@@ -433,7 +433,10 @@ function Where-Now {
 # (The game's window is placed once by Nav-Launch, as soon as it exists: tools\nav.ps1, Nav-PlaceOnce.)
 $script:launches = 0; $script:groupName = 'start'
 function Boot {
-    $script:bootedWithPadLog = [bool]$script:logPad
+    $script:bootedWithPadLog = [bool]$script:logPad   # (whether the steps see the controller's lines on this start: a keyboard group needs them)
+    # (the game logs every change of its controller, so a log kept for a failure shows whether a press reached it; outside the keyboard groups,
+    # which check those lines, the steps do not see them: they wait for an answer of the menus, and the press itself is none)
+    $script:logSkip = if ($script:logPad) { '' } else { '[ac4] state: pad buttons=' }
     $script:sinceBoot = $false   # (nothing run on this start yet: see Fresh)
     Pad2-Off
     Nav-PadDisconnect   # (the game's boot plugs in its own pad in another process; it must be the first, player 1)
@@ -444,7 +447,7 @@ function Boot {
         Start-Sleep -Milliseconds 500
         Reset-Log   # (the boot makes the log anew; Windows may even give the new file the old one's creation time)
         $script:launches++
-        $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs (($gameArgs + ' ' + $script:gameArgsPads + $(if ($script:logPad) { ' --ac4_log_pad=true' })) -replace ' ', ',') 2>&1 | Out-String
+        $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs (($gameArgs + ' ' + $script:gameArgsPads + ' --ac4_log_pad=true') -replace ' ', ',') 2>&1 | Out-String
         Start-Sleep -Milliseconds 800
         if (-not (Nav-Game)) { continue }
         $end = (Get-Date).AddSeconds(25)
@@ -571,7 +574,12 @@ $summary = New-Object System.Collections.Generic.List[string]
 function Say([string]$s) { Write-Host $s; $summary.Add($s) }
 # What the suite got past without failing, a line of its own each: RETRY (a press or a group again) and SLOW (an answer later than the case
 # allows for, or a game that stood still). tools\run_tests.ps1 counts them and puts them in the results (notes.txt).
-function Note([ValidateSet('RETRY', 'SLOW')][string]$Kind, [string]$What) { Say ('    {0,-6} [{1}] {2}' -f $Kind, $script:groupName, $What) }
+function Note([ValidateSet('RETRY', 'SLOW')][string]$Kind, [string]$What) {
+    Say ('    {0,-6} [{1}] {2}' -f $Kind, $script:groupName, $What)
+    # (the game's log at a group's first RETRY is kept, for the cause: the next start deletes it)
+    if ($Kind -eq 'RETRY') { $keep = "$root\work\retry_$($script:groupName -replace '\W', '_').log"; if (-not $script:retryLogs[$keep]) { $script:retryLogs[$keep] = $true; Copy-Item $log $keep -Force -ErrorAction SilentlyContinue } }
+}
+$script:retryLogs = @{}
 
 # (every way out stops this suite's pads, so none is left holding a controller slot: also an error, by the finally at the end)
 try {
@@ -708,7 +716,9 @@ while ($true) {
     $crash = Crash-Line
     if ($crash) { if (-not (Restart-Crashed $crash)) { Say "    (the game did not start again: the rest of the run is not done)"; break } }
     # (a keyboard group is left as it is, perhaps with the pad ignored: whatever comes next starts the game again first, see above)
-    if (-not $script:logPad -and ($g.Leave -or $g.LeaveTo -or $g.Enter)) {
+    # (also after a group with no Enter or Leave of its own: "a mission started" ends inside a mission, and with the shared queue another group
+    # comes after it, 2026-12-20: the mission menu's cases were played in the mission)
+    if (-not $script:logPad) {
         if ((Last-Buttons) -notmatch '(^|\s)BC2@' -and ($Worker -or $gi -lt @($groups).Count - 1)) {   # (nothing to restart for after the last group)
             Say "    (did not come back to the mission menu: $(Last-Buttons); going back with B)"
             if (-not (Recover-Hub)) { Say "    (could not get back to the mission menu: $(Last-Buttons); the rest of the run is not done)"; break }

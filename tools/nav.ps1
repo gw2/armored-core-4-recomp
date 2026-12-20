@@ -518,12 +518,12 @@ function Nav-ReadLog([string]$log) {
             $chars = New-Object char[] ($script:logDecoder.GetCharCount($buf, 0, $n))
             [void]$script:logDecoder.GetChars($buf, 0, $n, $chars, 0)
             $parts = ($script:logRest + (New-Object string (,$chars))) -split "`n"
-            for ($i = 0; $i -lt $parts.Count - 1; $i++) { $script:logLines.Add($parts[$i]) }
+            for ($i = 0; $i -lt $parts.Count - 1; $i++) { if (-not $script:logSkip -or -not $parts[$i].Contains($script:logSkip)) { $script:logLines.Add($parts[$i]) } }   # (logSkip: tools\menu_suite.ps1, Boot)
             $script:logRest = $parts[-1]
         }
     } catch { } finally { $fs.Dispose() }
     $a = $script:logLines.ToArray()
-    if ($script:logRest -ne '') { $a += $script:logRest }   # (a line still being written counts, as it did when the whole file was read)
+    if ($script:logRest -ne '' -and (-not $script:logSkip -or -not $script:logRest.Contains($script:logSkip))) { $a += $script:logRest }   # (a line still being written counts, as it did when the whole file was read)
     return $a
 }
 
