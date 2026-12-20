@@ -223,6 +223,15 @@ function Run-Steps([string]$steps) {
             }
             if ((Last-Overlay) -cnotmatch $want) { $script:pressProblems += "padkey:$($Matches[1]): not reached ($(Last-Overlay))" }
         }
+        elseif ($s -match '^padstate:(\w+),(.+)$') {   # (the pad's key, only until the state line matches: nothing pressed if it already does. "padstate:a,pane=list": the mission list has the input, wherever the group before left it)
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $key = $Matches[1]; $want = $Matches[2]
+            for ($i = 0; $i -lt 4 -and (Last-State) -notmatch $want; $i++) {
+                Nav-Keys $key | Out-Null
+                $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-State) -notmatch $want) { Start-Sleep -Milliseconds 50 }
+            }
+            if ((Last-State) -notmatch $want) { $script:pressProblems += "padstate ${key}: the state line does not match '$want' after 4 presses: $(Last-State)" }
+        }
         elseif ($s -match '^padto:([0-9A-F]+)$') {   # (the pad's down until the state line's focus is that button: a popup whose buttons keep no places on the screen, as a player moves in it)
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             $want = $Matches[1]

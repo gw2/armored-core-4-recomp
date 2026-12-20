@@ -1398,11 +1398,11 @@ $missionKeys = @(
 # A mission: the mission list (left of ACSIS on the mission menu) asks "Accept this mission?" with CANCEL first; OK starts it, and the
 # game shows the mission ("picture: gameplay"). START then opens its pause menu. (Last: the game is left in the mission.)
 @{
-    # (Right first: the mission menu's buttons have the input then, wherever the group before left it, the mission list included; Left goes into
-    # the list from there. With the shared queue any group can come before this one, 2026-12-20)
+    # (the mission list is given the input until the state line says it has it, wherever the group before left it: Left and Right both switch
+    # between the list and the buttons. With the shared queue any group can come before this one, 2026-12-20)
     Name = 'player paths: a mission started'
     Cases = @(
-        @{ Short = $true; Name = 'the mission list asks to accept the mission (CANCEL first)'; Steps = 'wait 1500; pad:d,wait:1; pad:a,wait:1.5; pad:space,wait:2.5'; State = @{ focus = '2' } }
+        @{ Short = $true; Name = 'the mission list asks to accept the mission (CANCEL first)'; Steps = 'wait 1500; padstate:a,\bpane=list\b; wait 1000; pad:space,wait:2.5'; State = @{ focus = '2' } }
         @{ Short = $true; Name = 'OK starts the mission'; Steps = 'pad:a,wait:1; pad:space,wait:2; waitlog:picture: gameplay,90'; Log = 'picture: gameplay' }
         @{ Short = $true; Name = 'START opens the pause menu'; Steps = 'wait 4000; pad:enter,wait:3'; LogRx = 'state: top=(?!0{8})[0-9A-F]+ '; Shot = 'mission_pause' }
     )
