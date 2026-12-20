@@ -135,7 +135,7 @@ function Nav-PadServerAlive {
 }
 # The pads of tools\pads.ps1, one for each copy of a multiplayer test. $env:NAV_PAD (1, 2, ...) says whose pad the presses go to. A copy started
 # with its slot (--ac4_test_pad, --acfa_test_pad) listens to no other, and needs neither the mouse nor the front window.
-$script:PadsDir = if ($env:NAV_PADS_DIR) { $env:NAV_PADS_DIR } else { "$script:Root\work\pads" }   # (NAV_PADS_DIR: the pads of one of two copies of a run, tools\menu_suite.ps1 -Copies 2)
+$script:PadsDir = if ($env:NAV_PADS_DIR) { $env:NAV_PADS_DIR } else { "$script:Root\work\pads" }   # (NAV_PADS_DIR: each test of a run has pads of its own)
 # The controllers are private (tools\testpad.ps1): numbers from 10 up, unknown to Windows. -Real: virtual Xbox controllers in Windows (slots 0 to
 # 3), for the own-pad test only, since Windows' own apps hear those too.
 function Nav-PadsStart([int]$Count = 2, [switch]$Real) {
@@ -197,10 +197,10 @@ function Nav-PadConnect {
 function Nav-PadDisconnect {
     $script:Pad = $null
 }
-function Nav-PadPress([string]$Name) {
+function Nav-PadPress([string]$Name, [int]$Ms = 80) {
     if ($script:Pad -eq 'pads') {
         $f = "$script:PadsDir\$($env:NAV_PAD).press"
-        Set-Content "$f.new" "$Name 80"; Move-Item "$f.new" $f -Force
+        Set-Content "$f.new" "$Name $Ms"; Move-Item "$f.new" $f -Force
         $end = (Get-Date).AddSeconds(5)
         while ((Test-Path $f -ErrorAction SilentlyContinue) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 15 }
         if (Test-Path $f -ErrorAction SilentlyContinue) { "the virtual pads do not answer (tools\pads.ps1)"; return }
@@ -225,8 +225,8 @@ $script:Vk = @{ enter = 0x0D; space = 0x20; backspace = 0x08; esc = 0x1B; tab = 
 $script:Extended = @('up', 'down', 'left', 'right')
 
 # NAV_PID picks one of several running copies (two-copy multiplayer tests). NAV_COPY names the test copy this script drives (its folder
-# %USERPROFILE%\ac4_test_<NAV_COPY>, default a): with it set, Nav-Game and Nav-Stop see only the copy started on that folder, so two copies
-# of the menu suite (tools\menu_suite.ps1 -Copies 2) never find or close each other's game.
+# %USERPROFILE%\ac4_test_<NAV_COPY>, default a): with it set, Nav-Game and Nav-Stop see only the copy started on that folder, so tests
+# that run at the same time (X360 decomp\tools\test_master.ps1) never find or close each other's game.
 $script:TestCopy = if ($env:NAV_COPY) { $env:NAV_COPY } else { 'a' }
 $script:TestDir = "$env:USERPROFILE\ac4_test_$script:TestCopy"
 $script:CopyPid = 0
@@ -314,6 +314,9 @@ if (-not ('NavPlace' -as [type])) {
 Add-Type -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }
 [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref PT p);' -Name NavPlace -Namespace NavNative
 }
+# The window spots the test master gave this test (TEST_PLACES, "x,y;x,y": each copy's visible top left corner; X360 decomp\tools\test_master.ps1),
+# or nothing for a script run by hand: the layout's usual place then.
+function Nav-Place([int]$n) { $p = @("$env:TEST_PLACES" -split ';' | Where-Object { $_ }); if ($n -lt $p.Count) { return , @($p[$n] -split ',' | ForEach-Object { [int]$_ }) } }
 function Nav-PlaceOnce([int]$Id) {
     Add-Type -AssemblyName System.Windows.Forms
     $h = Nav-WindowOf $Id
@@ -322,9 +325,9 @@ function Nav-PlaceOnce([int]$Id) {
     $main = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $v = New-Object NavNative.NavFrame+R
     if ([NavNative.NavFrame]::DwmGetWindowAttribute($h, 9, [ref]$v, 16) -ne 0) { [void][NavNative.NavFrame]::GetWindowRect($h, [ref]$v) }
-    # (NAV_PLACE_LEFT: the first copy of tools\menu_suite.ps1 -Copies 2, in the row's left place, A's: from the main screen's left edge)
-    $x = if ($env:NAV_PLACE_LEFT) { $main.X } else { $main.X + $script:RowRight - ($v.Rt - $v.L) }
-    Nav-PlaceVisible $h $x $main.Y | Out-Null
+    $at = Nav-Place 0
+    if ($at) { Nav-PlaceVisible $h $at[0] $at[1] | Out-Null; return }
+    Nav-PlaceVisible $h ($main.X + $script:RowRight - ($v.Rt - $v.L)) $main.Y | Out-Null
 }
 
 # Puts the copies of a multiplayer test next to each other, in the order given: on the main screen as many as fit (in the middle of it), the
@@ -403,8 +406,8 @@ function Nav-WindowOf([int]$Id) {
 function Nav-MultiLayout([int[]]$Ids) {
     Add-Type -AssemblyName System.Windows.Forms
     $main = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-    $x = $main.X
-    foreach ($id in $Ids) { $h = Nav-WindowOf $id; if ($h -ne [IntPtr]::Zero) { $x += Nav-PlaceVisible $h $x $main.Y } }
+    $x = $main.X; $n = 0
+    foreach ($id in $Ids) { $h = Nav-WindowOf $id; $at = Nav-Place $n; $n++; if ($h -eq [IntPtr]::Zero) { continue }; if ($at) { Nav-PlaceVisible $h $at[0] $at[1] | Out-Null } else { $x += Nav-PlaceVisible $h $x $main.Y } }
 }
 
 function Nav-Focus {
@@ -515,12 +518,12 @@ function Nav-ReadLog([string]$log) {
             $chars = New-Object char[] ($script:logDecoder.GetCharCount($buf, 0, $n))
             [void]$script:logDecoder.GetChars($buf, 0, $n, $chars, 0)
             $parts = ($script:logRest + (New-Object string (,$chars))) -split "`n"
-            for ($i = 0; $i -lt $parts.Count - 1; $i++) { $script:logLines.Add($parts[$i]) }
+            for ($i = 0; $i -lt $parts.Count - 1; $i++) { if (-not $script:logSkip -or -not $parts[$i].Contains($script:logSkip)) { $script:logLines.Add($parts[$i]) } }   # (logSkip: tools\menu_suite.ps1, Boot)
             $script:logRest = $parts[-1]
         }
     } catch { } finally { $fs.Dispose() }
     $a = $script:logLines.ToArray()
-    if ($script:logRest -ne '') { $a += $script:logRest }   # (a line still being written counts, as it did when the whole file was read)
+    if ($script:logRest -ne '' -and (-not $script:logSkip -or -not $script:logRest.Contains($script:logSkip))) { $a += $script:logRest }   # (a line still being written counts, as it did when the whole file was read)
     return $a
 }
 
@@ -599,6 +602,7 @@ function Nav-Keys([string]$Keys) {
         if ($k -like 'wait:*') { Start-Sleep -Milliseconds ([int]([double]$k.Substring(5) * 1000)); continue }
         if ($k -like 'kb:*') { Nav-Strokes $k.Substring(3); continue }
         if ($k -like 'pad:*') { Nav-PadPress $k.Substring(4); continue }
+        if ($k -match '^hold:(\w+):(\d{2,4})$' -and $script:PadMap.ContainsKey($Matches[1])) { Nav-PadPress $script:PadMap[$Matches[1]] ([math]::Min(1500, [int]$Matches[2])); continue }   # (held so many ms, 1.5 s at most: the pad counts as idle after 2 s with no word from its script)
         if ($script:PadMap.ContainsKey($k)) { Nav-PadPress $script:PadMap[$k]; continue }
         "unknown key '$item'"
     }

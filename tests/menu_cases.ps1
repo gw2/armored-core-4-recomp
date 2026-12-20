@@ -334,7 +334,11 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'B with nothing changed leaves'; Steps = 'pad:backspace,wait:2'; Shot = 'vo_b'; Buttons = @('2328', '2400') }
             @{ Name = 'VIDEO OPTIONS again'; Steps = 'press 210,432 2500'; Shot = 'vo_again'; Log = 'video options: opened'; Buttons = @('232F', '2331', '2410', '2411', '2412', '2413', '2414', '2415', '2416', '2417', '2418', '2419', '241A') }
             @{ Name = 'a change, then B asks to disregard it'; Steps = 'focus 400,443 700; pad:d,wait:1.1; pad:backspace,wait:2'; Buttons = @('1', '2'); Shot = 'vo_ask' }
+            # (VSYNC is off now, and the menus run at hundreds of frames a second: a press acted up to 13 times, 2026-12-20)
+            @{ Name = 'VSYNC off: one press of Left on the question is one step'; Steps = 'pad:a,wait:0.6'; State = @{ focus = '1' }; LogRx = 'state: menu focus 1 '; NoLogRx = '(?s)state: menu focus.*state: menu focus' }
+            @{ Name = 'VSYNC off: and one press of Right is one step back'; Steps = 'pad:d,wait:0.6'; State = @{ focus = '2' }; LogRx = 'state: menu focus 2 '; NoLogRx = '(?s)state: menu focus.*state: menu focus' }
             @{ Name = 'CANCEL keeps the screen'; Steps = 'press 731,382 1800'; Shot = 'vo_cancel'; TopOpen = $true }
+            @{ Name = 'VSYNC off: Down held for a second goes on at its usual pace (12 to 30 rows)'; Steps = 'pad:hold:s:1000,wait:0.8'; LogRx = '(?s)(?:state: menu focus(?:(?!state: menu focus).)*){12}'; NoLogRx = '(?s)(?:state: menu focus(?:(?!state: menu focus).)*){31}' }
             @{ Name = 'B and OK discard the change and leave'; Steps = 'pad:backspace,wait:2; press 546,382 500; waitbtn:2328,15'; Buttons = @('2328', '2400'); Shot = 'vo_discard' }
             @{ Name = 'VIDEO OPTIONS again (2)'; Steps = 'press 210,432 2500'; Shot = 'vo_again2'; Log = 'video options: opened'; Buttons = @('232F', '2331', '2410', '2411', '2412', '2413', '2414', '2415', '2416', '2417', '2418', '2419', '241A') }
             @{ Name = 'DEFAULT is pressed'; Steps = 'press 375,682 1800'; Shot = 'vo_default'; Show = $true; LogRx = @('state: value 2331 BORDERLESS', 'state: value 2331 AUTO \(') }
@@ -587,6 +591,10 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'HSV changes the rows to hue, saturation and value'; Steps = 'press 394,476 1500'; Settle = 500; LogRx = 'state: paint colour mode 1 row 1FE3'; Shot = 'ec_hsv' }
             @{ Name = 'a click on the first HSV bar sets it'; Steps = 'go 415,528 1500'; Settle = 500; Shot = 'ec_hsv_bar'; AllowMiss = $true; LogRx = @('mouse menu: PAINT slider row 0 clicked at 416', 'state: paint colour mode 1 row 1FE3 values 180,\d+,\d+\s') }
             @{ Name = 'PALLET shows the grid of color tiles'; Steps = 'press 493,476 2000'; LogRx = 'state: paint colour mode 2 row'; Shot = 'ec_pallet' }
+            @{ Name = 'PALLET: the pointer picks the tile under it'; Steps = 'hover 283,584 800'; LogRx = @('mouse menu: palette tile 15 selected', 'state: paint colour mode 2 row \w+ tile 15 page 0\s') }
+            @{ Name = 'PALLET: and one in another row'; Steps = 'hover 463,549 800'; LogRx = @('mouse menu: palette tile 7 selected', 'state: paint colour mode 2 row \w+ tile 7 page 0\s') }
+            @{ Name = 'PALLET: the arrow below turns the page'; Steps = 'go 395,649 1200'; AllowMiss = $true; LogRx = 'state: paint colour mode 2 row \w+ tile \d+ page 1\s' }
+            @{ Name = 'PALLET: the arrow above turns it back'; Steps = 'go 395,522 1200'; AllowMiss = $true; LogRx = 'state: paint colour mode 2 row \w+ tile \d+ page 0\s' }
             @{ Name = 'RGB brings the three rows back'; Steps = 'press 296,476 1800'; LogRx = 'state: paint colour mode 0 row 1FE0'; Shot = 'ec_rgb' }
             @{ Name = 'the mode right arrow goes to HSV'; Steps = 'go 561,476 1500'; Settle = 500; AllowMiss = $true; LogRx = @('mouse menu: PAINT mode arrow right', 'state: paint colour mode 1 row 1FE3'); Shot = 'ec_mr' }
             @{ Name = 'the mode left arrow goes back to RGB'; Steps = 'go 229,476 1500'; Settle = 500; AllowMiss = $true; LogRx = @('mouse menu: PAINT mode arrow left', 'state: paint colour mode 0 row 1FE0'); Shot = 'ec_ml' }
@@ -1390,9 +1398,11 @@ $missionKeys = @(
 # A mission: the mission list (left of ACSIS on the mission menu) asks "Accept this mission?" with CANCEL first; OK starts it, and the
 # game shows the mission ("picture: gameplay"). START then opens its pause menu. (Last: the game is left in the mission.)
 @{
+    # (the mission list is given the input until the state line says it has it, wherever the group before left it: Left and Right both switch
+    # between the list and the buttons. With the shared queue any group can come before this one, 2026-12-20)
     Name = 'player paths: a mission started'
     Cases = @(
-        @{ Short = $true; Name = 'the mission list asks to accept the mission (CANCEL first)'; Steps = 'wait 1500; pad:a,wait:1.5; pad:space,wait:2.5'; State = @{ focus = '2' } }
+        @{ Short = $true; Name = 'the mission list asks to accept the mission (CANCEL first)'; Steps = 'wait 1500; padstate:a,\bpane=list\b; wait 1000; pad:space,wait:2.5'; State = @{ focus = '2' } }
         @{ Short = $true; Name = 'OK starts the mission'; Steps = 'pad:a,wait:1; pad:space,wait:2; waitlog:picture: gameplay,90'; Log = 'picture: gameplay' }
         @{ Short = $true; Name = 'START opens the pause menu'; Steps = 'wait 4000; pad:enter,wait:3'; LogRx = 'state: top=(?!0{8})[0-9A-F]+ '; Shot = 'mission_pause' }
     )

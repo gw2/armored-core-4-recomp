@@ -12,6 +12,32 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch ac4-menu-pause)
+
+- Fixed: menus stood still for 0.3 to 3.4 s as they opened, when the game had put them low in its memory (the title menu, ACSIS, the mission
+  menu, MULTIPLAYER after LEADERBOARDS). The mouse code searched 64 MB for PAINT's image grid at every menu; it takes the game's own pointer now.
+- Fixed: after a trip to ACSIS the mouse could do nothing on the mission list again: its scene was searched for in memory from one place up, and
+  the game had put it lower. It is the game's own pointer now; the other searches of the mouse code begin where the game's objects begin.
+- Fixed: with VSYNC off one press of a direction acted up to 13 times in the menus (the highlight ran on, an option changed and changed back). The
+  game counts how long a direction is held in frames, meant for 60 a second; it counts by the clock now, the same at any frame rate.
+- Tests: the game logs a pass of the mouse code of 0.1 s or more, and the menu suite fails the case it happens in.
+- Tests: every group leaves its copy at the mission menu (one that starts a mission left the next group in it), a match is judged up to the moment
+  it is decided (shots still in the air could destroy the winner too), and the logs kept for a failure show every press that reached the game.
+
+## Not released yet (branch ac4-mission-list-mouse)
+
+- Fixed: after some minutes in ACSIS the mouse did nothing on the mission list's tiles, its wheel and the chapters' rows. The mouse code read
+  the lists at a fixed distance after their page in memory, true only while the game's memory is fresh; it follows the game's own pointers
+  now. The same in PAINT's PALLET (the tiles, the page arrows and the wheel).
+- Tests: four mouse cases for PALLET, which had none; `run_tests.ps1 -MenuLast <regex>` plays the groups that match last.
+
+## Not released yet (branch shared-test-queue)
+
+- Tests: every test of this game and of For Answer goes through one queue now (X360 decomp\tools\test_master.ps1, above both repositories),
+  which plays up to four game copies at once, of one game or both. It gives each test its window spots, keeps track of the copies and their
+  controllers, and closes what a test leaves behind. `run_tests.ps1 -Copies` is the most copies for the menu suite (4 unless given). The status
+  window has a line for each copy. A self-test can not open a game any more.
+
 ## Not released yet (branch ac4-leaderboards-freeze)
 
 - Fixed: the game stood still for 3 seconds each time LEADERBOARDS opened. The game waits after each of its ranking requests until a

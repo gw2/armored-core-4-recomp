@@ -34,6 +34,8 @@ function Ac4-ReadAp([string]$Log) {
     $res = Select-String -LiteralPath $Log -Pattern 'match over.*: slot (\d+) of' -ErrorAction SilentlyContinue | Select-Object -Last 1
     $me = if ($res) { [int]$res.Matches[0].Groups[1].Value } else { 0 }
     $ap = @(Select-String -LiteralPath $Log -Pattern 'state: match AP (\d+) (\d+)\s*$' -ErrorAction SilentlyContinue | ForEach-Object { , @([int]$_.Matches[0].Groups[1].Value, [int]$_.Matches[0].Groups[2].Value) })
+    # (up to the moment a pilot is down: the match is decided then. Shots still in the air can destroy the winner too a second later, 2026-12-20)
+    for ($i = 0; $i -lt $ap.Count; $i++) { if ($ap[$i][0] -le 0 -or $ap[$i][1] -le 0) { $ap = @($ap[0..$i]); break } }
     return @{ Mine = @($ap | ForEach-Object { $_[$me] }); Other = @($ap | ForEach-Object { $_[1 - $me] }) }
 }
 function Ac4-JudgeFight($A, $B) {

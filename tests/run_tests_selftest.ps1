@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 187
+$Declared = 188
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -44,11 +44,12 @@ Check '-Short plays the short suite whatever the automatic pick says' ($l[0] -ma
 $l = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Menus -Short -Full -List 2>&1)
 Check '-Short with -Full is refused' (($l -join ' ') -match 'not both') ($l -join ' | ')
 $l = @(Run-List @('-Menus', '-Copies', '2'))
-Check '-Copies 2 gives the menu suite -Copies 2 (two copies, pads of their own)' ($l[0] -match 'menu_suite\.ps1 -Copies 2') ($l -join ' | ')
+Check 'the menu suite''s groups go to the shared queue, for at most -Copies copies (4 unless given)' ($l[0] -match 'menu_suite\.ps1\s*$' -and (Get-Content $rt -Raw) -match '\[ValidateRange\(1, 4\)\]\[int\]\$Copies = 4' -and (Get-Content $rt -Raw) -match '-Groups \$order -Cap \$Copies') ($l -join ' | ')
 $suiteText = Get-Content "$root\tools\menu_suite.ps1" -Raw
-Check 'menu_suite -Copies 2: each copy its own folder, pads, log and place; the mouse groups too (-WithMouse passed on)' ($suiteText -match 'NAV_COPY = "w\$n"' -and $suiteText -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\$n"' -and $suiteText -match 'ac4_suite_run_w\$n\.log' -and $suiteText -match 'NAV_PLACE_LEFT' -and $suiteText -match "if \(\`$WithMouse\) { \`$pass \+= '-WithMouse' }")
+$rtTextQ = Get-Content $rt -Raw
+Check 'each copy of a run has its own folder, pads and log, by its spot (w1 to w4); every other test its own pads and copy name' ($rtTextQ -match 'NAV_PADS_DIR = "\$root\\work\\pads_w\{n\}"; NAV_COPY = ''w\{n\}''; NAV_LOG = "[^"]*ac4_suite_run_w\{n\}\.log"' -and $rtTextQ -match 'NAV_PADS_DIR = "\$root\\work\\pads_\$tag"; NAV_COPY = \$tag')
 Check 'a pad with no number (a real one with no controller slot, 255) is refused, and its pads are stopped' ((Get-Content "$root\tools\nav.ps1" -Raw) -match '(?s)function Nav-PadsStart.*?\$_ -lt \$\(if \(\$Real\) \{ 0 \} else \{ 10 \}\).*?Nav-PadsStop\s*\r?\n\s*throw')
-Check 'the menu suite stops its pads on every way out' (@([regex]::Matches($suiteText, 'exit 99')).Count -eq @([regex]::Matches($suiteText, 'Nav-PadsStop; exit 99')).Count -and $suiteText -match 'finally \{ Pad2-Stop -NoBoot \| Out-Null; Nav-PadsStop; if \(\$Worker\) \{ Remove-Item "\$root\\work\\menu_queue\\pad_w\$Worker"[^\r\n]*\} \}\s*\r?\nexit \$fail')
+Check 'the menu suite stops its pads on every way out' (@([regex]::Matches($suiteText, 'exit 99')).Count -eq @([regex]::Matches($suiteText, 'Nav-PadsStop; exit 99')).Count -and $suiteText -match 'finally \{ Pad2-Stop -NoBoot \| Out-Null; Nav-PadsStop \}\s*\r?\nexit \$fail')
 $padsText = Get-Content "$root\tools\pads.ps1" -Raw; $navText3 = Get-Content "$root\tools\nav.ps1" -Raw
 Check 'the pads quit by themselves when their owner is gone (pads.ps1 -Owner, given by Nav-PadsStart)' ($padsText -match '\[int\]\$Owner = 0' -and $padsText -match 'Get-Process -Id \$Owner' -and $navText3 -match '\$owner = if \(\$env:NAV_PADS_OWNER\)' -and $navText3 -match "'-Owner', \`$owner")
 Check 'the one-pad path (Nav-PadConnect) makes a private controller of its own, and Nav-Launch never starts a copy without one' ($navText3 -match '(?s)function Nav-PadConnect.*?Nav-PadsStart 1 \| Out-Null' -and $navText3 -match "(?s)function Nav-Launch.*?-like '--ac4_test_pad=\*'.*?Nav-PadConnect")
@@ -70,9 +71,9 @@ $rc = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\raise
 Check 'a clicked window that a test window covers comes to the front, and nothing takes the focus (tests\raise_clicked_check.ps1)' ($rcCode -eq 0) (($rc | Where-Object { $_ -match '^FAIL' }) -join '; ')
 Check 'hold_pad.ps1 refuses a pad with no number and writes it for --ac4_test_pad' ($hp -match '\$slot -lt 0' -and $hp -match 'padhold_slot\.txt')
 Check 'mp_test.ps1 uses the pads of pads.ps1 and ties its game to them' ($mt2 -match 'Nav-PadsStart 2' -and $mt2 -match '--ac4_test_pad=\$\(\$slots\[0\]\)' -and $mt2 -notmatch 'CreateXbox360Controller')
-Check 'the menu suite and the skip-intro test stop their pads in a finally' ($suiteText -match '(?s)\ntry \{.*\n\} finally \{ Pad2-Stop -NoBoot \| Out-Null; Nav-PadsStop;' -and (Get-Content "$root\tools\skip_intro_test.ps1" -Raw) -match '(?s)\} finally \{.*?Nav-PadsStop')
+Check 'the menu suite and the skip-intro test stop their pads in a finally' ($suiteText -match '(?s)\ntry \{.*\n\} finally \{ Pad2-Stop -NoBoot \| Out-Null; Nav-PadsStop \}' -and (Get-Content "$root\tools\skip_intro_test.ps1" -Raw) -match '(?s)\} finally \{.*?Nav-PadsStop')
 Check 'the same-save test owns mp2''s pads (NAV_PADS_OWNER), so they live through the fight' ((Get-Content "$root\tools\same_save_test.ps1" -Raw) -match 'NAV_PADS_OWNER = "\$PID"')
-Check 'menu_suite -Copies 2: one queue of the groups, each copy takes the next free one (only one can create its file); SPLIT-SCREEN only copy 1''s' ($suiteText -match 'FileMode\]::CreateNew' -and $suiteText -match "if \(\`$Worker -and -not \`$retry -and -not \(Take-Group \`$gi\)\)" -and $suiteText -match "\`$Worker -eq 2 -and \`$g\.Name -match '\^SPLIT-SCREEN'" -and $suiteText -notmatch 'Select-Object -Skip \(\(\$Worker - 1\)')
+Check 'the copies take the groups one by one from the run''s queue (Take-QueueGroup), say why they ended, and any of them can play SPLIT-SCREEN' ($suiteText -match '\$gi = Take-QueueGroup; if \(\$gi -lt 0\) \{ break \}' -and $suiteText -match 'copy ended: \$script:QueueEnd' -and $suiteText -notmatch 'Worker -eq 2|menu_queue|Workers')
 # --- the copies' own mouse and keyboard (--ac4_test_input): no script moves the real pointer or presses a real key ---
 Check 'every copy Nav-Launch starts gets its own test input (work\input_<copy>)' ($navText3 -match '(?s)function Nav-Launch\(.*?--ac4_test_input=.*?input_\$script:TestCopy')
 Check 'mp2''s two copies get their own test input' ((Get-Content "$root\tools\mp2.ps1" -Raw) -match 'input_mp2a' -and (Get-Content "$root\tools\mp2.ps1" -Raw) -match 'input_mp2b')
@@ -81,7 +82,7 @@ Check 'no test script moves the real pointer or presses a real key' ($realUse.Co
 Check 'the mouse and key steps refuse a copy without test input (never the real pointer or keyboard)' ($navText3 -match "refusing to use the real mouse or keyboard" -and $navText3 -match "(?s)function Nav-Strokes.*?refusing to press real keys")
 Check 'every copy opens without taking the focus (SDL_WINDOW_ACTIVATE_WHEN_SHOWN / _RAISED = 0, set by nav.ps1)' ($navText3 -match "\`$env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'" -and $navText3 -match "\`$env:SDL_WINDOW_ACTIVATE_WHEN_RAISED = '0'")
 $rtText2 = Get-Content $rt -Raw
-Check 'after a game test run_tests stops this repository''s pads (only pads.ps1 of this repository)' ($rtText2 -match 'if \(\$t\.Game\) \{ Stop-TestPads \}' -and $rtText2 -match '\$mine = "\$root\\tools\\pads\.ps1"')
+Check 'run_tests starts no test and closes no game or pad itself: that is the test master''s, for all of a test and nothing else' ($rtText2 -match 'Submit-Job' -and $rtText2 -match 'Wait-Jobs' -and $rtText2 -notmatch 'Stop-TestPads|ac4\.exe''')
 Check 'the same-save test lets go of mp2''s pads when it ends' ((Get-Content "$root\tools\same_save_test.ps1" -Raw) -match 'Stop-Process -Id \$ids[^\r\n]*\r?\nNav-PadsStop')
 $l = @(Run-List @('-OwnPad'))
 Check '-OwnPad runs the own-pad test' ($l[0] -match 'own_pad_test\.ps1') ($l -join ' | ')
@@ -126,6 +127,8 @@ Check 'a copy whose log has no AP fails' (@(Ac4-JudgeFight $shotA @{ Mine = @();
 Check 'both pilots destroyed fails' (@(Ac4-JudgeFight @{ Mine = 36892, 9000, 0; Other = 36892, 8290, 0 } $shotB | Where-Object { $_ -match '2 pilots' }).Count -eq 1)
 Set-Content $mlog '[x] [ac4] state: match AP 100 90', '[x] [ac4] state: match AP 80 70', '[x] [ac4] match over (SYSTEM LINK or split screen: nothing reported): slot 1 of 2: loss, AP 0, 0 destroyed, 90 s'; $map = Ac4-ReadAp $mlog; Remove-Item $mlog
 Check 'the AP lines are read for the own slot' ("$($map.Mine)" -eq '90 70' -and "$($map.Other)" -eq '100 80')
+Set-Content $mlog '[x] [ac4] state: match AP 100 90', '[x] [ac4] state: match AP 80 0', '[x] [ac4] state: match AP 40 0', '[x] [ac4] state: match AP 0 0'; $map = Ac4-ReadAp $mlog; Remove-Item $mlog
+Check 'the AP lines end when a pilot is down: what still hits the winner afterwards does not count' ("$($map.Mine)" -eq '100 80' -and "$($map.Other)" -eq '90 0')
 
 # --- a run (of tests that are skipped: nothing is started) ---
 & powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Fuzz -NoWindow | Out-Null
@@ -194,7 +197,7 @@ Check 'a group that leaves the game lost goes back with B, not a new game' ($ms 
 $nav = Get-Content "$root\tools\nav.ps1" -Raw
 Check 'every copy Nav-Launch starts is placed at once, before its boot (Nav-PlaceOnce in Nav-Launch)' ($nav -match '(?s)function Nav-Launch\(.*?Start-Process @launch -PassThru.*?Nav-PlaceOnce \$game\.Id\s*\r?\n\}')
 $po = @(Select-String "$root\tools\*.ps1" -Pattern '\bNav-PlaceOnce\b' | Where-Object { $_.Line -notmatch '^\s*#|function Nav-PlaceOnce' })
-Check 'Nav-PlaceOnce is called in one place only (Nav-Launch): once per launch' ($po.Count -eq 1 -and $po[0].Filename -eq 'nav.ps1') (($po | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')
+Check 'Nav-PlaceOnce is called once per launch: by Nav-Launch, and by the skip-intro test for the copy it starts itself' ($po.Count -eq 2 -and @($po | Where-Object { $_.Filename -eq 'nav.ps1' }).Count -eq 1 -and @($po | Where-Object { $_.Filename -eq 'skip_intro_test.ps1' }).Count -eq 1) (($po | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')
 Check 'the menu suite no longer moves the window after the boot (no Place-Window)' ($ms -notmatch 'Place-Window')
 Check 'Nav-PlaceOnce places without activating or resizing (SetWindowPos flags 0x15)' ($nav -match '(?s)function Nav-PlaceOnce.*?SetWindowPos\([^\r\n]*0x15\)')
 $sbs = @(Select-String "$root\tools\mp2.ps1", "$root\tools\skip_intro_test.ps1" -Pattern 'Nav-MultiLayout ' | Where-Object { $_.Line -notmatch '^\s*#' })

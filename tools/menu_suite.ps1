@@ -12,10 +12,9 @@
 #   powershell -File tools\menu_suite.ps1 -WithKeyboard   also the keyboard groups (Input = 'Keyboard' in the cases; left out by default). They use
 #                                                         the copy's own keyboard (--ac4_test_input too): no real key is pressed
 #   powershell -File tools\menu_suite.ps1 -CasesFile <f> the groups of another cases file (tests\menu_read.ps1: the reading pass that measures rows and pages)
-#   powershell -File tools\menu_suite.ps1 -Copies 2       two copies of the game at once, side by side, each with virtual pads of its own and a
-#                                                         folder of its own (%USERPROFILE%\ac4_test_w1 / _w2): one queue of the groups, each copy
-#                                                         takes the next group whenever it is free, until none is left; the results put
-#                                                         together in work\menu_suite.txt (each copy's in _w1 / _w2)
+#   ... -Worker n         one of the copies a run plays the suite on (1 to 4: its window spot), started by the test master
+#                         (X360 decomp\tools\test_master.ps1): it takes group after group from the run's queue until none is left
+#                         or the master wants its spot. The run puts the copies' results together (tools\run_tests.ps1)
 #   powershell -File tools\menu_suite.ps1 -Short          only the short suite: the cases marked Short (tools\menu_scope.ps1 says which, and
 #                                                         when tools\run_tests.ps1 plays it); without -Short, every case
 #
@@ -25,7 +24,7 @@
 # The game's own FPS and animation make pixel checks fragile, so the suite reads the game's state and log, not the picture; a case
 # may take a screenshot ("Shot") for a person to look at afterwards.
 param([string]$Only = '', [switch]$NoBoot, [switch]$List, [switch]$KeepRunning, [switch]$NoRetry, [switch]$Split, [switch]$WithMouse, [switch]$WithKeyboard, [switch]$Short, [string]$CasesFile = '',
-      [ValidateRange(1, 2)][int]$Copies = 1, [int]$Worker = 0, [int]$Workers = 1)
+      [ValidateRange(0, 4)][int]$Worker = 0)
 
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\nav.ps1"
@@ -49,65 +48,17 @@ if ($Split) { $Only = '^SPLIT-SCREEN \(' }   # (the split-screen group alone)
 if (-not $WithKeyboard) { $groups = @($groups | Where-Object { $_.Input -ne 'Keyboard' }) }   # (the keyboard groups: only when asked for)
 if ($Only) { $groups = @($groups | ForEach-Object { $g = $_; if ($g.Name -match $Only) { $g } else { $c = @($g.Cases | Where-Object { $_.Name -match $Only }); if ($c) { $h = $g.Clone(); $h.Cases = $c; $h } } }) }
 if ($Short) { . "$PSScriptRoot\menu_scope.ps1"; $groups = @(Select-ShortGroups $groups) }
-# (SPLIT-SCREEN last: with two copies it is run only once the other copy has given its pad back, see Pad2-Start. The same order in both
-# copies, since the queue goes by a group's place in the list)
-$groups = @(@($groups | Where-Object { $_.Name -notmatch '^SPLIT-SCREEN' }) + @($groups | Where-Object { $_.Name -match '^SPLIT-SCREEN' }))
 if ($List) { foreach ($g in $groups) { "[$($g.Name)]"; foreach ($c in $g.Cases) { "    $($c.Name)" } }; return }
 
-# --- two copies: two workers, each its own copy, pads, folder, log and place on the screen; one queue of the groups ---
-# (the queue: work\menu_queue holds a file for each group a worker has taken; a worker takes the next group nobody has, by
-# creating its file, which only one can do. A group is the unit: its cases start from where the case before left the screen)
-if ($Copies -eq 2 -and -not $Worker) {
-    $pass = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Workers', '2')
-    if ($Only) { $pass += '-Only', "`"$Only`"" }; if ($Short) { $pass += '-Short' }; if ($KeepRunning) { $pass += '-KeepRunning' }; if ($WithMouse) { $pass += '-WithMouse' }; if ($WithKeyboard) { $pass += '-WithKeyboard' }
-    if ($NoRetry) { $pass += '-NoRetry' }; if ($CasesFile) { $pass += '-CasesFile', "`"$CasesFile`"" }
-    Remove-Item "$root\work\menu_queue" -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force "$root\work\menu_queue" | Out-Null
-    $w = @(); $seen = @{}
-    foreach ($n in 1, 2) {
-        $env:NAV_COPY = "w$n"; $env:NAV_PADS_DIR = "$root\work\pads_w$n"; $env:NAV_LOG = "$env:USERPROFILE\ac4_suite_run_w$n.log"
-        $env:NAV_PLACE_LEFT = $(if ($n -eq 1) { '1' } else { '' })   # (copy 1 in the test layout's left place, copy 2 in the one-copy place: tools\nav.ps1)
-        Remove-Item "$root\work\menu_suite_w$n.out", "$root\work\menu_suite_w$n.txt" -ErrorAction SilentlyContinue
-        $w += Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput "$root\work\menu_suite_w$n.out" -RedirectStandardError "$root\work\menu_suite_w$n.err" -ArgumentList ($pass + '-Worker', "$n")
-        $seen[$n] = 0
-    }
-    foreach ($v in 'NAV_COPY', 'NAV_PADS_DIR', 'NAV_LOG', 'NAV_PLACE_LEFT') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
-    $w | ForEach-Object { $null = $_.Handle }
-    # (the workers' lines as they come, each marked with its copy: tools\run_tests.ps1's status window counts the cases from them)
-    $echo = { foreach ($n in 1, 2) { $l = @(Get-Content "$root\work\menu_suite_w$n.out" -ErrorAction SilentlyContinue); for ($i = $seen[$n]; $i -lt $l.Count; $i++) { "$($l[$i])  (copy $n)" }; $seen[$n] = $l.Count } }
-    while (@($w | Where-Object { -not $_.HasExited }).Count) { & $echo; Start-Sleep -Seconds 1 }
-    & $echo
-    $fails = 0; $merged = @()
-    foreach ($n in 1, 2) {
-        $code = $w[$n - 1].ExitCode
-        $merged += "--- copy $n (ac4_test_w$n), exit code $code ---"
-        $merged += @(Get-Content "$root\work\menu_suite_w$n.txt" -ErrorAction SilentlyContinue)
-        $e = @(Get-Content "$root\work\menu_suite_w$n.err" -ErrorAction SilentlyContinue | Where-Object { $_.Trim() })
-        if ($e.Count) { $merged += "copy $n errors: $($e[0])" }
-        $fails += [math]::Max(0, [int]$code)
-    }
-    $launches = 0; foreach ($l in $merged) { if ($l -match 'game launches in this run: (\d+)') { $launches += [int]$Matches[1] } }
-    $merged += '', "two copies: $fails failed in all", "game launches in this run: $launches"
-    $merged | Set-Content -Path $out -Encoding utf8
-    "two copies: $fails failed in all"
-    "game launches in this run: $launches"
-    exit $fails
-}
-# (a worker takes group n of the queue: $true if it is the one that got it)
-function Take-Group([int]$n) {
-    try { $fs = [IO.File]::Open("$root\work\menu_queue\$n", [IO.FileMode]::CreateNew, [IO.FileAccess]::Write); $fs.Close(); return $true } catch { return $false }
-}
+if ($Worker) { . "$(Split-Path (Split-Path $root -Parent) -Parent)\tools\test_queue.ps1" }   # (Take-QueueGroup: the groups are shared with the other copies)
 
 # The virtual pads (tools\pads.ps1): pad 1 is the game's player 1, pad 2 its player 2 (SPLIT-SCREEN). The game is started tied to them
 # (--ac4_test_pad, --ac4_test_pad2), so it listens to no other controller: nothing else on the PC (another test's pads, a real pad) can press
 # its buttons, and these press nothing anywhere else.
-# Each copy holds one pad (player 1's) for the whole run: the copies' pads and other tests' must fit in Windows' four controller slots.
 # Player 2's pad is taken only for the SPLIT-SCREEN group, which needs it (Pad2-Start, and the game started again tied to it), and given
-# back as soon as that group is done (Pad2-Stop). (Until 2026-12-18 copy 1 held both for its whole run: a slot another test needed.)
-# With the queue, SPLIT-SCREEN is only ever taken by copy 1.
+# back as soon as that group is done (Pad2-Stop). Any copy can play it: the pads are private, so there are enough for all.
 if (-not $List) {
     $script:Slots = @(Nav-PadsStart 1); $env:NAV_PAD = '1'
-    # (a two-copy run holds at most two pads in all: each copy says so while it holds its own, in the queue's folder)
-    if ($Worker) { Set-Content "$root\work\menu_queue\pad_w$Worker" "$($script:Slots[0])" }
 }
 $script:padArgs1 = "--ac4_test_pad=$($script:Slots[0])"
 $script:gameArgsPads = $script:padArgs1
@@ -116,14 +67,6 @@ function Pad2-Off { }
 function In-Pad2Dir([scriptblock]$do) { $keep = $script:PadsDir; $script:PadsDir = $script:pad2Dir; try { & $do } finally { $script:PadsDir = $keep } }
 function Pad2-Start {
     if ($script:pad2Slot -ge 0) { return $true }
-    # (a two-copy run holds at most two pads in all: player 2's is taken only once the other copy has given its own back, its run done)
-    if ($Worker) {
-        $others = { @(Get-ChildItem "$root\work\menu_queue" -Filter 'pad_w*' -ErrorAction SilentlyContinue | Where-Object Name -ne "pad_w$Worker") }
-        if ((& $others).Count) { Say '    (waiting for the other copy to finish and give its pad back: two pads at most in all)' }
-        $end = (Get-Date).AddMinutes(90)
-        while ((& $others).Count -and (Get-Date) -lt $end) { Start-Sleep -Seconds 2 }
-        if ((& $others).Count) { return $false }
-    }
     $s = @(In-Pad2Dir { Nav-PadsStart 1 })
     $script:pad2Slot = $s[0]
     $script:gameArgsPads = "$script:padArgs1 --ac4_test_pad2=$($script:pad2Slot)"
@@ -279,6 +222,15 @@ function Run-Steps([string]$steps) {
                 if ((Last-Overlay) -cnotmatch $want) { $was = Last-Overlay; Nav-Keys 's' | Out-Null; $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-Overlay) -eq $was) { Start-Sleep -Milliseconds 30 } }
             }
             if ((Last-Overlay) -cnotmatch $want) { $script:pressProblems += "padkey:$($Matches[1]): not reached ($(Last-Overlay))" }
+        }
+        elseif ($s -match '^padstate:(\w+),(.+)$') {   # (the pad's key, only until the state line matches: nothing pressed if it already does. "padstate:a,pane=list": the mission list has the input, wherever the group before left it)
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $key = $Matches[1]; $want = $Matches[2]
+            for ($i = 0; $i -lt 4 -and (Last-State) -notmatch $want; $i++) {
+                Nav-Keys $key | Out-Null
+                $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-State) -notmatch $want) { Start-Sleep -Milliseconds 50 }
+            }
+            if ((Last-State) -notmatch $want) { $script:pressProblems += "padstate ${key}: the state line does not match '$want' after 4 presses: $(Last-State)" }
         }
         elseif ($s -match '^padto:([0-9A-F]+)$') {   # (the pad's down until the state line's focus is that button: a popup whose buttons keep no places on the screen, as a player moves in it)
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
@@ -490,7 +442,10 @@ function Where-Now {
 # (The game's window is placed once by Nav-Launch, as soon as it exists: tools\nav.ps1, Nav-PlaceOnce.)
 $script:launches = 0; $script:groupName = 'start'
 function Boot {
-    $script:bootedWithPadLog = [bool]$script:logPad
+    $script:bootedWithPadLog = [bool]$script:logPad   # (whether the steps see the controller's lines on this start: a keyboard group needs them)
+    # (the game logs every change of its controller, so a log kept for a failure shows whether a press reached it; outside the keyboard groups,
+    # which check those lines, the steps do not see them: they wait for an answer of the menus, and the press itself is none)
+    $script:logSkip = if ($script:logPad) { '' } else { '[ac4] state: pad buttons=' }
     $script:sinceBoot = $false   # (nothing run on this start yet: see Fresh)
     Pad2-Off
     Nav-PadDisconnect   # (the game's boot plugs in its own pad in another process; it must be the first, player 1)
@@ -501,7 +456,7 @@ function Boot {
         Start-Sleep -Milliseconds 500
         Reset-Log   # (the boot makes the log anew; Windows may even give the new file the old one's creation time)
         $script:launches++
-        $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs (($gameArgs + ' ' + $script:gameArgsPads + $(if ($script:logPad) { ' --ac4_log_pad=true' })) -replace ' ', ',') 2>&1 | Out-String
+        $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs (($gameArgs + ' ' + $script:gameArgsPads + ' --ac4_log_pad=true') -replace ' ', ',') 2>&1 | Out-String
         Start-Sleep -Milliseconds 800
         if (-not (Nav-Game)) { continue }
         $end = (Get-Date).AddSeconds(25)
@@ -568,6 +523,7 @@ function Check-Case($c, [int]$from, [string]$stateBefore) {
     foreach ($p in @($c.LogRx)) { if ($p -and $text -notmatch $p) { $problems += "log lacks (rx): $p" } }
     foreach ($p in @($c.NoLog)) { if ($p -and $text -match [regex]::Escape($p)) { $problems += "log has: $p" } }
     foreach ($p in @('click at \(\d+,\d+\) hit nothing')) { if ($c.AllowMiss -ne $true -and $text -match $p) { $problems += "a click hit nothing" } }
+    if ($text -match 'mouse menu: this pass took (\d+) ms') { $problems += "the mouse code held the game up for $($Matches[1]) ms" }   # (a memory search did for a month: 2026-12-20)
     if ($text -match 'test input: LOST') { $problems += 'the test input was lost (the game could not read it)' }
     if ($text -match 'Unhandled|access violation|CRASH|crash') { $problems += 'the log mentions a crash' }
     # (Exists / Missing: what a save or delete really did, in the copy's own save folder (tools\nav.ps1, Nav-TestData), e.g.
@@ -627,7 +583,12 @@ $summary = New-Object System.Collections.Generic.List[string]
 function Say([string]$s) { Write-Host $s; $summary.Add($s) }
 # What the suite got past without failing, a line of its own each: RETRY (a press or a group again) and SLOW (an answer later than the case
 # allows for, or a game that stood still). tools\run_tests.ps1 counts them and puts them in the results (notes.txt).
-function Note([ValidateSet('RETRY', 'SLOW')][string]$Kind, [string]$What) { Say ('    {0,-6} [{1}] {2}' -f $Kind, $script:groupName, $What) }
+function Note([ValidateSet('RETRY', 'SLOW')][string]$Kind, [string]$What) {
+    Say ('    {0,-6} [{1}] {2}' -f $Kind, $script:groupName, $What)
+    # (the game's log at a group's first RETRY is kept, for the cause: the next start deletes it)
+    if ($Kind -eq 'RETRY') { $keep = "$root\work\retry_$($script:groupName -replace '\W', '_').log"; if (-not $script:retryLogs[$keep]) { $script:retryLogs[$keep] = $true; Copy-Item $log $keep -Force -ErrorAction SilentlyContinue } }
+}
+$script:retryLogs = @{}
 
 # (every way out stops this suite's pads, so none is left holding a controller slot: also an error, by the finally at the end)
 try {
@@ -638,14 +599,13 @@ $hub = Last-State
 Say ("hub state: " + ($hub -replace '^.*state: ', ''))
 Say ("menu suite: {0} ({1} groups, {2} cases)" -f $(if ($Short) { 'Short' } else { 'Full' }), @($groups).Count, @($groups | ForEach-Object { $_.Cases }).Count)
 $t0 = Get-Date
-Remove-Item "$root\work\suite_failures.txt" -ErrorAction SilentlyContinue
+if (-not $Worker) { Remove-Item "$root\work\suite_failures.txt" -ErrorAction SilentlyContinue }   # (a run clears it once, before its copies start)
 
 $flaky = New-Object System.Collections.Generic.List[string]
 $gi = 0; $retry = $false
-while ($gi -lt @($groups).Count) {
-    $g = @($groups)[$gi]
-    if ($Worker -eq 2 -and $g.Name -match '^SPLIT-SCREEN') { $gi++; continue }   # (copy 1's: it has player 2's pad)
-    if ($Worker -and -not $retry -and -not (Take-Group $gi)) { $gi++; continue }   # (the queue: another copy has this group)
+while ($true) {
+    if ($Worker) { if (-not $retry) { $gi = Take-QueueGroup; if ($gi -lt 0) { break } } } elseif ($gi -ge @($groups).Count) { break }
+    $g = @($groups)[$gi]; $gt = [Diagnostics.Stopwatch]::StartNew()
     # (a group marked Fresh, the settings and save screens, checks exact values the save holds: it starts from the fresh test data, the
     # copy started again on its own folder as at the start of the run, unless nothing has run since the last start)
     # (a keyboard group changes INPUT DEVICE and the keys: the group after it starts from the fresh test data too. While it runs the game
@@ -720,7 +680,7 @@ while ($gi -lt @($groups).Count) {
             # (the game's log reaches the file a moment late, so a check that fails is repeated for a few seconds before it counts)
             $problems = Check-Case $c $from $before
             $tc = Get-Date; $until = $tc.AddSeconds(25)
-            while ($problems.Count -gt 0 -and (Get-Date) -lt $until -and -not ($problems | Where-Object { $_ -match 'log has|crash|hit nothing|state changed|^press ' })) { Start-Sleep -Milliseconds 300; $problems = Check-Case $c $from $before }
+            while ($problems.Count -gt 0 -and (Get-Date) -lt $until -and -not ($problems | Where-Object { $_ -match 'log has|crash|hit nothing|state changed|held the game up|^press ' })) { Start-Sleep -Milliseconds 300; $problems = Check-Case $c $from $before }
             $late = ((Get-Date) - $tc).TotalSeconds
             if (-not $problems.Count -and $late -gt 1.5) { Note SLOW ("{0}: {1:N1} s more than the case allows for" -f $c.Name, $late) }
             # (a case's fixed waits hide a game that stands still: the game says so itself, ac4_hooks.cpp "stall: ...")
@@ -765,8 +725,10 @@ while ($gi -lt @($groups).Count) {
     $crash = Crash-Line
     if ($crash) { if (-not (Restart-Crashed $crash)) { Say "    (the game did not start again: the rest of the run is not done)"; break } }
     # (a keyboard group is left as it is, perhaps with the pad ignored: whatever comes next starts the game again first, see above)
-    if (-not $script:logPad -and ($g.Leave -or $g.LeaveTo -or $g.Enter)) {
-        if ((Last-Buttons) -notmatch '(^|\s)BC2@' -and $gi -lt @($groups).Count - 1) {   # (nothing to restart for after the last group)
+    # (also after a group with no Enter or Leave of its own: "a mission started" ends inside a mission, and with the shared queue another group
+    # comes after it, 2026-12-20: the mission menu's cases were played in the mission)
+    if (-not $script:logPad) {
+        if ((Last-Buttons) -notmatch '(^|\s)BC2@' -and ($Worker -or $gi -lt @($groups).Count - 1)) {   # (nothing to restart for after the last group)
             Say "    (did not come back to the mission menu: $(Last-Buttons); going back with B)"
             if (-not (Recover-Hub)) { Say "    (could not get back to the mission menu: $(Last-Buttons); the rest of the run is not done)"; break }
         }
@@ -785,8 +747,10 @@ while ($gi -lt @($groups).Count) {
     }
     if ($retry -and $gf -eq 0) { $flaky.Add($g.Name) }
     $retry = $false
+    Say ("    time  [{0}] {1:0.0} s" -f $g.Name, $gt.Elapsed.TotalSeconds)
     $gi++
 }
+if ($Worker -and $script:QueueEnd) { "copy ended: $script:QueueEnd" }   # (ended in any other way, it stopped too early: the master says so)
 
 foreach ($x in $script:crashes) { $results.Add([pscustomobject]@{ G = $x; C = '(crash)'; Ok = $false }) }
 if ($script:crashes.Count) { Say "`n$($script:crashes.Count) crashes of the game (each one is a failure):"; foreach ($x in $script:crashes) { Say "    $x" } }
@@ -797,5 +761,5 @@ Say "game launches in this run: $script:launches$(if ($script:plannedRestarts) {
 Say ("`n{0} cases, {1} passed, {2} failed, {4} skipped ({3:N0} s)" -f $results.Count, ($results.Count - $fail), $fail, ((Get-Date) - $t0).TotalSeconds, $script:skipped)
 $summary | Set-Content -Path $out -Encoding utf8
 if (-not $KeepRunning -and -not $NoBoot) { Nav-Stop }
-} finally { Pad2-Stop -NoBoot | Out-Null; Nav-PadsStop; if ($Worker) { Remove-Item "$root\work\menu_queue\pad_w$Worker" -ErrorAction SilentlyContinue } }
+} finally { Pad2-Stop -NoBoot | Out-Null; Nav-PadsStop }
 exit $fail
