@@ -334,7 +334,11 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'B with nothing changed leaves'; Steps = 'pad:backspace,wait:2'; Shot = 'vo_b'; Buttons = @('2328', '2400') }
             @{ Name = 'VIDEO OPTIONS again'; Steps = 'press 210,432 2500'; Shot = 'vo_again'; Log = 'video options: opened'; Buttons = @('232F', '2331', '2410', '2411', '2412', '2413', '2414', '2415', '2416', '2417', '2418', '2419', '241A') }
             @{ Name = 'a change, then B asks to disregard it'; Steps = 'focus 400,443 700; pad:d,wait:1.1; pad:backspace,wait:2'; Buttons = @('1', '2'); Shot = 'vo_ask' }
+            # (VSYNC is off now, and the menus run at hundreds of frames a second: a press acted up to 13 times, 2026-12-20)
+            @{ Name = 'VSYNC off: one press of Left on the question is one step'; Steps = 'pad:a,wait:0.6'; State = @{ focus = '1' }; LogRx = 'state: menu focus 1 '; NoLogRx = '(?s)state: menu focus.*state: menu focus' }
+            @{ Name = 'VSYNC off: and one press of Right is one step back'; Steps = 'pad:d,wait:0.6'; State = @{ focus = '2' }; LogRx = 'state: menu focus 2 '; NoLogRx = '(?s)state: menu focus.*state: menu focus' }
             @{ Name = 'CANCEL keeps the screen'; Steps = 'press 731,382 1800'; Shot = 'vo_cancel'; TopOpen = $true }
+            @{ Name = 'VSYNC off: Down held for a second goes on at its usual pace (12 to 30 rows)'; Steps = 'pad:hold:s:1000,wait:0.8'; LogRx = '(?s)(?:state: menu focus(?:(?!state: menu focus).)*){12}'; NoLogRx = '(?s)(?:state: menu focus(?:(?!state: menu focus).)*){31}' }
             @{ Name = 'B and OK discard the change and leave'; Steps = 'pad:backspace,wait:2; press 546,382 500; waitbtn:2328,15'; Buttons = @('2328', '2400'); Shot = 'vo_discard' }
             @{ Name = 'VIDEO OPTIONS again (2)'; Steps = 'press 210,432 2500'; Shot = 'vo_again2'; Log = 'video options: opened'; Buttons = @('232F', '2331', '2410', '2411', '2412', '2413', '2414', '2415', '2416', '2417', '2418', '2419', '241A') }
             @{ Name = 'DEFAULT is pressed'; Steps = 'press 375,682 1800'; Shot = 'vo_default'; Show = $true; LogRx = @('state: value 2331 BORDERLESS', 'state: value 2331 AUTO \(') }
