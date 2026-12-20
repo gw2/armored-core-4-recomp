@@ -58,6 +58,7 @@
 #include <windows.h>
 #endif
 
+REXCVAR_DECLARE(bool, ac4_log_state);
 REXCVAR_DEFINE_INT32(ac4_window_width, 0, "AC4",
                      "Window width chosen in VIDEO OPTIONS (logical pixels); 0 = automatic");
 REXCVAR_DEFINE_INT32(ac4_window_height, 0, "AC4",
@@ -70,6 +71,7 @@ REX_EXTERN(sub_823800D0);  // dialog list: add(list, dialog)
 REX_EXTERN(sub_823800E0);  // dialog list: open(list, dialog, help id, -1, 0)
 REX_EXTERN(sub_82380180);  // dialog list: close(list, -1, 0)
 REX_EXTERN(sub_824A6C08);  // dialog: focus control(dialog, id)
+REX_EXTERN(sub_824A7188);  // dialog: the control with this name(dialog, name)
 REX_EXTERN(sub_824A7458);  // dialog: set text(dialog, name, format, ...)
 REX_EXTERN(sub_824A43B0);  // dialog base message handler(dialog, message)
 REX_EXTERN(sub_822F6B50);  // dialog deleting destructor(dialog, 1)
@@ -543,7 +545,20 @@ void ShowValues(PPCContext& ctx, uint8_t* base) {
 
 void ShowHelp(PPCContext& ctx, uint8_t* base) {
   const int row = FocusedRow(base);
+  // (for the menu test suite, ac4_log_state: what the label held before and after, read back from the game's own control)
+  const uint32_t label = REXCVAR_GET(ac4_log_state) ? Call(sub_824A7188, ctx, base, g_dialog, kCommentName) : 0;
+  auto held = [&] {
+    std::string t;
+    for (uint32_t k = 0; label && k < 40; ++k) {
+      const uint16_t ch = uint16_t(base[label + 0x80 + 2 * k] << 8 | base[label + 0x81 + 2 * k]);
+      if (ch == 0) break;
+      t += ch >= 0x20 && ch <= 0x7E ? char(ch) : '~';
+    }
+    return t;
+  };
+  const std::string before = held();
   SetText(ctx, base, kCommentName, row >= 0 ? std::u16string_view(Settings()[row].help) : std::u16string_view(kButtonsHelp));
+  if (REXCVAR_GET(ac4_log_state)) REXLOG_INFO("[ac4] state: video help row {} label {:08X}: '{}' -> '{}'", row, label, before, held());
 }
 
 void CloseDialog(PPCContext& ctx, uint8_t* base) {
