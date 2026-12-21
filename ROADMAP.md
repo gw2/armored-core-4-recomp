@@ -320,7 +320,7 @@ ONLINE:
 - [x] 0.5.11: match time and AP sent (own values at +1252 / +1440 of the result screen object). Test: `samesave-online`
 - [ ] 0.5.12: wheel scrolls the match list and LEADERBOARDS (built, watched with 12 pilots, no test)
 - [x] 0.5.13: kills / deaths from the result screen's AP 0 (1 VS 1); PARABOLIC GROVE is a map where two copies fight (hold_pad.ps1). Test: `online`
-- [ ] 0.5.14: per-pilot history (GET /v1/pilots/<name>) and a pilot page in the game: choose a LEADERBOARDS row (built, watched with the mouse and the pad; deployed; only the server's half has a test, `server`)
+- [x] 0.5.14: per-pilot history (GET /v1/pilots/<name>) and a pilot page in the game: A, Enter or a click on a row of the game's own LEADERBOARDS opens it, with the server's numbers. Test: `board` (through the NAS)
 - [x] 0.5.15: a draw seen in the game: two copies, 3 MIN, both pilots alive, DRAW on both result screens, reported as a draw. Test: `draw` (through the NAS)
 - [x] Watch a draw COUNTED on the server, both copies joined through the server; the pilot page shows it. Test: `draw` (counted), `board` (a pilot's draws on the game's own LEADERBOARDS)
 - [ ] Team matches (kills above 1); a rematch in the same lobby is not reported; the game's own RankingBoard / vsresult layouts fed by the server's data (stats enumerators)
