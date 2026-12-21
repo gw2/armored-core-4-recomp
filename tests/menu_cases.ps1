@@ -1372,7 +1372,8 @@ $empty = (@('kb:backspace') * 26) -join '; '
         @{ Name = 'host form: S goes down one row, W up one'; Steps = 'kb:s,wait:0.8,w,wait:0.8'; LogRx = '(?s)overlay: host form, row 2 .*overlay: host form, row 1 '; NoLogRx = 'overlay: host form, row 0 ' }
         @{ Name = 'host form: the pad still moves in it (up, to SERVER)'; Steps = 'pad:w,wait:1'; LogRx = 'overlay: host form, row 0 ' }
         @{ Name = 'host form: Enter on SERVER opens the on-screen keyboard'; Steps = 'kb:enter,wait:1.5'; LogRx = 'overlay: host form, editing SERVER on the keyboard' }
-        @{ Name = 'Backspace empties the entry, a character at a time'; Steps = $empty; LogRx = "editing SERVER on the keyboard, key \S+, text ''" }
+        # (the form starts empty, as a new player's: three letters typed, then taken away one at a time)
+        @{ Name = 'Backspace empties the entry, a character at a time'; Steps = "kb:type:abc,wait:0.6; $empty"; LogRx = "(?s)editing SERVER on the keyboard, key \S+, text 'abc'.*text 'ab'.*text 'a'.*text ''" }
         @{ Name = 'letters, digits, dot and dash are typed as they are'; Steps = 'kb:type:test-1.example,wait:1'; LogRx = "editing SERVER on the keyboard, key \S+, text 'test-1\.example'" }
         @{ Name = 'the keys that are pad buttons are only typed (R, X, Q, E, W, A, S, D)'; Steps = 'kb:type:rxqewasd,wait:1'; LogRx = "editing SERVER on the keyboard, key \S+, text 'test-1\.examplerxqewasd'"; NoLogRx = 'overlay: (host form, row|closed)' }
         @{ Name = 'a capital with Shift'; Steps = 'kb:type:Ab,wait:1'; LogRx = "text 'test-1\.examplerxqewasdAb'" }
