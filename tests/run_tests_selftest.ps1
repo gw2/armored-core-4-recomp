@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 188
+$Declared = 190
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -131,7 +131,9 @@ Set-Content $mlog '[x] [ac4] state: match AP 100 90', '[x] [ac4] state: match AP
 Check 'the AP lines end when a pilot is down: what still hits the winner afterwards does not count' ("$($map.Mine)" -eq '100 80' -and "$($map.Other)" -eq '90 0')
 
 # --- a run (of tests that are skipped: nothing is started) ---
+$env:RUN_TESTS_SKIP = 'fuzz'   # (the fuzz test opens games: listed as skipped, nothing of it runs)
 & powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Fuzz -NoWindow | Out-Null
+Remove-Item Env:RUN_TESTS_SKIP
 $code = $LASTEXITCODE
 $res = @(Get-Content "$root\work\run_tests_selftest\results.txt" -ErrorAction SilentlyContinue)
 Check 'a run writes its table; skipped tests are SKIP and say why' ($code -eq 0 -and @($res | Where-Object { $_ -match '^fuzz\s+SKIP\s+.*\S' }).Count -eq 1) "exit $code; $($res -join ' | ')"
@@ -255,6 +257,19 @@ $ms = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\menu_
 $ms | Where-Object { $_ -match '^(ok|FAIL|  )' }
 $script:checks += @($ms | Where-Object { $_ -match '^(ok|FAIL)' }).Count
 $script:fails += @($ms | Where-Object { $_ -match '^FAIL' }).Count
+
+
+# --- muting: the helper of a test with two copies takes both and stays while they run (2026-12-14 to 20 it quit at once: two copies were never muted) ---
+$muteFor = @(1..2 | ForEach-Object { Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' })
+& { . "$root\tools\nav.ps1"; Nav-Mute @($muteFor | ForEach-Object { $_.Id }) }
+$muteRx = "mute\.ps1.*-Ids $($muteFor[0].Id),$($muteFor[1].Id)\b"
+function Mute-Helper { @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match $muteRx }).Count }
+Start-Sleep -Seconds 4
+$muteUp = Mute-Helper
+$muteFor | Stop-Process -Force -ErrorAction SilentlyContinue
+$muteEnd = (Get-Date).AddSeconds(10); while ((Mute-Helper) -and (Get-Date) -lt $muteEnd) { Start-Sleep -Milliseconds 300 }
+Check 'the mute helper takes two copies and stays while they run' ($muteUp -eq 1) "$muteUp helpers running after 4 s"
+Check 'and it ends once both are gone' ((Mute-Helper) -eq 0) 'it still runs'
 
 ""
 "$checks checks, $fails failed"

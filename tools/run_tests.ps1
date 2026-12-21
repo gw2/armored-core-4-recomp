@@ -15,7 +15,8 @@
 #     -Lan        two copies through SYSTEM LINK on the test LAN adapter (tools\mp2.ps1 -Lan -Ready -Fight; tools\test_lan.ps1 adds the adapter)
 #     -SameSave   two identical pilots, over SYSTEM LINK and over ONLINE (tools\same_save_test.ps1)
 #     -SkipIntro  the game starts at the title with ac4_skip_intro, and with the movie without it (tools\skip_intro_test.ps1)
-#     -Fuzz       damaged online data (no script in the repository yet: listed as skipped)
+#     -Fuzz       damaged online data, from the inside: two copies of the test's own build (tools\fuzz_build.ps1, never the one for
+#                 playing) through ONLINE and the matchmaking server, B damaging what it receives, 3 matches (tests\ac4_fuzz_test.ps1)
 #     -Tunnel     ONLINE's protocol (tools\test_tunnel.bat)
 #     -Https      the HTTPS client (tools\test_https.bat)
 #     -Server     the matchmaking server's own tests (python -I server\test_server.py, test_relay.py, test_https_keeper.py)
@@ -107,7 +108,8 @@ $tests = @(
     @{ Name = 'samesave-lan'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Lan'); Pass = $passLines; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
        Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there' } } }
     @{ Name = 'samesave-online'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Server', $ServerName); Pass = $passLines; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
-    @{ Name = 'fuzz'; Row = 'Network code'; On = $Fuzz; File = ''; Args = @(); Pass = $byExit; Rule = 'state'; Total = { 0 }; Skip = { 'no fuzz script in the repository yet (the old runs, work\ac4_fuzz_loop.ps1, went by address, which no longer counts)' } }
+    # (two copies of the test's own build, tools\fuzz_build.ps1, made or brought up to date first; B damages what it receives)
+    @{ Name = 'fuzz'; Row = 'Network code'; On = $Fuzz; File = 'tests\ac4_fuzz_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_fuzz_test.ps1' } }
     @{ Name = 'tunnel'; Row = 'Network code'; On = $Tunnel; File = 'tools\test_tunnel.bat'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tools\test_tunnel.bat' } }
     @{ Name = 'https'; Row = 'Network code'; On = $Https; File = 'tools\test_https.bat'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'tools\test_https.bat' } }
     @{ Name = 'server'; Row = 'Server'; On = $Server; File = 'server\test_server.py'; Args = @(); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_server.py' } }
@@ -146,6 +148,9 @@ if (-not $run.Count) { 'no test picked'; exit 0 }
 # (a self-test's run, RUN_TESTS_DIR, never opens a game: its game tests are stand-ins, RUN_TESTS_FAKE_GAME, in a queue of its own, or it is
 # refused. 2026-12-19 a self-test's run opened four real copies, with no status window)
 $pretend = [bool]$env:RUN_TESTS_FAKE_GAME
+# (RUN_TESTS_SKIP, a self-test's run only: the tests whose names match it are listed as skipped and nothing of theirs runs; the self-tests
+# check with it how a run shows a skipped test)
+if ($env:RUN_TESTS_DIR -and $env:RUN_TESTS_SKIP) { foreach ($t in $run) { if ($t.Name -match "^(?:$env:RUN_TESTS_SKIP)$") { $t.Skip = { 'skipped for the self-test (RUN_TESTS_SKIP)' }; $t.Game = $false } } }
 if ($env:RUN_TESTS_DIR -and -not $pretend -and -not $ShowTotals -and @($run | Where-Object { $_.Game }).Count) { 'refused: a self-test''s run (RUN_TESTS_DIR) with a game test in it, and no stand-in for the game (RUN_TESTS_FAKE_GAME)'; exit 1 }
 if ($pretend -and -not $env:TEST_QUEUE_DIR) { $env:TEST_QUEUE_DIR = "$dir\queue" }
 
