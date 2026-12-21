@@ -267,6 +267,7 @@ function Nav-TestData([string]$Copy = $script:TestCopy, [string]$From = "$env:US
     New-Item -ItemType Directory -Force $To | Out-Null
     Get-ChildItem $To | Where-Object Name -ne 'cache' | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     Get-ChildItem $Seed | ForEach-Object { Copy-Item $_.FullName (Join-Path $To $_.Name) -Recurse }
+    if ($env:NAV_ONLINE_KEY -and (Test-Path $env:NAV_ONLINE_KEY)) { Copy-Item $env:NAV_ONLINE_KEY "$To\online_key.txt" }   # (a kept pilot, for a test that signs in; the server is not known yet)
     return $To
 }
 function Nav-Launch([string[]]$GameArgs = @()) {
@@ -304,7 +305,7 @@ function Nav-Launch([string[]]$GameArgs = @()) {
     if ($GameArgs.Count) { $launch.ArgumentList = $GameArgs }
     $game = Start-Process @launch -PassThru
     Nav-Mute $game.Id
-    if ($GameArgs -notcontains '--fullscreen=true') { Nav-PlaceOnce $game.Id }   # (a fullscreen window is never moved: tests\ac4_display_test.ps1)
+    if ($GameArgs -notcontains '--fullscreen=true' -and -not $env:NAV_NO_PLACE) { Nav-PlaceOnce $game.Id }   # (a fullscreen window is never moved: tests\ac4_display_test.ps1)
 }
 
 # Places a test copy's window once, as soon as it exists (not after the boot), without making it the active window: its

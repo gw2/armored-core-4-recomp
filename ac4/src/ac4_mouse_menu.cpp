@@ -246,6 +246,7 @@ bool ListOf(const uint8_t* base, uint32_t c, ListGeometry& g) {
   const uint32_t vt = Load32(base, c);
   if (vt == kButtonVtable || vt == kPlainVtable) return false;
   const uint32_t rows = Load32(base, c + 0x38), selected = Load32(base, c + 0x34), first = Load32(base, c + 0x40);
+  if (vt == kRankListVtable && rows >= 1 && rows <= 12) { g = {110.0f, 239.0f, 1170.0f, 50.0f, rows}; return true; }  // LEADERBOARDS (see ListFirst)
   if (rows < 1 || rows > 12 || selected > 5000 || first > 5000) return false;
   // The SIMULATOR's lists (data packs, opponents, maps) are columns of cells that keep no rectangle the code above could read (a cell is 226,
   // 204 or 250 wide): their places are fixed by the screen's layout. Found by the menu test suite: hover and click did nothing there.
@@ -400,7 +401,7 @@ REX_EXTERN(__imp__sub_823A6240);
 REX_EXTERN(__imp__sub_82386000);  // menu root (vtable 82041E68): receive a command(root, id, code, a, b)
 REX_EXTERN(__imp__sub_824A4D68);  // dialog: press the control with this id(dialog, id): what A does on a button
 REX_EXTERN(__imp__sub_8238A280);
-REX_EXTERN(__imp__sub_82386490);  // menu root: receive a message(root, msg, 0, 0x10, 0x20): what the pad's keys arrive as
+REX_EXTERN(sub_82386490);  // menu root: receive a message(root, msg, 0, 0x10, 0x20): what the pad's keys arrive as
 REX_EXTERN(__imp__sub_82396A78);  // PAINT RGB panel: redraw its numbers and bars from its colour (panel)
 REX_EXTERN(__imp__sub_82395E58);  // PAINT RGB panel: tell the edit dialog the colour changed (panel)
 REX_EXTERN(__imp__sub_82396F08);  // colour from hue, saturation, value (out, f1, f2, f3)
@@ -580,6 +581,16 @@ static void MouseSelected(uint32_t list_obj, int32_t selected, int32_t first) {
   g_scroll_selected = selected;
   g_bar_dirty = true;
 }
+// The first row a list shows. The ranking of LEADERBOARDS keeps none (+0x40 stays -1): the game puts the selected row in the middle each time it
+// draws, unless the mouse holds the view.
+static bool MouseHolds(const uint8_t* base, uint32_t list_obj) {
+  return g_scroll_list.load() == list_obj && g_scroll_first.load() >= 0 && int32_t(Load32(base, list_obj + 4)) == g_scroll_selected.load();
+}
+static int32_t ListFirst(const uint8_t* base, uint32_t list_obj) {
+  if (Load32(base, list_obj - 0x30) != kRankListVtable) return int32_t(Load32(base, list_obj + 0x10));
+  const int32_t selected = int32_t(Load32(base, list_obj + 4)), window = int32_t(Load32(base, list_obj + 8)), total = int32_t(Load32(base, list_obj + 0xC));
+  return std::clamp(MouseHolds(base, list_obj) ? g_scroll_first.load() : selected - window / 2, 0, std::max(total - window, 0));
+}
 // The first visible scrolling list in a dialog (the control), or 0.
 uint32_t VisibleListOf(const uint8_t* base, uint32_t dialog) {
   const uint32_t array = Load32(base, dialog + 0x18), count = Load32(base, dialog + 0x1C);
@@ -633,6 +644,11 @@ REX_HOOK_RAW(sub_823891A8) {
   if (!PlausibleGuestPointer(self)) return;
   const int32_t selected = int32_t(Load32(base, self + 4)), window = int32_t(Load32(base, self + 8)),
                 total = int32_t(Load32(base, self + 12)), first = int32_t(Load32(base, self + 16));
+  if (Load32(base, self - 0x30) == kRankListVtable) {  // (the pad's view stays the game's own)
+    if (window > 0 && total > 0 && MouseHolds(base, self)) ctx.r3.u64 = uint64_t(uint32_t(ListFirst(base, self)));
+    else if (g_scroll_list.load() == self) g_scroll_first = -1;
+    return;
+  }
   if (window <= 0 || total <= 0 || window > 64 || total > 100000 || selected < 0 || selected >= total || first < 0) return;
   if (g_scroll_list.load() == self && g_scroll_first.load() >= 0) {
     if (selected == g_scroll_selected.load()) {
@@ -647,6 +663,23 @@ REX_HOOK_RAW(sub_823891A8) {
   const int32_t last_first = std::max(total - window, 0);
   ctx.r3.u64 = uint64_t(uint32_t(std::clamp(target, 0, last_first)));
 }
+
+// The ranking's arrows above (sub_823A9D90) and below (sub_823A9DE0) its rows: r3 = 1 at that end of the list. The game goes by the selected row,
+// which it keeps in the middle; while the mouse holds the view they are asked with the row that is in the middle of it.
+template <typename Original>
+static void RankArrow(PPCContext& ctx, uint8_t* base, bool above, Original original) {
+  const uint32_t list = ctx.r3.u32;
+  if (!PlausibleGuestPointer(list) || !MouseHolds(base, list + 0x30)) { original(ctx, base); return; }
+  const uint32_t selected = Load32(base, list + 0x34);
+  const int32_t first = ListFirst(base, list + 0x30);
+  Store32(base, list + 0x34, above && first == 0 ? 0u : uint32_t(first) + Load32(base, list + 0x38) / 2);
+  original(ctx, base);
+  Store32(base, list + 0x34, selected);
+}
+REX_EXTERN(__imp__sub_823A9D90);
+REX_HOOK_RAW(sub_823A9D90) { RankArrow(ctx, base, true, __imp__sub_823A9D90); }
+REX_EXTERN(__imp__sub_823A9DE0);
+REX_HOOK_RAW(sub_823A9DE0) { RankArrow(ctx, base, false, __imp__sub_823A9DE0); }
 
 // The garage (ACSIS) screen is one scene object (vtable 820234A0, id 0x416) that keeps its six pages in a table: the
 // current page's number at +0xAA0 and then the page objects (+0xAA4, ...). Each page is a dialog of its own (vtable 82023220)
@@ -742,7 +775,7 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
       // that grid while the list is unscrolled (scrolled, it holds some other cell's position), so the grid top is
       // remembered from when the list is unscrolled (and defaults to the load screen's 147 if it was never seen so).
       static std::map<uint32_t, float> grid_top;
-      if (Load32(base, c + 0x40) == 0) grid_top[c] = g.top;
+      if (Load32(base, c + 0x40) == 0 || Load32(base, c) == kRankListVtable) grid_top[c] = g.top;
       const auto known = grid_top.find(c);
       // (The SCHEMATICS list, vtable 82028EB0, keeps some other row's rectangle there: its rows start at 274, 62 apart.)
       const bool schematics_list = Load32(base, c) == 0x82028EB0;
@@ -813,6 +846,11 @@ void SendKey(PPCContext&, uint8_t*, uint32_t, uint32_t key);
 
 }  // namespace
 
+uint32_t Ac4RankingList(const uint8_t* base) {
+  const uint32_t top = Ac4TopDialog(const_cast<uint8_t*>(base)), list = top ? VisibleListOf(base, top) : 0;
+  return list && Load32(base, list) == kRankListVtable ? list : 0;
+}
+
 void Ac4MouseMenuSetHost(Ac4MouseMenuHost host) { g_window_size = std::move(host.window_size); }
 
 rex::ui::WindowInputListener* Ac4MouseMenuListener() { return &g_listener; }
@@ -854,7 +892,7 @@ static bool RootKey(PPCContext& ctx, uint8_t* base, uint32_t key) {
   Store32(base, msg, 0x180);
   Store32(base, msg + 4, key);
   ctx.r3.u64 = root; ctx.r4.u64 = msg; ctx.r5.u64 = 0; ctx.r6.u64 = 0x10; ctx.r7.u64 = 0x20; ctx.lr = 0;
-  __imp__sub_82386490(ctx, base);
+  sub_82386490(ctx, base);
   return true;
 }
 // Left / Right / shoulder on a row or tab: the dialog's own message handler (virtual slot 7) is called with the same key message
@@ -1156,12 +1194,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       const uint32_t c = Load32(base, varr + i * 4);
       if (!PlausibleGuestPointer(c)) continue;
       if (Load32(base, c) == kRankListVtable) {
-        // (the ranking of LEADERBOARDS, five rows shown at a time: the row selected, how many there are, and where its scroll bar stands)
-        static uint32_t s_row = ~0u, s_count = 0, s_bar = 0;
-        const uint32_t row = Load32(base, c + 0x34), count = Load32(base, c + 0x3C), bar = Load32(base, c + 0x70);
-        if (row != s_row || count != s_count || bar != s_bar)
-          REXLOG_INFO("[ac4] state: board row {} of {}{}, scroll bar {}", row, count, row + 1 == count ? " (last)" : "", bar);
-        s_row = row; s_count = count; s_bar = bar;
+        // (the ranking of LEADERBOARDS, eight rows shown at a time: the row selected, how many there are, and where its scroll bar stands)
+        static uint32_t s_row = ~0u, s_count = 0, s_bar = 0, s_first = ~0u;
+        const uint32_t row = Load32(base, c + 0x34), count = Load32(base, c + 0x3C), bar = Load32(base, c + 0x70), first = uint32_t(ListFirst(base, c + 0x30));
+        if (row != s_row || count != s_count || bar != s_bar || first != s_first)
+          REXLOG_INFO("[ac4] state: board row {} of {}{}, scroll bar {}, {} shown from row {}", row, count, row + 1 == count ? " (last)" : "", bar,
+                      Load32(base, c + 0x38), first);
+        s_row = row; s_count = count; s_bar = bar; s_first = first;
         continue;
       }
       if (Load32(base, c) == kSaveListVtable) {
@@ -2373,7 +2412,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   }
   int list_move = 0;
   if (over && hit.list) {
-    const int selected = int(Load32(base, hit.control + 0x34)), top = int(Load32(base, hit.control + 0x40));
+    const int selected = int(Load32(base, hit.control + 0x34)), top = ListFirst(base, hit.control + 0x30);
     list_move = top + hit.row - selected;
     // The pointer sets the selected row (+0x34) directly. The list only scrolls when the selection leaves the rows
     // shown (see sub_823891A8 above), so selecting any shown row, edge rows included, moves nothing.
@@ -2382,7 +2421,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       Store32(base, hit.control + 0x34, uint32_t(top + hit.row));
       // (The mouse's own selection leaves the wheel's view alone: the scroll bar keeps showing the view; only a selection made by
       // the pad hands the view and the bar back to the selection.)
-      MouseSelected(hit.control + 0x30, top + hit.row, int32_t(Load32(base, hit.control + 0x40)));
+      MouseSelected(hit.control + 0x30, top + hit.row, top);
       if (log) REXLOG_INFO("[ac4] mouse menu: list row {} (selected {}, first {}) set directly", hit.row, selected, top);
     } else if (list_move == 0) {
       want_hover = false;
@@ -2390,7 +2429,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     if (left_clicks) {
       ClearPendingKeys();
       if (list_move != 0) Store32(base, hit.control + 0x34, uint32_t(top + hit.row));
-      MouseSelected(hit.control + 0x30, top + hit.row, int32_t(Load32(base, hit.control + 0x40)));
+      MouseSelected(hit.control + 0x30, top + hit.row, top);
       if (log) REXLOG_INFO("[ac4] mouse menu: click on list row {}", hit.row);
       // The list screen's own key handler takes the A (a screen owned by player 2 reads player 2's pad, so a press of ours would not reach it).
       const bool handled = Ac4SplitScreenActive(base) && CallKeyHandler(ctx, base, dialog, kKeyConfirm);  // (only there: on LOAD GAME the handler's A drops back to the title)
@@ -2942,7 +2981,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
                     selected = int32_t(Load32(base, scroll_obj + 4));
       const bool was_active = g_scroll_list.load() == scroll_obj && g_scroll_first.load() >= 0 && g_scroll_selected.load() == selected;
       int32_t first = g_scroll_list.load() == scroll_obj && g_scroll_first.load() >= 0 ? g_scroll_first.load()
-                                                                                       : int32_t(Load32(base, scroll_obj + 0x10));
+                                                                                       : ListFirst(base, scroll_obj);
       if (window > 0 && total > 0) {
         first = std::clamp(first + (wheel > 0 ? -1 : 1) * std::min(std::abs(wheel) / 120, 4), 0, std::max(total - window, 0));
         if (g_scroll_list.load() != scroll_obj || g_scroll_selected.load() != selected || !was_active) ++g_scroll_epoch;

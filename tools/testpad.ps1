@@ -58,6 +58,20 @@ public class PrivatePad {
 '@
 }
 $script:PadButtonNames = 'Up', 'Down', 'Left', 'Right', 'Start', 'Back', 'LeftThumb', 'RightThumb', 'LeftShoulder', 'RightShoulder', 'Guide', 'A', 'B', 'X', 'Y'
+# A controller no Xbox pad and none that SDL knows by itself: a HID gamepad in Windows (ViGEmBus) with the maker's and product's numbers given, for
+# tests\ac4_controller_test.ps1 only. Its buttons are numbered as most such pads': 0 left, 1 bottom, 2 right, 3 top, 4 to 7 shoulders and triggers, 8 back, 9 start.
+function New-OddPad([int]$Vendor, [int]$Product) {
+    Add-Type -Path "$(Split-Path $PSScriptRoot -Parent)\work\vigem\lib\netstandard2.0\Nefarius.ViGEm.Client.dll"
+    if (-not $script:VigemClient) { $script:VigemClient = New-Object Nefarius.ViGEm.Client.ViGEmClient }
+    $c = $script:VigemClient.CreateDualShock4Controller([uint16]$Vendor, [uint16]$Product); $c.Connect()
+    $p = New-Object PSObject -Property @{ Pad = $c; Buttons = @{ left = 'Square'; bottom = 'Cross'; right = 'Circle'; top = 'Triangle'; start = 'Options'; back = 'Share' } }
+    $p | Add-Member ScriptMethod Press { param($n, [int]$ms = 120)
+        if ($this.Buttons[$n]) { $b = [Nefarius.ViGEm.Client.Targets.DualShock4.DualShock4Button]::($this.Buttons[$n]); $this.Pad.SetButtonState($b, $true); Start-Sleep -Milliseconds $ms; $this.Pad.SetButtonState($b, $false) }
+        else { $d = [Nefarius.ViGEm.Client.Targets.DualShock4.DualShock4DPadDirection]; $this.Pad.SetDPadDirection($d::$n); Start-Sleep -Milliseconds $ms; $this.Pad.SetDPadDirection($d::None) } }
+    $p | Add-Member ScriptMethod StickY { param([byte]$v, [int]$ms = 150) $a = [Nefarius.ViGEm.Client.Targets.DualShock4.DualShock4Axis]::LeftThumbY; $this.Pad.SetAxisValue($a, $v); Start-Sleep -Milliseconds $ms; $this.Pad.SetAxisValue($a, 128) }
+    $p | Add-Member ScriptMethod Disconnect { $this.Pad.Disconnect() }
+    return $p
+}
 function New-TestPad([switch]$Real) {
     if (-not $Real) { return New-Object TestPads.PrivatePad }
     Add-Type -Path "$(Split-Path $PSScriptRoot -Parent)\work\vigem\lib\netstandard2.0\Nefarius.ViGEm.Client.dll"

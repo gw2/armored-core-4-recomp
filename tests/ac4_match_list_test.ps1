@@ -6,7 +6,7 @@
 #   powershell -File tools\run_tests.ps1 -MatchList        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([string]$Server = 'acmp.duckdns.org', [switch]$Count)
-$Declared = 24
+$Declared = 25
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $script:n = 0; $script:fails = 0
@@ -17,7 +17,7 @@ $env:NAV_PADS_OWNER = "$PID"   # (mp2.ps1's pads stay when it has returned)
 $helper = $null; $ids = @()
 try {
     # --- A in its lobby, B on the PLAYER MATCH page ---
-    $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\mp2.ps1" -Online -NoForm -Server $Server -NoEnter 2>&1); $out | ForEach-Object { "  $_" }
+    $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\mp2.ps1" -Online -Server $Server -NoEnter 2>&1); $out | ForEach-Object { "  $_" }
     $ids = @(Get-Content "$root\work\mp2_pids.txt" | ForEach-Object { [int]$_ })
     Result 'A hosts a match and is in its lobby' ([bool]($out -match '^A: in the lobby'))
     $helper = Start-Process python -PassThru -WindowStyle Hidden -RedirectStandardOutput "$work\rooms.log" -RedirectStandardError "$work\rooms.err" -ArgumentList '-I', "`"$root\tests\list_rooms.py`"", $Server, "`"$rooms`""
@@ -39,7 +39,9 @@ try {
 
     # --- the pad ---
     $null = Ac4-FocusTo '1B76'
-    Step 'CUSTOM MATCH shows the server''s three matches' { Nav-Keys 'space' } 'matchmaking: 3 matches listed' 20
+    Step 'CUSTOM MATCH asks for the server, with the connect form' { Nav-Keys 'space' } 'overlay: connect form, row' 10
+    Start-Sleep -Milliseconds 800
+    Step 'pad: the server typed on it, START shows the server''s three matches' { Ac4-Form 'connect' $Server } 'matchmaking: 3 matches listed' 20
     $up = Wait-New (Row 0)
     Result 'pad: the list opens on its first row' $up (Last-Overlay)
     Result 'its texts are in the game''s own font' (Wait-New 'overlay font: match list: [1-9]\d* texts in the game''s font, 0 in another') "$(@(New-Lines) -match 'overlay font')"

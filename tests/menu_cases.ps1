@@ -302,34 +302,34 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             # WINDOWED back in the same case, straight away)
             @{ Name = 'DISPLAY MODE: the right arrow changes the value, and the left arrow puts WINDOWED back at once'; Steps = 'go 793,177 900; go 520,177 900'; LogRx = '(?ms)state: value 2410 (?!WINDOWED)[A-Z].*state: value 2410 WINDOWED\s*$' }
             @{ Name = 'RESOLUTION: a hover lights the row'; Steps = 'hover 400,215 700'; Log = 'focus' }
-            @{ Name = 'RESOLUTION: the right arrow changes the value'; Steps = 'go 793,215 1100'; Settle = 600; LogRx = @('state: value 2411 1280 X 720', 'state: value 2411 Size of the window, and the resolution F') }
+            @{ Name = 'RESOLUTION: the right arrow changes the value'; Steps = 'go 793,215 1100'; Settle = 600; LogRx = @('state: value 2411 1280 X 720', 'state: video help row 1 shows ''Size of the window, and the resolution F') }
             @{ Name = 'RESOLUTION: the left arrow changes it back'; Steps = 'go 520,215 1100'; Settle = 600; LogRx = 'state: value 2411 AUTO \(1280X720\)' }
             @{ Name = 'ASPECT RATIO: a hover lights the row'; Steps = 'hover 400,253 700'; Log = 'focus' }
-            @{ Name = 'ASPECT RATIO: the right arrow changes the value'; Steps = 'go 793,253 1100'; Settle = 600; LogRx = @('state: value 2412 AUTO \(21:9\)', 'state: value 2412 Shape of the picture during missions\. AU') }
+            @{ Name = 'ASPECT RATIO: the right arrow changes the value'; Steps = 'go 793,253 1100'; Settle = 600; LogRx = @('state: value 2412 AUTO \(21:9\)', 'state: video help row 2 shows ''Shape of the picture during missions\. AU') }
             @{ Name = 'ASPECT RATIO: the left arrow changes it back'; Steps = 'go 520,253 1100'; Settle = 600; LogRx = 'state: value 2412 16:9' }
             @{ Name = 'FIELD OF VIEW: a hover lights the row'; Steps = 'hover 400,291 700'; Log = 'focus' }
-            @{ Name = 'FIELD OF VIEW: the right arrow changes the value'; Steps = 'go 793,291 1100'; Settle = 600; LogRx = @('state: value 2413 110', 'state: value 2413 How much the camera sees during missions') }
+            @{ Name = 'FIELD OF VIEW: the right arrow changes the value'; Steps = 'go 793,291 1100'; Settle = 600; LogRx = @('state: value 2413 110', 'state: video help row 3 shows ''How much the camera sees during missions') }
             @{ Name = 'FIELD OF VIEW: the left arrow changes it back'; Steps = 'go 520,291 1100'; Settle = 600; LogRx = 'state: value 2413 GAME DEFAULT' }
             @{ Name = 'RENDER SCALE: a hover lights the row'; Steps = 'hover 400,329 700'; Log = 'focus' }
-            @{ Name = 'RENDER SCALE: the right arrow changes the value'; Steps = 'go 793,329 1100'; Settle = 600; LogRx = @('state: value 2414 2X \(1440P\)', 'state: value 2414 Sharper picture, but needs a faster grap') }
+            @{ Name = 'RENDER SCALE: the right arrow changes the value'; Steps = 'go 793,329 1100'; Settle = 600; LogRx = @('state: value 2414 2X \(1440P\)', 'state: video help row 4 shows ''Sharper picture, but needs a faster grap') }
             @{ Name = 'RENDER SCALE: the left arrow changes it back'; Steps = 'go 520,329 1100'; Settle = 600; LogRx = 'state: value 2414 1X \(720P\)' }
             @{ Name = 'ANTI-ALIASING: a hover lights the row'; Steps = 'hover 400,367 700'; Log = 'focus' }
-            @{ Name = 'ANTI-ALIASING: the right arrow changes the value'; Steps = 'go 793,367 1100'; Settle = 600; LogRx = @('state: value 2415 FXAA', 'state: value 2415 Smooths jagged edges in the finished pic') }
+            @{ Name = 'ANTI-ALIASING: the right arrow changes the value'; Steps = 'go 793,367 1100'; Settle = 600; LogRx = @('state: value 2415 FXAA', 'state: video help row 5 shows ''Smooths jagged edges in the finished pic') }
             @{ Name = 'ANTI-ALIASING: the left arrow changes it back'; Steps = 'go 520,367 1100'; Settle = 600; LogRx = 'state: value 2415 OFF' }
             @{ Name = 'TEXTURE FILTERING: a hover lights the row'; Steps = 'hover 400,405 700'; Log = 'focus' }
-            @{ Name = 'TEXTURE FILTERING: the right arrow changes the value'; Steps = 'go 793,405 1100'; Settle = 600; LogRx = @('state: value 2416 8X', 'state: value 2416 Anisotropic filtering: keeps surfaces sh') }
+            @{ Name = 'TEXTURE FILTERING: the right arrow changes the value'; Steps = 'go 793,405 1100'; Settle = 600; LogRx = @('state: value 2416 8X', 'state: video help row 6 shows ''Anisotropic filtering: keeps surfaces sh') }
             @{ Name = 'TEXTURE FILTERING: the left arrow changes it back'; Steps = 'go 520,405 1100'; Settle = 600; LogRx = 'state: value 2416 4X' }
             @{ Name = 'VSYNC: a hover lights the row'; Steps = 'hover 400,443 700'; Log = 'focus' }
-            @{ Name = 'VSYNC: the right arrow changes the value'; Steps = 'go 793,443 1100'; Settle = 600; LogRx = @('state: value 2417 OFF', 'state: value 2417 Waits for the display before showing eac') }
+            @{ Name = 'VSYNC: the right arrow changes the value'; Steps = 'go 793,443 1100'; Settle = 600; LogRx = @('state: value 2417 OFF', 'state: video help row 7 shows ''Waits for the display before showing eac') }
             @{ Name = 'VSYNC: the left arrow changes it back'; Steps = 'go 520,443 1100'; Settle = 600; LogRx = 'state: value 2417 ON' }
             @{ Name = 'FRAME RATE: a hover lights the row'; Steps = 'hover 400,481 700'; Log = 'focus' }
-            @{ Name = 'FRAME RATE: the right arrow changes the value'; Steps = 'go 793,481 1100'; Settle = 600; LogRx = @('state: value 2418 90', 'state: value 2418 Frames per second in missions\. Higher is') }
+            @{ Name = 'FRAME RATE: the right arrow changes the value'; Steps = 'go 793,481 1100'; Settle = 600; LogRx = @('state: value 2418 90', 'state: video help row 8 shows ''Frames per second in missions\. Higher is') }
             @{ Name = 'FRAME RATE: the left arrow changes it back'; Steps = 'go 520,481 1100'; Settle = 600; LogRx = 'state: value 2418 60 \(ORIGINAL\)' }
             @{ Name = 'VARIABLE REFRESH: a hover lights the row'; Steps = 'hover 400,519 700'; Log = 'focus' }
-            @{ Name = 'VARIABLE REFRESH: the right arrow changes the value'; Steps = 'go 793,519 1100'; Settle = 600; LogRx = @('state: value 2419 OFF', 'state: value 2419 Lets a G-SYNC or FreeSync display follow') }
+            @{ Name = 'VARIABLE REFRESH: the right arrow changes the value'; Steps = 'go 793,519 1100'; Settle = 600; LogRx = @('state: value 2419 OFF', 'state: video help row 9 shows ''Lets a G-SYNC or FreeSync display follow') }
             @{ Name = 'VARIABLE REFRESH: the left arrow changes it back'; Steps = 'go 520,519 1100'; Settle = 600; LogRx = 'state: value 2419 ON' }
             @{ Name = 'PERFORMANCE OVERLAY: a hover lights the row'; Steps = 'hover 400,557 700'; Log = 'focus' }
-            @{ Name = 'PERFORMANCE OVERLAY: the right arrow changes the value'; Steps = 'go 793,557 1100'; Settle = 600; LogRx = @('state: value 241A FPS', 'state: value 241A Shows the frame rate in the top-left cor') }
+            @{ Name = 'PERFORMANCE OVERLAY: the right arrow changes the value'; Steps = 'go 793,557 1100'; Settle = 600; LogRx = @('state: value 241A FPS', 'state: video help row 10 shows ''Shows the frame rate in the top-left cor') }
             @{ Name = 'PERFORMANCE OVERLAY: the left arrow changes it back'; Steps = 'go 520,557 1100'; Settle = 600; LogRx = 'state: value 241A OFF' }
             @{ Name = 'B with nothing changed leaves'; Steps = 'pad:backspace,wait:2'; Shot = 'vo_b'; Buttons = @('2328', '2400') }
             @{ Name = 'VIDEO OPTIONS again'; Steps = 'press 210,432 2500'; Shot = 'vo_again'; Log = 'video options: opened'; Buttons = @('232F', '2331', '2410', '2411', '2412', '2413', '2414', '2415', '2416', '2417', '2418', '2419', '241A') }
@@ -997,6 +997,7 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'ONLINE: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'ONLINE: RANKED MATCH needs Xbox Live and stays on the menu'; Steps = 'press 210,161 2500'; Shot = 'on_ranked'; Buttons = @('1B6C', '1B6F') }
             @{ Name = 'ONLINE: TRADE says it is not available and stays on the menu'; Steps = 'hover 210,284 900; press 210,284 2500'; LogRx = 'online: 1B6E needs Xbox Live: not available'; Buttons = @('1B6C', '1B6E', '1B6F') }
+            @{ Name = 'the server is typed on CUSTOM MATCH''s form, and answers'; Steps = 'press 210,222 3500; press 210,259 3500; server:acmp.duckdns.org; wait 3000; padovl:backspace,^closed; wait 1500; pad:backspace,wait:2.5'; LogRx = @('overlay: connect form, row 0 col 0, server ''acmp\.duckdns\.org''', 'matchmaking: (\d+|No) matches listed'); Buttons = @('1B6C', '1B6D', '1B6E', '1B6F') }
             @{ Name = 'ONLINE: LEADERBOARDS opens the ranking'; Steps = 'press 210,346 4500'; Shot = 'on_board'; Log = 'LEADERBOARDS pressed'; NoLogRx = $stoodStill }
             @{ Name = 'the ranking: B leaves for the MULTIPLAYER menu'; Steps = 'pad:backspace,wait:2.5'; Buttons = @('1B58', '1B5B') }
             @{ Name = 'ONLINE again, PLAYER MATCH opens its page'; Steps = 'press 210,163 3000; press 210,222 3500'; Shot = 'on_player'; Buttons = @('1B76', '1B77', '1B7A') }
@@ -1030,9 +1031,10 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
         Enter = 'press 1118,605 3500; press 210,540 1500; press 545,382 6000; pad:enter,wait:3; wait 1500; press 642,585 3000; press 731,382 3000; press 210,163 3000'
         Cases = @(
             @{ Name = 'TRADE says it is not available and stays on the ONLINE menu'; Steps = 'wait 1000; until:s,5,state: .*focus=1B6E\s*$; pad:space,wait:1.5'; LogRx = 'online: 1B6E needs Xbox Live: not available'; State = @{ focus = '1B6E' }; Buttons = @('1B6C', '1B6D', '1B6E', '1B6F') }
+            @{ Name = 'the server is typed on CUSTOM MATCH''s form, and answers'; Steps = 'press 210,222 3500; press 210,259 3500; server:acmp.duckdns.org; wait 3000; padovl:backspace,^closed; wait 1500; pad:backspace,wait:2.5'; LogRx = @('overlay: connect form, row 0 col 0, server ''acmp\.duckdns\.org''', 'matchmaking: (\d+|No) matches listed'); Buttons = @('1B6C', '1B6D', '1B6E', '1B6F') }
             @{ Name = 'LEADERBOARDS opens the server''s ranking, and the game does not stand still'; Steps = 'press 210,346 4500'; LogRx = $boardCame; NoLogRx = $stoodStill }
             @{ Name = 'down goes to the second pilot'; Steps = 'pad:s,wait:0.8'; LogRx = 'state: board row 1 of \d+' }
-            @{ Name = 'down seven rows more scrolls past the five shown'; Steps = 'pad:s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.8'; LogRx = '(?s)state: board row 2 of \d+, scroll bar (\d+).*state: board row 8 of \d+(?: \(last\))?, scroll bar (?!\1\b)\d+' }
+            @{ Name = 'down seven rows more scrolls past the eight shown'; Steps = 'pad:s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.8'; LogRx = '(?s)state: board row 2 of \d+, scroll bar (\d+).*state: board row 8 of \d+(?: \(last\))?, scroll bar (?!\1\b)\d+' }
             @{ Name = 'up goes back a row'; Steps = 'pad:w,wait:0.8'; LogRx = 'state: board row 7 of \d+' }
             @{ Name = 'down reaches the last pilot'; Steps = 'until:s,100,state: board row \d+ of \d+ \(last\)' }
             @{ Name = 'down on the last pilot stays there'; Steps = 'pad:s,wait:0.9'; NoLog = 'state: board row' }
@@ -1370,7 +1372,8 @@ $empty = (@('kb:backspace') * 26) -join '; '
         @{ Name = 'host form: S goes down one row, W up one'; Steps = 'kb:s,wait:0.8,w,wait:0.8'; LogRx = '(?s)overlay: host form, row 2 .*overlay: host form, row 1 '; NoLogRx = 'overlay: host form, row 0 ' }
         @{ Name = 'host form: the pad still moves in it (up, to SERVER)'; Steps = 'pad:w,wait:1'; LogRx = 'overlay: host form, row 0 ' }
         @{ Name = 'host form: Enter on SERVER opens the on-screen keyboard'; Steps = 'kb:enter,wait:1.5'; LogRx = 'overlay: host form, editing SERVER on the keyboard' }
-        @{ Name = 'Backspace empties the entry, a character at a time'; Steps = $empty; LogRx = "editing SERVER on the keyboard, key \S+, text ''" }
+        # (the form starts empty, as a new player's: three letters typed, then taken away one at a time)
+        @{ Name = 'Backspace empties the entry, a character at a time'; Steps = "kb:type:abc,wait:0.6; $empty"; LogRx = "(?s)editing SERVER on the keyboard, key \S+, text 'abc'.*text 'ab'.*text 'a'.*text ''" }
         @{ Name = 'letters, digits, dot and dash are typed as they are'; Steps = 'kb:type:test-1.example,wait:1'; LogRx = "editing SERVER on the keyboard, key \S+, text 'test-1\.example'" }
         @{ Name = 'the keys that are pad buttons are only typed (R, X, Q, E, W, A, S, D)'; Steps = 'kb:type:rxqewasd,wait:1'; LogRx = "editing SERVER on the keyboard, key \S+, text 'test-1\.examplerxqewasd'"; NoLogRx = 'overlay: (host form, row|closed)' }
         @{ Name = 'a capital with Shift'; Steps = 'kb:type:Ab,wait:1'; LogRx = "text 'test-1\.examplerxqewasdAb'" }

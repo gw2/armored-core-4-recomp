@@ -7,7 +7,7 @@
 #   powershell -File tests\ac4_fuzz_test.ps1 [-Server acmp.duckdns.org] [-Rounds 3] [-Share 0.05] [-MatchMinutes 4]
 #
 # First the build (1 check). Then each round: two copies of that build through ONLINE and the matchmaking server (tools\mp2.ps1
-# -Online -NoForm -Ready -Fight: real menus, a virtual pad each, B joins A's listed match), B with the hook on (a seed of its own each round);
+# -Online -Ready -Fight: real menus, a virtual pad each, B joins A's listed match), B with the hook on (a seed of its own each round);
 # the match runs to its end, or for up to -MatchMinutes. When the game takes READY back, that copy's pad presses it again, as a player would.
 # Round 1 damages from the start, the lobby too: that may keep the match from beginning (the two games no longer agree on the start), which
 # is no fault, so it is said and not checked; the round is over 90 s after READY then. The other rounds damage from the moment the match has
@@ -47,7 +47,7 @@ for ($round = 1; $round -le $Rounds; $round++) {
         # (the hook's settings: the share of messages to damage, a seed, and no made-up messages; read by the copy every second)
         New-Item -ItemType Directory -Force (Split-Path $settings) | Out-Null
         Set-Content $settings "$(if ($round -eq 1) { $Share } else { 0 }) $(1000 + $round) 0" -Encoding ascii
-        $mp2 = @{ Online = $true; NoForm = $true; Server = $Server; Ready = $true; Fight = $true; Exe = $exe; GameArgsB = @("--ac4_net_fuzz=$($settings -replace '\\', '/')") }
+        $mp2 = @{ Online = $true; Server = $Server; Ready = $true; Fight = $true; Exe = $exe; GameArgsB = @("--ac4_net_fuzz=$($settings -replace '\\', '/')") }
         # (a build of its own is a new program to Windows, whose firewall asks about it once: the question is the user's to answer. The round
         # waits for that, up to 15 minutes, with its copies left up, or the question would go with them, and is then played from its start)
         for ($try = 1; $try -le 2; $try++) {

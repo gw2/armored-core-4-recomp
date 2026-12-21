@@ -63,3 +63,15 @@ function Ac4-WaitLog([string]$Pattern, [int]$Seconds = 30) {
     }
     return $false
 }
+
+# Past the logos, the opening movie and PRESS START with START, as a player does (no --ac4_skip_intro). '' once the title menu is there, or what went wrong.
+function Ac4-PassTitle([int]$Seconds = 150) {
+    $end = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $end) {
+        if (Ac4-WaitLog 'title: skipping the Xbox Live regulation check' 1) { return '' }
+        if (-not (Nav-Game)) { return 'the game closed' }
+        Nav-Keys 'enter' | Out-Null
+    }
+    return 'the title menu did not come up'
+}
+. "$PSScriptRoot\ac4_form.ps1"   # (the ONLINE forms and the on-screen keys, with the pad: Ac4-Form)

@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 204
+$Declared = 206
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -37,15 +37,17 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (31: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, match-list, own-board, team-3, team-4, online-3, online-4, online-4of8, draw and server-hostile)' ($all.Count -eq 31) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 31)
-foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'), @('-Online', 'online'),
-                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-MatchList', 'match-list'), @('-OwnBoard', 'own-board'), @('-Draw', 'draw'), @('-CleanBuild', 'cleanbuild'))) {
+Check 'with no switch every test is listed (34: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, match-list, controller, board, own-board, team-3, team-4, online-3, online-4, online-4of8, quick, draw and server-hostile)' ($all.Count -eq 34) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 34)
+foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'),
+                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-Draw', 'draw'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
     Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
 }
 $l = @(Run-List @('-TeamMatch'))
 Check '-TeamMatch plays SYSTEM LINK with three copies and with four, and ONLINE with three, four, and four in a TEAM MATCH 8' ($l.Count -eq 5 -and @($l -match '-Online -Server acmp\.duckdns\.org|-Online -Rules 8 -Server acmp\.duckdns\.org').Count -eq 3 -and $l[0] -match '^team-3\s.*-Players 3$' -and $l[1] -match '^team-4\s.*-Players 4$') ($l -join ' | ')
+$l = @(Run-List @('-Online'))
+Check '-Online plays two copies by CUSTOM MATCH and by QUICK MATCH' ($l.Count -eq 2 -and $l[0] -match '^online\s' -and $l[1] -match '^quick\s.*-Quick') ($l -join ' | ')
 $l = @(Run-List @('-SkipIntro'))
 Check '-SkipIntro picks skipintro (the ON copy) and skipintro-off (the OFF copy) only' ($l.Count -eq 2 -and $l[0] -match '^skipintro\s.*-Part on' -and $l[1] -match '^skipintro-off\s.*-Part off') ($l -join ' | ')
 $l = @(Run-List @('-SameSave'))
@@ -66,8 +68,8 @@ Check 'the pads quit by themselves when their owner is gone (pads.ps1 -Owner, gi
 Check 'the one-pad path (Nav-PadConnect) makes a private controller of its own, and Nav-Launch never starts a copy without one' ($navText3 -match '(?s)function Nav-PadConnect.*?Nav-PadsStart 1 \| Out-Null' -and $navText3 -match "(?s)function Nav-Launch.*?-like '--ac4_test_pad=\*'.*?Nav-PadConnect")
 # (Windows lets any controller, a virtual one too, drive its own apps in front: found 2026-12-19, the presses moved about in Snipping Tool)
 $makers = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Object { $_.Name -ne 'run_tests_selftest.ps1' } | Select-String -Pattern 'CreateXbox360Controller|ViGEmClient' | Where-Object { $_.Line -notmatch '^\s*#' } | ForEach-Object { Split-Path $_.Path -Leaf } | Sort-Object -Unique)
-$real = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Object { $_.Name -notin 'run_tests_selftest.ps1', 'nav.ps1', 'pads.ps1', 'testpad.ps1' } | Select-String -Pattern 'Nav-PadsStart.*-Real|New-TestPad.*-Real|pads\.ps1.*-Real' | Where-Object { $_.Line -notmatch '^\s*#' } | ForEach-Object { Split-Path $_.Path -Leaf } | Sort-Object -Unique)
-Check 'only the own-pad test puts a controller into Windows' (($makers -join ',') -eq 'testpad.ps1' -and ($real -join ',') -eq 'own_pad_test.ps1') "made in: $($makers -join ', '); asked for by: $($real -join ', ')"
+$real = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Object { $_.Name -notin 'run_tests_selftest.ps1', 'nav.ps1', 'pads.ps1', 'testpad.ps1' } | Select-String -Pattern 'Nav-PadsStart.*-Real|New-TestPad.*-Real|New-OddPad|pads\.ps1.*-Real' | Where-Object { $_.Line -notmatch '^\s*#' } | ForEach-Object { Split-Path $_.Path -Leaf } | Sort-Object -Unique)
+Check 'only the own-pad test and the test of an unknown controller put a controller into Windows' (($makers -join ',') -eq 'testpad.ps1' -and ($real -join ',') -eq 'ac4_controller_test.ps1,own_pad_test.ps1') "made in: $($makers -join ', '); asked for by: $($real -join ', ')"
 . "$root\tools\testpad.ps1"
 $tp = New-TestPad; $tp2 = New-TestPad
 $m = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting("Local\ac_test_pad_$($tp.Slot)"); $vw = $m.CreateViewAccessor(0, 64)
@@ -116,7 +118,7 @@ Check '-Mouse gives the menu suite its mouse tests (-WithMouse)' ($l[0] -match '
 $l = @(Run-List @('-Menus', '-Keyboard'))
 Check '-Keyboard gives the menu suite its keyboard groups (-WithKeyboard)' ($l[0] -match 'menu_suite\.ps1 -WithKeyboard') ($l -join ' | ')
 $l = @(Run-List @('-Online'))
-Check 'the online test goes through acmp.duckdns.org, not by address' ($l[0] -match '-Online -NoForm -Server acmp\.duckdns\.org') ($l -join ' | ')
+Check 'the online test goes through acmp.duckdns.org, not by address, and no ONLINE test skips the connect form a player gets' ($l[0] -match '-Online -Server acmp\.duckdns\.org' -and -not (Select-String "$root\tests\*.ps1", $rt, "$root\tools\same_save_test.ps1" -Pattern '-NoForm\b|NoForm = |online_ask=false' | Where-Object { $_.Path -notmatch 'run_tests_selftest' -and $_.Line -notmatch '^\s*#' })) ($l -join ' | ')
 $l = @(Run-List @('-All', '-Only', '^(tunnel|https)$'))
 Check '-Only picks by name' ($l.Count -eq 2) ($l -join ' | ')
 

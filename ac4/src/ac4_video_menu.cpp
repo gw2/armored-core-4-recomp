@@ -545,20 +545,27 @@ void ShowValues(PPCContext& ctx, uint8_t* base) {
 
 void ShowHelp(PPCContext& ctx, uint8_t* base) {
   const int row = FocusedRow(base);
-  // (for the menu test suite, ac4_log_state: what the label held before and after, read back from the game's own control)
-  const uint32_t label = REXCVAR_GET(ac4_log_state) ? Call(sub_824A7188, ctx, base, g_dialog, kCommentName) : 0;
-  auto held = [&] {
+  const std::u16string_view help = row >= 0 ? std::u16string_view(Settings()[row].help) : std::u16string_view(kButtonsHelp);
+  SetText(ctx, base, kCommentName, help);
+  if (!REXCVAR_GET(ac4_log_state)) return;
+  // For the menu test suite: what the screen shows now, read back from the game's own text controls (vtable 82041160, UTF-16 text at +0x80):
+  // the first one that holds the start of this help, up to its first line's end. "state: video help row <row> shows '<text>'", or "not shown".
+  std::string want;
+  for (char16_t ch : help) { if (ch == u'\n' || want.size() >= 40) break; want += char(ch); }
+  std::string shown;
+  const uint32_t arr = Load32(base, g_dialog + 0x18), cnt = Load32(base, g_dialog + 0x1C);
+  for (uint32_t i = 0; arr && i < cnt && i < 200 && shown.empty(); ++i) {
+    const uint32_t ctl = Load32(base, arr + i * 4);
+    if (ctl < 0x40000000u || ctl >= 0xC0000000u || Load32(base, ctl) != 0x82041160u) continue;
     std::string t;
-    for (uint32_t k = 0; label && k < 40; ++k) {
-      const uint16_t ch = uint16_t(base[label + 0x80 + 2 * k] << 8 | base[label + 0x81 + 2 * k]);
-      if (ch == 0) break;
-      t += ch >= 0x20 && ch <= 0x7E ? char(ch) : '~';
+    for (uint32_t k = 0; k < want.size(); ++k) {
+      const uint16_t ch = uint16_t(base[ctl + 0x80 + 2 * k] << 8 | base[ctl + 0x81 + 2 * k]);
+      if (ch < 0x20 || ch > 0x7E) break;
+      t += char(ch);
     }
-    return t;
-  };
-  const std::string before = held();
-  SetText(ctx, base, kCommentName, row >= 0 ? std::u16string_view(Settings()[row].help) : std::u16string_view(kButtonsHelp));
-  if (REXCVAR_GET(ac4_log_state)) REXLOG_INFO("[ac4] state: video help row {} label {:08X}: '{}' -> '{}'", row, label, before, held());
+    if (!want.empty() && t == want) shown = t;
+  }
+  REXLOG_INFO("[ac4] state: video help row {} {}", row, shown.empty() ? std::string("not shown") : "shows '" + shown + "'");
 }
 
 void CloseDialog(PPCContext& ctx, uint8_t* base) {

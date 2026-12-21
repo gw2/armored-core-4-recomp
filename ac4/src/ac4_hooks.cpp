@@ -106,7 +106,9 @@ void ApplyPictureShape() {
   const int32_t wide = g_gameplay_width.load();
   const int32_t narrow = std::min(wide, SixteenByNine());
   const int32_t target = g_in_gameplay.load() && !g_movie_active.load() ? wide : narrow;
-  if (REXCVAR_GET(video_mode_width) != target) {
+  static std::atomic<int32_t> s_said{0};  // (the first shape is told too, not only a change)
+  if (REXCVAR_GET(video_mode_width) != target || s_said.exchange(target) != target) {
+    s_said = target;
     REXCVAR_SET(video_mode_width, target);
     REXLOG_INFO("[ac4] picture: shown {}x{} ({})", target, REXCVAR_GET(video_mode_height),
                 g_movie_active.load() ? "movie" : g_in_gameplay.load() ? "gameplay" : "menus");

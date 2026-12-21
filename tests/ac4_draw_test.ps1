@@ -20,7 +20,7 @@ $logs = @("$env:USERPROFILE\ac4_prof_a\a.log", "$env:USERPROFILE\ac4_prof_b\b.lo
 $env:NAV_PADS_OWNER = "$PID"
 try {
     $was = Record
-    $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\mp2.ps1" -SameSave -Online -NoForm -Server $Server -ShortTime -Ready 2>&1); $out | ForEach-Object { "  $_" }
+    $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\mp2.ps1" -SameSave -Online -Server $Server -ShortTime -Ready 2>&1); $out | ForEach-Object { "  $_" }
     $ids = @(Get-Content "$root\work\mp2_pids.txt" | ForEach-Object { [int]$_ })
     Result 'both copies are in the lobby, READY, and the match is started' ($out -match '^A: in the lobby' -and $out -match '^B: in the lobby' -and $out -match 'START pressed')
     $end = (Get-Date).AddMinutes(12)

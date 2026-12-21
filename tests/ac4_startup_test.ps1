@@ -4,14 +4,16 @@
 #      (tools\stall_server.py): the game starts on the disc's regulation file and does not wait for the download, which gives up after 5 s
 #   2  the real network: the regulation file and the controller list arrive in the player's folder
 #   3  everything is there: nothing is downloaded, both are used, and START reaches the title menu without a question about storage devices
-#   4  with a save there (the test save): LOAD GAME loads it, and SAVE GAME writes slot 2 beside it
+#   4  with a save there (the test save): LOAD GAME loads it, and SAVE GAME writes slot 2 beside it. Then VIDEO OPTIONS, ANTI-ALIASING to FXAA and OK:
+#      the game asks whether to restart, closes, and starts again by itself with the setting
+#   5  SYSTEM, QUIT TO DESKTOP, answered OK: the game closes, in order
 # Saved Games is a folder of the test's own (--ac4_test_saved_games, %USERPROFILE%\ac4_test_startup), never the player's; the rest of the path
 # is the game's. Everything is read from the log and the files. After each start the game's folder and the program's are as they were.
 #
 #   powershell -File tools\run_tests.ps1 -Startup        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([switch]$Count)
-$Declared = 27
+$Declared = 33
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $env:NAV_COPY) { $env:NAV_COPY = 'startup' }
@@ -70,6 +72,9 @@ try {
     $took = if ($asked -ge 0 -and $ended -ge 0) { ((Time-Of $l[$ended - 1]) - (Time-Of $l[$asked])).TotalSeconds } else { -1 }
     Result 'start 1: the download gives up after 5 s' ($took -ge 4.5 -and $took -le 6 -and $l[$ended] -match 'timed out') "after $took s: $(if ($ended -ge 0) { $l[$ended] })"
     Result 'start 1: the game goes on to PRESS START' ($title -ge 0) "$($l.Count) lines"
+    # (what the same start uses without the test's folder: asked of Windows by the game, and here by the shell)
+    $windows = (New-Object -ComObject Shell.Application).NameSpace('shell:SavedGames').Self.Path
+    Result 'start 1: without the test''s folder it is "Armored Core 4" in Windows'' own Saved Games' ($windows -and (At (Back $l) ('player data folder: a test''s; without it: ' + [regex]::Escape("$windows\Armored Core 4") + '\s*$')) -ge 0) "Windows says $windows; the log: $($l | Where-Object { $_ -match 'without it' })"
     Result 'start 1: nothing half downloaded is left' (-not @(Get-ChildItem $mine -Recurse -File | Where-Object { $_.Name -match '\.download$|^regulation\.bin$|^gamecontrollerdb\.txt$' }).Count)
     Stop-Process -Id $stall.Id -Force; $stall = $null
 
@@ -110,9 +115,34 @@ try {
     Nav-Keys 'space'; $null = Ac4-WaitFocus @('1') 8; Start-Sleep -Milliseconds 500; Nav-Keys 'space'
     $end = (Get-Date).AddSeconds(12); while (-not (Test-Path $slot2) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 250 }
     Result 'start 4: SAVE GAME writes slot 2 there' (-not $had -and (Test-Path $slot2)) "highlight on $(Ac4-Focus)"
+    # (B, until the SYSTEM menu is there again; then VIDEO OPTIONS with the pad)
+    for ($i = 0; $i -lt 6 -and (Ac4-Focus) -notin '2328', '2400', '2401'; $i++) { Start-Sleep -Milliseconds 1200; Nav-Keys $(if ((Ac4-Focus) -in '1', '2') { 'space' } else { 'backspace' }) }
+    Start-Sleep -Seconds 1; $null = Ac4-FocusTo '2401'; Nav-Keys 'space'; $null = Ac4-WaitFocus @('2410') 8; Start-Sleep -Milliseconds 700
+    $null = Ac4-FocusTo '2415' 'down'; Nav-Keys 'right'; $fx = Ac4-WaitLog 'value 2415 FXAA\s*$' 5
+    $null = Ac4-FocusTo '232F' 'up'; Nav-Keys 'space'
+    $asks = Ac4-WaitLog 'a setting needs a restart; asking' 8; $null = Ac4-WaitFocus @('1', '2') 8; Start-Sleep -Milliseconds 700
+    Result 'start 4: ANTI-ALIASING to FXAA and OK: the game asks whether to restart' ($fx -and $asks -and (Ac4-Focus) -in '1', '2') "FXAA: $fx, asked: $asks, highlight on $(Ac4-Focus)"
     Copy-Item $env:NAV_LOG "$work\start4.log"
+    $old = Nav-Game; $null = $old.Handle; $null = Ac4-FocusTo '1' 'left' 3; Nav-Keys 'space'
+    $gone = $old.WaitForExit(20000); $new = $null; $end = (Get-Date).AddSeconds(30); while (-not $new -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 300; $new = Nav-Game }
+    if ($new) { Nav-Mute $new.Id; Nav-PlaceOnce $new.Id }
+    Result 'start 4: OK closes it in order (exit code 0), and it starts again by itself' ($gone -and $old.ExitCode -eq 0 -and $new -and $new.Id -ne $old.Id) "closed: $gone, exit code $(if ($gone) { $old.ExitCode }), again: $([bool]$new)"
+    $why = Ac4-PassTitle 90
+    Result 'and it is at the title menu again, with FXAA kept' (-not $why -and (Get-Content "$mine\ac4.toml" -Raw) -match '(?m)^swap_post_effect\s*=\s*"fxaa"') "$why; $(Get-Content "$mine\ac4.toml" | Where-Object { $_ -match 'swap_post' })"
+
+    # --- 5: QUIT TO DESKTOP ---
+    Nav-Stop; Start-Sleep -Milliseconds 800
+    $env:NAV_LOG = "$saved\start5.log"; $script:Ac4Log = $env:NAV_LOG
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\menu_test.ps1" -Tag startup -KeepRunning -GameArgs "--ac4_test_saved_games=$($saved -replace '\\', '/'),--ac4_test_pad=$($slots[0]),--log_file=$($env:NAV_LOG -replace '\\', '/'),--log_level=debug,--ac4_log_state=true,--ac4_log_mouse_menu=true" 2>&1 | Out-Null
+    $null = Ac4-WaitLog 'buttons: .*(^|\s)BC2@' 20; Start-Sleep -Seconds 5
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\seq.ps1" -Steps 'go 1118,605 3500' | Out-Null
+    $null = Ac4-FocusTo '2400'; Nav-Keys 'space'; $asks = Ac4-WaitLog 'QUIT TO DESKTOP selected; asking' 8; $null = Ac4-WaitFocus @('1', '2') 8; Start-Sleep -Milliseconds 700
+    Result 'start 5: QUIT TO DESKTOP asks first' ($asks -and (Ac4-Focus) -in '1', '2') "asked: $asks, highlight on $(Ac4-Focus)"
+    $old = Nav-Game; if ($old) { $null = $old.Handle; $null = Ac4-FocusTo '1' 'left' 3; Nav-Keys 'space'; $gone = $old.WaitForExit(20000) } else { $gone = $false }
+    Result 'start 5: OK closes the game, in order (exit code 0)' ($old -and $gone -and $old.ExitCode -eq 0) "closed: $gone, exit code $(if ($gone) { $old.ExitCode })"
+    Copy-Item $env:NAV_LOG "$work\start5.log"
     Result 'and nothing goes to Documents\ac4, the folder of the first versions' (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'ac4')))
-    Result 'no start had the "bad protection bits" memory error' (-not @(1..4 | Where-Object { Select-String -LiteralPath "$work\start$_.log" -SimpleMatch 'bad protection bits' -Quiet }).Count)
+    Result 'no start had the "bad protection bits" memory error' (-not @(1..5 | Where-Object { Select-String -LiteralPath "$work\start$_.log" -SimpleMatch 'bad protection bits' -Quiet }).Count)
     Nav-Stop; Start-Sleep -Milliseconds 800
     # (the menus' pictures the port changes: the title strip that says ONLINE, tests\title_strip_check.py)
     $o = @(& python -I "$root\tests\title_strip_check.py" "$root\game\bind\us\lang\us\menu" "$mine\cache\title_cache\bind\us\lang\us\menu" 2>&1 | ForEach-Object { "$_" }); $o

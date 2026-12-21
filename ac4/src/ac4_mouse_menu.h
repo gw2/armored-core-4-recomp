@@ -28,3 +28,6 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base);
 
 // Called after the game has turned the frame's pad presses into messages: gives it the mouse's queued keys the same way.
 void Ac4MouseMenuFrameKeys(PPCContext& ctx, uint8_t* base, uint32_t app);
+
+// The list of LEADERBOARDS' ranking while it is the screen in front, or 0.
+uint32_t Ac4RankingList(const uint8_t* base);
