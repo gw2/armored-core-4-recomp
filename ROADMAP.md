@@ -95,7 +95,8 @@ server (acmp.duckdns.org over HTTPS).
       For Answer: 99, 59,178 AP), and a pilot's name must be text. Test: `server-baddata` (2026-12-20, 15 of 15, on the NAS)
 - [ ] ONLINE between two PCs on two internet connections, through the server; nobody forwards a port or uses a VPN
 - [ ] SYSTEM LINK between two real PCs on one LAN (the real broadcast), a full match
-- [ ] Three or more players
+- [ ] Three or more players: ONLINE (every match is listed for two, a third cannot join)
+- [x] Three and four players over SYSTEM LINK on the test LAN: TEAM MATCH 4 to its end, also begun with one player missing. Test: `team-3`, `team-4`
 - [ ] The whole test list again on the versions to be released (every feature, every menu option)
 - [ ] Automated test runs on the PC the ports are made on
 - [ ] Testing with controllers other than Xbox pads, and with AMD or Intel graphics

@@ -21,6 +21,7 @@
 #     -MatchList  CUSTOM MATCH's list with the pad, the mouse and its wheel, and the keyboard: rows, REFRESH, BACK, JOIN (tests\ac4_match_list_test.ps1)
 #     -OwnBoard   the port's own leaderboard list (ac4_native_board = false): the rows with pad, wheel, mouse and keyboard, and a pilot's page
 #                 (tests\ac4_own_board_test.ps1)
+#     -TeamMatch  SYSTEM LINK on the test LAN with three copies, and with four, in a TEAM MATCH 4 (tests\ac4_team_match_test.ps1): all four window spots
 #     -Draw       a match that ends in a draw, reported by both copies and counted by the server (tests\ac4_draw_test.ps1)
 #     -CleanBuild the port built from a clean folder by the README's steps, as a release, and played past the title menu (tests\ac4_clean_build_test.ps1).
 #                 Only when asked for, not with -All: it builds everything, on all processors, which would slow the game tests beside it
@@ -54,7 +55,7 @@
 #
 # Every game copy these tests start listens to a private controller of its own (tools\pads.ps1, --ac4_test_pad; Windows has none), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
-param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$MatchList, [switch]$OwnBoard, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
+param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$MatchList, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
       [switch]$Https, [switch]$Server, [switch]$BadData, [switch]$Hostile, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
@@ -102,6 +103,7 @@ $bothInLobby = { param($code, $text)
 $passLines = { param($code, $text) $f = @($text -split "`n" | Where-Object { $_ -match '^FAIL' }); if ($f.Count) { $f -join '; ' } elseif ($text -match '(?m)^PASS') { '' } else { 'no PASS line' } }
 $menuArgs = @(); if ($Mouse) { $menuArgs += '-WithMouse' }; if ($Keyboard) { $menuArgs += '-WithKeyboard' }
 $none = { param($what) { "no $what test in Armored Core 4 yet" }.GetNewClosure() }
+$noLan4 = { if (@(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -match '^10\.250\.0\.[1-4]$' }).Count -lt 4) { 'the test LAN adapter has not the four addresses 10.250.0.1 to .4 (both games'' tools\test_lan.ps1 add them)' } }
 $tests = @(
     # (Total: how many results the test gives, counted from the test itself before the run starts; Rule: how its results are read
     # as it runs. tools\test_counts.ps1)
@@ -117,6 +119,8 @@ $tests = @(
     @{ Name = 'online'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-NoForm', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
     @{ Name = 'match-list'; Row = 'Multiplayer'; On = $MatchList; File = 'tests\ac4_match_list_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_match_list_test.ps1' } }
     @{ Name = 'own-board'; Row = 'Multiplayer'; On = $OwnBoard; File = 'tests\ac4_own_board_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_own_board_test.ps1' } }
+    @{ Name = 'team-3'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '3'); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '3') }; Skip = $noLan4 }
+    @{ Name = 'team-4'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '4'); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '4') }; Skip = $noLan4 }
     @{ Name = 'draw'; Row = 'Multiplayer'; On = $Draw; File = 'tests\ac4_draw_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_draw_test.ps1' } }
     @{ Name = 'cleanbuild'; Row = 'Core'; On = $CleanBuild; Asked = $true; File = 'tests\ac4_clean_build_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_clean_build_test.ps1' } }
     @{ Name = 'lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
@@ -139,7 +143,7 @@ $tests = @(
     # (Last: after everything else in the queue, and alone: it uses up what the server gives this PC's address)
     @{ Name = 'server-hostile'; Row = 'Server'; On = $Hostile; Last = $true; File = 'tests\https\hostile.py'; Args = @($ServerName); Key = 'server'; Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tests\https\hostile.py' @('--count') } }
 )
-$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Startup -or $Display -or $MatchList -or $OwnBoard -or $Draw -or $CleanBuild -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server -or $BadData -or $Hostile
+$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Startup -or $Display -or $MatchList -or $OwnBoard -or $TeamMatch -or $Draw -or $CleanBuild -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server -or $BadData -or $Hostile
 $run = @($tests | Where-Object { ($_.On -or (-not $_.Asked -and ($All -or -not $picked))) -and (-not $Only -or $_.Name -match $Only) })
 # --- the menu suite: Short or Full (tools\menu_scope.ps1) ---
 # The menu code and the menu test files: a branch that changes any of them (vs main) plays the Full suite.
@@ -230,7 +234,7 @@ $script:retries = 0; $script:slow = 0
 # build, the server's own tests, or real controllers, of which Windows has four)
 if ($menusRun) { Remove-Item "$root\work\suite_failures.txt", "$dir\menus.txt" -ErrorAction SilentlyContinue }
 $queued = [ordered]@{}; $outs = @{}; $script:since = @{}
-foreach ($t in @($run | Sort-Object { if ($_.Copies -eq 2) { 0 } else { 1 } }, { [array]::IndexOf($run, $_) })) {
+foreach ($t in @($run | Sort-Object { if ($_.Copies -ge 2) { 0 } else { 1 } }, { [array]::IndexOf($run, $_) })) {
     $name = $t.Name
     if ($t.Skip) { $why = & $t.Skip; if ($why) { $rows[$name].State = 'SKIP'; $rows[$name].Why = $why; Write-Status "skipped $name"; "SKIP  $name : $why"; continue } }
     $log = "$dir\$name.txt"; Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue; $outs[$name] = $log
@@ -242,8 +246,8 @@ foreach ($t in @($run | Sort-Object { if ($_.Copies -eq 2) { 0 } else { 1 } }, {
         $exe = 'powershell'; $line = Join-Args @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$(Split-Path (Split-Path $queue -Parent) -Parent)\tests\pretend_test.ps1", '-Name', $name, '-Results', $script:totals[$name].Total)
         if ($name -eq 'menus') { Set-Content "$dir\suite_list.txt" $script:suiteList; $line += ' ' + (Join-Args @('-List', "$dir\suite_list.txt")) }
     }
-    $need = if (-not $t.Game) { 0 } elseif ($t.Copies -eq 2) { 2 } else { 1 }
-    $key = if ($t.Key) { $t.Key } elseif ($need -eq 2) { "ac4-match" } elseif ($need -eq 0) { "ac4-code" } else { '' }
+    $need = if (-not $t.Game) { 0 } elseif ($t.Copies -gt 2) { 4 } elseif ($t.Copies -eq 2) { 2 } else { 1 }
+    $key = if ($t.Key) { $t.Key } elseif ($need -ge 2) { "ac4-match" } elseif ($need -eq 0) { "ac4-code" } else { '' }
     $order = @(); if ($name -eq 'menus') { $order = @(Get-GroupOrder @($script:suiteList | Where-Object { $_ -match '^\[(.+?)\]' } | ForEach-Object { [void]($_ -match '^\[(.+?)\]'); $Matches[1] }) "$dir\group_times.txt") }
     if ($order.Count -and $MenuLast) { $gn = @($script:suiteList | Where-Object { $_ -match '^\[' }); $order = @($order | Where-Object { $gn[$_] -notmatch $MenuLast }) + @($order | Where-Object { $gn[$_] -match $MenuLast }) }
     # (each test its own pads and, but for the menu suite's copies, w1 to w4 by their spot, a copy name of its own: no test finds or closes another's game)

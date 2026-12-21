@@ -663,11 +663,11 @@ constexpr uint32_t kSceneSession = 0x44;
 // (online: false: a SYSTEM LINK or split-screen match, only logged, with ac4_log_state: the multiplayer tests read its result too)
 void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t results, bool online) {
   const uint32_t players = Load32(base, results);
-  if (!online && players != 2) {
+  if (!online && (players < 2 || players > 8)) {
     REXLOG_INFO("[ac4] match over (SYSTEM LINK or split screen: nothing reported)");
     return;
   }
-  if (players != 2) {
+  if (online && players != 2) {
     REXLOG_INFO("[ac4] online: match of {} over: only 1 VS 1 is reported", players);
     return;
   }
@@ -690,6 +690,11 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
     return;
   }
   const int32_t ap = std::clamp(int32_t(Load32(base, mine + 4)), 0, 999999);
+  if (players != 2) {  // (a SYSTEM LINK match of more: this copy's own result, for the tests)
+    REXLOG_INFO("[ac4] match over (SYSTEM LINK, {} players: nothing reported): slot {}: {}, AP {}, {} s", players, slot, kOutcomes[code], ap,
+                int(std::clamp(std::bit_cast<float>(Load32(base, results + kResultTime)), 0.0f, 86400.0f)));
+    return;
+  }
   const int32_t other_ap = int32_t(Load32(base, results + kResultSlots + (1 - slot) * kResultSize + 4));
   const uint32_t kills = other_ap <= 0 && ap > 0 ? 1 : 0;
   const float time = std::bit_cast<float>(Load32(base, results + kResultTime));

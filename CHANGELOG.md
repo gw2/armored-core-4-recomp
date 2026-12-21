@@ -21,6 +21,9 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   fullscreen, F11, F10, 16:9 movies and menus, a mission in full width, `cache:\`), `-MatchList` (CUSTOM MATCH with the pad, the wheel, the mouse and
   the keyboard), `-Draw` (3 minutes, counted by the server), `-OwnBoard` (our own leaderboard list and a pilot's page), `-CleanBuild` (a release
   built from a clean folder and played); menu cases for the ranking's rows, TRADE's notice, the regulation kept, no storage device options.
+- SYSTEM LINK with more than two players was tried for the first time, 2026-12-21, on the test LAN of one PC: three and four copies in a TEAM
+  MATCH 4 (`-TeamMatch`), each to its end with the same result on every copy. With one player missing the game asks whether to begin without.
+  TEAM MATCH 8, and more than two players ONLINE, are not tried.
 - Tests: "an option kept after a restart" set AUTO-BOOST to ON, which the test save has anyway: it could not fail. It sets OFF now, and saves.
 - Known: the regulation chosen in SYSTEM: REGULATIONS is part of the save. OK alone keeps it until the game is closed; SAVE GAME writes it.
 - The log says more with `ac4_log_state`: the ranking's row, the font of our own screens; and always how wide the picture is shown.
