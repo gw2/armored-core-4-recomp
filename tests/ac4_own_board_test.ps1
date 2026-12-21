@@ -7,7 +7,7 @@
 #   powershell -File tools\run_tests.ps1 -OwnBoard, or -Board for the game's own        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([string]$Server = 'acmp.duckdns.org', [switch]$Native, [switch]$Count)
-$Declared = if ($Native) { 18 } else { 16 }
+$Declared = if ($Native) { 20 } else { 18 }
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $env:NAV_COPY) { $env:NAV_COPY = 'ownboard' }
@@ -29,11 +29,22 @@ $rowY = { param($i) 244 + 48 * $i }
 try {
     $board = @(Invoke-RestMethod -Uri "https://$Server/v1/leaderboard?limit=50&game=ac4" -TimeoutSec 15 | ForEach-Object { $_ })
     Remove-Item $env:NAV_LOG -ErrorAction SilentlyContinue
-    Nav-Launch @("--ac4_native_board=$(if ($Native) { 'true' } else { 'false' })", '--ac4_skip_intro=true', "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_test_$env:NAV_COPY", "--ac4_online_server=$Server", "--log_file=$($env:NAV_LOG -replace '\\', '/')", '--ac4_log_state=true', '--ac4_log_mouse_menu=true')
-    $end = (Get-Date).AddSeconds(90); while (-not (Ac4-WaitLog 'title: skipping the Xbox Live regulation check' 1) -and (Get-Date) -lt $end) { Nav-Keys 'enter' }
+    $env:NAV_ONLINE_KEY = "$env:USERPROFILE\ac4_team_online\1\online_key.txt"   # (the pilot this copy signs in as is kept, not signed up anew each time)
+    Nav-Launch @("--ac4_native_board=$(if ($Native) { 'true' } else { 'false' })", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_test_$env:NAV_COPY", "--log_file=$($env:NAV_LOG -replace '\\', '/')", '--ac4_log_state=true', '--ac4_log_mouse_menu=true')
+    $why = Ac4-PassTitle; if ($why) { throw $why }
     # MULTIPLAYER, "Load game progress data?" NO, ONLINE, LEADERBOARDS
     if (Ac4-TitleTo '1F6') { Nav-Keys 'space' }; Start-Sleep -Seconds 3
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\seq.ps1" -Steps 'go 731,382 3000; go 210,163 3000' | Out-Null
+    # (a new player has no server yet: LEADERBOARDS says so, and CUSTOM MATCH's form is where it is typed)
+    $null = Ac4-FocusTo '1B6F'
+    Step 'LEADERBOARDS with no server yet opens a list that says where to enter one' { Nav-Keys 'space' } 'overlay: leaderboard, row' 10
+    Start-Sleep -Milliseconds 800; Nav-Keys 'backspace'; Start-Sleep -Milliseconds 1500
+    $null = Ac4-FocusTo '1B6D' 'up'; Nav-Keys 'space'; $null = Ac4-WaitFocus @('1B7A', '1B76', '1B77') 15; Start-Sleep -Milliseconds 800
+    $null = Ac4-FocusTo '1B76'
+    Step 'the server typed on CUSTOM MATCH''s form with the pad: it answers' { Nav-Keys 'space'; Ac4-Form 'connect' $Server } 'matchmaking: (\d+|No) matches listed' 90
+    # (B: from the list to the form, from the form to PLAYER MATCH, from there to the ONLINE menu)
+    Start-Sleep -Seconds 1; Nav-Keys 'backspace'; Start-Sleep -Milliseconds 1500; if ((Ac4-Overlay) -notmatch '^closed') { Nav-Keys 'backspace'; Start-Sleep -Milliseconds 1500 }
+    Nav-Keys 'backspace'; $null = Ac4-WaitFocus @('1B6C', '1B6D', '1B6E', '1B6F') 10; Start-Sleep -Milliseconds 800
     $null = Ac4-FocusTo '1B6F'
     if ($Native) {
         function Board([int]$r) { "state: board row $r of $($board.Count)\b" }
@@ -57,7 +68,7 @@ try {
         Step 'and the ranking is still there: up goes to the pilot above' { Nav-Keys 'up' } (Board ($i - 1))
         $p = Page-Of $board[$i - 1].name
         Step "pad: A opens the page of $($board[$i - 1].name)" { Nav-Keys 'space' } $p.Line 15
-        Step 'mouse: a click on BACK closes it' { $null = Wait-New 'overlay: pilot page'; Start-Sleep -Milliseconds 500; Nav-Input @((Point 640 593), 'wait 300', 'click left') } 'overlay: closed'
+        Step 'mouse: a click on BACK closes it' { $null = Wait-New 'overlay: pilot page'; Start-Sleep -Milliseconds 500; Nav-Input @((Point 344 593), 'wait 300', 'click left') } 'overlay: closed'
         Start-Sleep -Milliseconds 800
         Mark; Nav-Input @((Point 640 (& $rowAt 0))) | Out-Null; $null = Wait-New (Board 0)
         $p = Page-Of $board[0].name

@@ -11,6 +11,8 @@
 // folder (so it follows the user if they relocate that folder). Empty if the
 // folder cannot be resolved, in which case the SDK default is kept.
 std::filesystem::path Ac4UserDataRoot();
+// The same without a test's folder (--ac4_test_saved_games).
+std::filesystem::path Ac4WindowsUserDataRoot();
 
 // The settings overlay saves Windows paths with bare backslashes
 // (log_file = "C:\Users\..."), which is not valid TOML: the whole file then

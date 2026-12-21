@@ -161,6 +161,10 @@ std::filesystem::path Ac4UserDataRoot() {
   if (const std::string test = REXCVAR_GET(ac4_test_saved_games); !test.empty()) {
     return std::filesystem::path(test) / "Armored Core 4";
   }
+  return Ac4WindowsUserDataRoot();
+}
+
+std::filesystem::path Ac4WindowsUserDataRoot() {
 #ifdef _WIN32
   PWSTR raw = nullptr;
   std::filesystem::path result;

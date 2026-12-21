@@ -310,12 +310,12 @@ ONLINE:
 - [x] 0.5.37: players who joined reach each other through the host: the matches of three and four fight to their end with the same result on every copy. Test: `online-3`, `online-4`
 - [x] 0.5.41: the matchmaking server over HTTPS, with three kinds of certificate: runs on the project's NAS; a whole match through it. Test: `online`, `https`, `server-https`
 - [x] 0.5.41: peer-to-peer matchmaking without port forwarding (finding matches over the internet, NAT traversal; `relay_core.h`, `server/ac4_relay.py`): on simulated routers, and whole matches through the NAS, direct and passed on by the server. Test: `tunnel`, `server-relay`, `online`, `security-relay`
-- [x] 0.5.5: matchmaking + leaderboard server (`server/ac4_server.py`): listings with heartbeat, results counted when both players agree. Test: `server`
-- [x] 0.5.6: the game's side of matchmaking: server address in the form, QUICK / CUSTOM MATCH join the server's first match, the host lists its match and heartbeats, joining registers (the MATCHMAKING row went in 0.5.42: a match is always listed). Test: `online`
+- [x] 0.5.5: matchmaking + leaderboard server (`server/ac4_server.py`): listings with heartbeat, results counted when both players agree. Test: `online`, `samesave-online` (through the NAS), `server` (the rules, on this PC)
+- [x] 0.5.6: the game's side of matchmaking: server address in the form, QUICK / CUSTOM MATCH join the server's first match, the host lists its match and heartbeats, joining registers (the MATCHMAKING row went in 0.5.42: a match is always listed). Test: `online` (CUSTOM MATCH), `quick` (QUICK MATCH), through the NAS
 - [ ] 0.5.7: a list of matches to choose from (CUSTOM MATCH): JOIN / REFRESH / BACK, mouse, pad and keyboard. Test: `match-list`
-- [x] 0.5.8: a join fills the listing on the server (2 / 2, off the list). Test: `server`
+- [x] 0.5.8: a join fills the listing on the server (2 / 2, off the list). Test: `online-4` (4 / 4), through the NAS
 - [ ] A joiner who leaves does not reopen the slot, and the host's match start is not reported
-- [x] 0.5.9: LEADERBOARDS screen from the server; the server keeps win / loss / draw and the result screen's numbers (kills, deaths, time, AP). Test: `menus: pad: LEADERBOARDS`, `server`
+- [x] 0.5.9: LEADERBOARDS screen from the server; the server keeps win / loss / draw and the result screen's numbers (kills, deaths, time, AP). Test: `board`, `samesave-online` (a result counted), through the NAS
 - [x] 0.5.10: the game reports win / loss (draw guessed) from the MATCH RESULTS screen; a real match was counted on the server. Test: `samesave-online`
 - [x] 0.5.11: match time and AP sent (own values at +1252 / +1440 of the result screen object). Test: `samesave-online`
 - [ ] 0.5.12: wheel scrolls the match list and LEADERBOARDS (built, watched with 12 pilots, no test)

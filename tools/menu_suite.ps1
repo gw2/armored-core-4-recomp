@@ -35,9 +35,14 @@ $SeqLibrary = $true
 . "$PSScriptRoot\seq.ps1"   # (the mouse steps run in this process: Seq-Run. Before $gameArgs, which seq.ps1's own parameters would overwrite.)
 $log = $env:NAV_LOG
 $out = if ($Worker) { "$root\work\menu_suite_w$Worker.txt" } else { "$root\work\menu_suite.txt" }
-$gameArgs = "--ac4_log_mouse_menu=true --ac4_log_state=true --log_file=$($log -replace '\\', '/') --fullscreen=false --ac4_skip_intro=true --ac4_online_server=acmp.duckdns.org --ac4_online_dir=$($script:TestDir -replace '\\', '/')"   # (skip intro: straight to PRESS START, no logos or opening movie; the server LEADERBOARDS asks, and the copy's own folder for its online files: the player's were read before)
+$gameArgs = "--ac4_log_mouse_menu=true --ac4_log_state=true --log_file=$($log -replace '\\', '/') --fullscreen=false --ac4_online_dir=$($script:TestDir -replace '\\', '/')"   # (no server given: a player types it on the ONLINE form, the step server:<name>; the copy's own folder for its online files: the player's were read before)
 
 
+$script:Ac4Log = $log
+function Ac4-Note([string]$Kind, [string]$What) { Note $Kind $What }
+. "$PSScriptRoot\ac4_form.ps1"
+# (the pilot the copies sign in as is kept, not signed up anew at each start: the server takes 20 new ones an hour from one address)
+$env:NAV_ONLINE_KEY = "$env:USERPROFILE\ac4_team_online\1\online_key.txt"
 function ReadLog { return Nav-ReadLog $log }
 function Reset-Log { Nav-ResetLog }
 function LogCount { return @(ReadLog).Count }
@@ -210,6 +215,10 @@ function Run-Steps([string]$steps) {
                 if ((Last-Overlay) -eq $was) { Note RETRY "'$k' on the form did nothing in 1.5 s: pressed again" }
             }
             if ((Last-Overlay) -notmatch $want) { $script:pressProblems += "padovl:${k}: the overlay did not get to '$want' ($(Last-Overlay))" }
+        }
+        elseif ($s -match '^server:(\S+)$') {   # (the ONLINE connect form that is up: this server typed with the pad if it is not there yet, and START)
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            try { Ac4-Form 'connect' $Matches[1] | Out-Null } catch { $script:pressProblems += "server: $_" }
         }
         elseif ($s -match '^padkey:(.+)$') {   # (an on-screen key, reached with the pad: right along the row, down to the next row, until the overlay says it is selected)
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }

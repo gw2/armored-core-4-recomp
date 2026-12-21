@@ -41,7 +41,7 @@ try {
     $null = Ac4-FocusTo '1B76'
     Step 'CUSTOM MATCH asks for the server, with the connect form' { Nav-Keys 'space' } 'overlay: connect form, row' 10
     Start-Sleep -Milliseconds 800
-    Step 'pad: START on it shows the server''s three matches' { Nav-Keys 'enter' } 'matchmaking: 3 matches listed' 20
+    Step 'pad: the server typed on it, START shows the server''s three matches' { Ac4-Form 'connect' $Server } 'matchmaking: 3 matches listed' 20
     $up = Wait-New (Row 0)
     Result 'pad: the list opens on its first row' $up (Last-Overlay)
     Result 'its texts are in the game''s own font' (Wait-New 'overlay font: match list: [1-9]\d* texts in the game''s font, 0 in another') "$(@(New-Lines) -match 'overlay font')"

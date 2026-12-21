@@ -305,6 +305,7 @@ class Ac4App : public rex::ReXApp {
   void OnPostInitLogging() override {
     REXLOG_INFO("[ac4] Armored Core 4 recomp v{}", AC4_RECOMP_VERSION);
     REXLOG_INFO("[ac4] player data folder: {}", user_data_root().string());
+    if (user_data_root() != Ac4WindowsUserDataRoot()) REXLOG_INFO("[ac4] player data folder: a test's; without it: {}", Ac4WindowsUserDataRoot().string());
     if (config_repaired_) {
       REXLOG_INFO("[ac4] settings: rewrote backslash paths in the settings file so it loads");
     }

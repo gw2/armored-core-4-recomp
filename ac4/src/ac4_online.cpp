@@ -49,6 +49,7 @@
 #include "ac4_hooks.h"
 #include "ac4_keep_registers.h"
 #include "ac4_keyboard.h"
+#include "ac4_mouse_menu.h"
 #include "ac4_userdata.h"
 #include "server_http.h"
 #include "tunnel.h"
@@ -1021,27 +1022,34 @@ REX_HOOK_RAW(sub_829B2C78) {
 }
 
 
-// The ranking list's key handler (list, message {0x180, key, 0, 0}), its own class's: A on a row (the pad's, Enter, a click) opens the pilot's page.
-// The game's own, RankingDetail, wants Xbox Live. The rows are at +0x1B0, 0xB0 bytes each, with the rank at +4.
-REX_EXTERN(__imp__sub_823A9D48);
-REX_HOOK_RAW(sub_823A9D48) {
-  const uint32_t list = ctx.r3.u32, msg = ctx.r4.u32;
-  if (g_native_board.load() && list && msg && Load32(base, msg) == 0x180 && Load32(base, msg + 4) == 0x5800) {
+// The pad's keys come to the menu root as a message ({0x180, key}; the pad's A, Enter and a click on a row are 0x5801; B is 0x5800). A on LEADERBOARDS' ranking opens
+// the pilot's page. The game's own, RankingDetail, wants Xbox Live. The rows on the page (up to 50, in the server's order) are at +0x1B0 of the list; the
+// first word is the first one's rank.
+REX_EXTERN(__imp__sub_82386490);
+REX_HOOK_RAW(sub_82386490) {
+  const uint32_t msg = ctx.r4.u32;
+  const bool press = g_native_board.load() && msg && Load32(base, msg) == 0x180 && Load32(base, msg + 4) == 0x5801 && !Ac4KeyboardActive();
+  const uint32_t list = press ? Ac4RankingList(base) : 0;
+  if (list) {
     const uint32_t row = Load32(base, list + 0x34), count = Load32(base, list + 0x3C), rows = Load32(base, list + 0x1B0);
-    const uint32_t rank = rows && row < count ? Load32(base, rows + row * 0xB0 + 4) : 0;
+    const uint32_t from = rows && row < count ? Load32(base, rows) : 0;
     std::string name;
+    int rank = 0;
     {
       std::lock_guard<std::mutex> lk(g_native_rows_mutex);
-      for (const Ac4BoardRow& b : g_native_rows) if (rank && uint32_t(b.rank) == rank) name = b.name;
+      size_t at = 0;
+      while (at < g_native_rows.size() && uint32_t(g_native_rows[at].rank) != from) ++at;
+      if (from && at + row < g_native_rows.size()) { name = g_native_rows[at + row].name; rank = g_native_rows[at + row].rank; }
     }
     if (!name.empty()) {
       REXLOG_INFO("[ac4] online: the ranking: row {} chosen, rank {}, {}", row, rank, name);
-      ShowPilot(name, -1, int(rank));
+      ShowPilot(name, -1, rank);
       ctx.r3.u64 = 1;
       return;
     }
+    REXLOG_WARN("[ac4] online: the ranking: row {} of {} has no pilot (the page starts at rank {})", row, count, from);
   }
-  __imp__sub_823A9D48(ctx, base);
+  __imp__sub_82386490(ctx, base);
 }
 
 REX_HOOK_RAW(sub_824C8910) {

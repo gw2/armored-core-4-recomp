@@ -12,6 +12,16 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch native-board-pilot-page)
+
+- LEADERBOARDS, the game's own ranking: the mouse works in it. The wheel scrolls the list, and the pointer chooses a pilot. (Until now the wheel and the
+  pilot's page were only in our own list, which no player sees unless a setting is changed.)
+- Tests go the way a player does: none starts at PRESS START by a setting (`ac4_skip_intro`), none skips ONLINE's connect form, and none is given the server
+  by a setting: it is typed on the form with the pad. Fullscreen and the ultrawide shape are chosen in VIDEO OPTIONS (`-Display`).
+- New tests: `-Board` (the game's own LEADERBOARDS with the mouse, the pad and the keyboard), `-Controller` (a controller only the downloaded mapping list
+  knows), and in `-Startup` the restart VIDEO OPTIONS asks for and QUIT TO DESKTOP answered OK.
+- The log says the picture's shape from the first frame on, not only when it changes; a copy on a test's folder also says which folder Windows' own is.
+
 ## Not released yet (branch server-hostile-test)
 
 - Fixed: with a network that never answers, the download of the regulation file (and of the controller list) was given up after 8 seconds, not
