@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 204
+$Declared = 205
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -37,10 +37,10 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (31: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, match-list, own-board, team-3, team-4, online-3, online-4, online-4of8, draw and server-hostile)' ($all.Count -eq 31) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 31)
+Check 'with no switch every test is listed (32: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, match-list, board, own-board, team-3, team-4, online-3, online-4, online-4of8, draw and server-hostile)' ($all.Count -eq 32) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 32)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'), @('-Online', 'online'),
-                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-MatchList', 'match-list'), @('-OwnBoard', 'own-board'), @('-Draw', 'draw'), @('-CleanBuild', 'cleanbuild'))) {
+                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-MatchList', 'match-list'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-Draw', 'draw'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
     Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
 }
@@ -116,7 +116,7 @@ Check '-Mouse gives the menu suite its mouse tests (-WithMouse)' ($l[0] -match '
 $l = @(Run-List @('-Menus', '-Keyboard'))
 Check '-Keyboard gives the menu suite its keyboard groups (-WithKeyboard)' ($l[0] -match 'menu_suite\.ps1 -WithKeyboard') ($l -join ' | ')
 $l = @(Run-List @('-Online'))
-Check 'the online test goes through acmp.duckdns.org, not by address' ($l[0] -match '-Online -NoForm -Server acmp\.duckdns\.org') ($l -join ' | ')
+Check 'the online test goes through acmp.duckdns.org, not by address, and no ONLINE test skips the connect form a player gets' ($l[0] -match '-Online -Server acmp\.duckdns\.org' -and -not (Select-String "$root\tests\*.ps1", $rt, "$root\tools\same_save_test.ps1" -Pattern '-NoForm\b|NoForm = |online_ask=false' | Where-Object { $_.Path -notmatch 'run_tests_selftest' -and $_.Line -notmatch '^\s*#' })) ($l -join ' | ')
 $l = @(Run-List @('-All', '-Only', '^(tunnel|https)$'))
 Check '-Only picks by name' ($l.Count -eq 2) ($l -join ' | ')
 

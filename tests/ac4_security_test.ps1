@@ -1,5 +1,5 @@
 # Armored Core 4: the sealed ONLINE match against what somebody else could send, in the real game, as players play it: two copies
-# through ONLINE and the matchmaking server (tools\mp2.ps1 -Online -NoForm -Server: real menus, a virtual pad each, B joins A's listed
+# through ONLINE and the matchmaking server (tools\mp2.ps1 -Online -Server: real menus, a virtual pad each, B joins A's listed
 # match), and one of the security scripts of tests\tunnel at the same time. (The same test as For Answer's tests\fa_security_test.ps1.)
 #
 #   powershell -File tests\ac4_security_test.ps1 -Kind strangers|damage|replay|relay [-Server acmp.duckdns.org] [-UdpPort 443]   (the port of the server's address: where the copies send their UDP)
@@ -29,7 +29,7 @@ function Refused([string]$log) { $n = 0; foreach ($m in (Select-String -LiteralP
 function MatchOver([string]$log) { [bool](Select-String -LiteralPath $log -SimpleMatch 'online: match over' -Quiet -ErrorAction SilentlyContinue) }
 $proxy = $null
 try {
-    $mp2 = @{ Online = $true; NoForm = $true; Server = $Server }   # (named: an array splat hands '-Server' over as a value)
+    $mp2 = @{ Online = $true; Server = $Server }   # (named: an array splat hands '-Server' over as a value)
     if ($Kind -ne 'strangers') {
         $mp2.Ready = $true; $mp2.Fight = $true; $mp2.GameArgs = @('--ac4_online_direct=false')
         if ($Kind -ne 'relay') {

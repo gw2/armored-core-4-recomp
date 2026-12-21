@@ -1,15 +1,16 @@
 # The picture and the window, on an ultrawide setting (1720x720), as the game says in its log and as Windows has the window:
 #   1  fullscreen = true in the settings: the window covers the main screen exactly and has no frame (borderless), and the opening movie is shown
 #      in 16:9 (1280x720 of the 1720x720 picture: bars at the sides). F11 gives a window and fullscreen back, F10 quits the game.
-#      (The test's one fullscreen part, some 15 seconds.)
-#   2  in a window: the menus come from cache:\ (they have the port's own button, QUIT TO DESKTOP), menus and the briefing are 16:9, a mission
-#      fills the whole width, and F10 quits from there too
+#      (Fullscreen for some 15 seconds here, and as long in part 2.)
+#   2  from a window, as a player sets it: in SYSTEM: VIDEO OPTIONS, with the pad, DISPLAY MODE to BORDERLESS and ASPECT RATIO to AUTO (the display's own shape), OK:
+#      the window covers the screen, the settings file has it. The menus come from cache:\ (they have the port's own button, QUIT TO DESKTOP), menus and the
+#      briefing are 16:9, a mission fills the whole width, and F10 quits from there too (F11 gives the window back first: the mission is not fullscreen)
 # The keys are the copy's own keyboard's (--ac4_test_input).
 #
 #   powershell -File tools\run_tests.ps1 -Display        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([switch]$Count)
-$Declared = 16
+$Declared = 19
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $env:NAV_COPY) { $env:NAV_COPY = 'display' }
@@ -54,7 +55,8 @@ try {
     Result 'nothing crashed' (-not (Select-String -LiteralPath $env:NAV_LOG -Pattern '\[ac4\] crash:|\[critical\]' -Quiet))
     Copy-Item $env:NAV_LOG "$root\work\display1.log"
 
-    # --- 2: menus, briefing and a mission, in a window ---
+    # --- 2: from a window, by VIDEO OPTIONS ---
+    $wide = $wide | Where-Object { $_ -notlike '--video_mode*' }   # (16:9, as a new player has it, until the menu says otherwise)
     $slot = Get-Content "$script:PadsDir\slots.txt" | Select-Object -First 1
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\menu_test.ps1" -Tag display -KeepRunning -GameArgs "$($wide -join ','),--ac4_test_pad=$slot" | Out-Null
     $up = Ac4-WaitLog 'buttons: .*(^|\s)BC2@' 20
@@ -68,6 +70,20 @@ try {
     # (the game looks in cache:\ before each read of the disc: "no such file", c000000f, is the device's own answer; without the device it is another)
     $looks = @(Get-Content $env:NAV_LOG | Select-String "path='cache:"); $miss = @($looks | Where-Object { $_ -notmatch '-> 0xc000000f' })
     Result 'the game''s cache device cache:\ is there and answers' ($looks.Count -gt 0 -and -not $miss.Count) "$($looks.Count) looks, $($miss.Count) without an answer, the first: $($miss | Select-Object -First 1)"
+    $file = "$script:TestDir\ac4.toml"
+    $null = Ac4-FocusTo '2401' 'down'; Nav-Keys 'space'; $null = Ac4-WaitFocus @('2410') 8; Start-Sleep -Milliseconds 700
+    # (a row's value, by the pad's right, until the game says it is this one)
+    function Set-Row([string]$row, [string]$rx) { for ($k = 0; $k -lt 6; $k++) { $had = @(Get-Content $env:NAV_LOG).Count; Nav-Keys 'right'; $end = (Get-Date).AddSeconds(30); do { Start-Sleep -Milliseconds 150; $v = @(Get-Content $env:NAV_LOG | Select-Object -Skip $had) -match "state: value $row " } while (-not $v -and (Get-Date) -lt $end); if ($v -match $rx) { return $true } }; return $false }
+    $t = [Diagnostics.Stopwatch]::StartNew()
+    $set = Set-Row '2410' 'value 2410 BORDERLESS'; $w = Wait-Win $isFull 10; $took = [math]::Round($t.Elapsed.TotalSeconds, 1)
+    "  DISPLAY MODE to BORDERLESS took $took s"
+    Result 'VIDEO OPTIONS: DISPLAY MODE BORDERLESS covers the main screen exactly, without a frame' ($set -and (& $isFull $w)) "$(Say-Win $w); the screen: $full"
+    $null = Ac4-FocusTo '2412' 'down'; $set = Set-Row '2412' 'value 2412 AUTO'
+    $null = Ac4-FocusTo '232F' 'up'; Nav-Keys 'space'; $left = Ac4-WaitFocus @('2401') 30
+    Result 'VIDEO OPTIONS: ASPECT RATIO AUTO is chosen, and OK leaves for the SYSTEM menu' ($set -and $left) "highlight on $(Ac4-Focus)"
+    $toml = "$(Get-Content $file -Raw -ErrorAction SilentlyContinue)"; $shape = if ($toml -match '(?m)^video_mode_width\s*=\s*(\d+)') { [int]$Matches[1] } else { 0 }
+    Result 'both are kept in the settings file, the shape as the display''s' ($toml -match '(?m)^fullscreen\s*=\s*true' -and [math]::Abs($shape / 720 - $b.Width / $b.Height) -lt 0.02) "video_mode_width $shape; $(@($toml -split "`n" -match '^(fullscreen|video_mode)') -join ', ')"
+    Nav-Keys 'kb:f11'; $null = Wait-Win { param($w) $w.Frame }
     Nav-Keys 'backspace'; Start-Sleep -Milliseconds 2500
     for ($i = 0; $i -lt 8 -and (Get-Content $env:NAV_LOG | Select-String 'state: top=.* pane=(\S+)' | Select-Object -Last 1).Matches.Groups[1].Value -ne 'list'; $i++) { Nav-Keys 'left'; Start-Sleep -Milliseconds 700 }
     Start-Sleep -Seconds 1; Nav-Keys 'space'; $null = Ac4-WaitFocus @('2') 6; Start-Sleep -Milliseconds 500
@@ -76,10 +92,10 @@ try {
     Result 'a mission starts' $on "highlight on $(Ac4-Focus)"
     $brief = 'movie open: caller=\w+ .*brf_\w+\.wmv.*pillarbox on'
     Result 'its briefing movie is shown in 16:9, with bars at the sides' ((Shown-At $brief) -eq '1280x720') (Shown-At $brief)
-    $s = Wait-Shown '1720x720' 20
-    Result 'the mission fills the whole width (1720x720)' ($s -eq '1720x720') $s
+    $s = Wait-Shown "${shape}x720" 20
+    Result 'the mission fills the whole width, the shape of the display' ($shape -gt 1280 -and $s -eq "${shape}x720") "$s, wanted ${shape}x720"
     $l = @(Get-Content $env:NAV_LOG); $bad = @(); $shown = ''
-    foreach ($x in $l) { if ($x -match 'picture: shown (\d+x\d+) \((\w+)\)') { if (($Matches[2] -eq 'gameplay') -ne ($Matches[1] -eq '1720x720')) { $bad += $x } } }
+    foreach ($x in $l) { if ($x -match 'picture: shown (\d+x\d+) \((\w+)\)') { if (($Matches[2] -eq 'gameplay') -ne ($Matches[1] -ne '1280x720')) { $bad += $x } } }
     Result 'nothing but the mission was ever shown wide' (-not $bad.Count -and $l.Count) ($bad -join '; ')
     Press-F10; $code = Wait-Quit $p
     Result 'F10 quits from a mission too (exit code 0)' ("$code" -eq '0') "exit code: $code"

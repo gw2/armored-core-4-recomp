@@ -252,6 +252,7 @@ bool ListOf(const uint8_t* base, uint32_t c, ListGeometry& g) {
   if (vt == 0x820225F8) { g = {127.0f, 195.0f, 353.0f, 110.0f, rows}; return true; }  // DATA PACK
   if (vt == 0x82044670) { g = {118.0f, 230.0f, 322.0f, 105.0f, rows}; return true; }  // the opponents of a pack
   if (vt == 0x820446C0) { g = {116.0f, 195.0f, 366.0f, 105.0f, rows}; return true; }  // MAP LIST
+  if (vt == kRankListVtable) { g = {110.0f, 239.0f, 1170.0f, 50.0f, rows}; return true; }  // LEADERBOARDS (it keeps the last row drawn only)
   // (row 0 of the whole list sits a row higher for every row scrolled, so the top can be far above the screen)
   for (uint32_t off : {0xE0u, 0xE8u}) {
     const float l = LoadFloat(base, c + off), t = LoadFloat(base, c + off + 4), r = LoadFloat(base, c + off + 8),
@@ -1156,12 +1157,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       const uint32_t c = Load32(base, varr + i * 4);
       if (!PlausibleGuestPointer(c)) continue;
       if (Load32(base, c) == kRankListVtable) {
-        // (the ranking of LEADERBOARDS, five rows shown at a time: the row selected, how many there are, and where its scroll bar stands)
-        static uint32_t s_row = ~0u, s_count = 0, s_bar = 0;
-        const uint32_t row = Load32(base, c + 0x34), count = Load32(base, c + 0x3C), bar = Load32(base, c + 0x70);
-        if (row != s_row || count != s_count || bar != s_bar)
-          REXLOG_INFO("[ac4] state: board row {} of {}{}, scroll bar {}", row, count, row + 1 == count ? " (last)" : "", bar);
-        s_row = row; s_count = count; s_bar = bar;
+        // (the ranking of LEADERBOARDS, eight rows shown at a time: the row selected, how many there are, and where its scroll bar stands)
+        static uint32_t s_row = ~0u, s_count = 0, s_bar = 0, s_first = ~0u;
+        const uint32_t row = Load32(base, c + 0x34), count = Load32(base, c + 0x3C), bar = Load32(base, c + 0x70), first = Load32(base, c + 0x40);
+        if (row != s_row || count != s_count || bar != s_bar || first != s_first)
+          REXLOG_INFO("[ac4] state: board row {} of {}{}, scroll bar {}, {} shown from row {}", row, count, row + 1 == count ? " (last)" : "", bar,
+                      Load32(base, c + 0x38), first);
+        s_row = row; s_count = count; s_bar = bar; s_first = first;
         continue;
       }
       if (Load32(base, c) == kSaveListVtable) {

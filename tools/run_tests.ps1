@@ -8,7 +8,7 @@
 #     -SelfTest   this script's own tests, no game (tests\run_tests_selftest.ps1)
 #     -OwnPad     a copy hears its own virtual pad and no other (tools\own_pad_test.ps1)
 #     -Menus      the menu suite with the pad (tools\menu_suite.ps1); its groups are shared by as many copies as there are free spots
-#     -Online     two copies through ONLINE and the matchmaking server (tools\mp2.ps1 -Online -NoForm -Server <name> -Ready)
+#     -Online     two copies through ONLINE and the matchmaking server (tools\mp2.ps1 -Online -Server <name> -Ready), by the connect form, as every player gets it
 #     -TestInput  a copy's own mouse and keyboard (--ac4_test_input): it ignores the real ones and takes its own (tests\test_input_check.ps1)
 #     -Security   the sealed ONLINE match against others, in the real game through the server (tests\ac4_security_test.ps1):
 #                 strangers flooding the host in its lobby, B's datagrams changed (damage) or sent again (replay) on the way
@@ -19,6 +19,8 @@
 #                 (tests\ac4_startup_test.ps1)
 #     -Display    fullscreen (for some 15 s), F11 and F10, 16:9 movies and menus on an ultrawide setting, the menus' cache (tests\ac4_display_test.ps1)
 #     -MatchList  CUSTOM MATCH's list with the pad, the mouse and its wheel, and the keyboard: rows, REFRESH, BACK, JOIN (tests\ac4_match_list_test.ps1)
+#     -Board      the game's own LEADERBOARDS, which every player has: the wheel, the pointer, and a pilot's page by A, Enter or a click
+#                 (tests\ac4_own_board_test.ps1 -Native)
 #     -OwnBoard   the port's own leaderboard list (ac4_native_board = false): the rows with pad, wheel, mouse and keyboard, and a pilot's page
 #                 (tests\ac4_own_board_test.ps1)
 #     -TeamMatch  three copies, and four, in a TEAM MATCH 4, by SYSTEM LINK on the test LAN and ONLINE through the server; four in a TEAM MATCH 8 ONLINE
@@ -56,7 +58,7 @@
 #
 # Every game copy these tests start listens to a private controller of its own (tools\pads.ps1, --ac4_test_pad; Windows has none), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
-param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$MatchList, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
+param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$MatchList, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
       [switch]$Https, [switch]$Server, [switch]$BadData, [switch]$Hostile, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
@@ -117,8 +119,9 @@ $tests = @(
     @{ Name = 'skipintro-off'; Row = 'Menus'; On = $SkipIntro; File = 'tools\skip_intro_test.ps1'; Args = @('-Part', 'off'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\skip_intro_test.ps1' @('-Part', 'off') } }
     @{ Name = 'startup'; Row = 'Core'; On = $Startup; File = 'tests\ac4_startup_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_startup_test.ps1' } }
     @{ Name = 'display'; Row = 'Core'; On = $Display; File = 'tests\ac4_display_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_display_test.ps1' } }
-    @{ Name = 'online'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-NoForm', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
+    @{ Name = 'online'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
     @{ Name = 'match-list'; Row = 'Multiplayer'; On = $MatchList; File = 'tests\ac4_match_list_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_match_list_test.ps1' } }
+    @{ Name = 'board'; Row = 'Multiplayer'; On = $Board; File = 'tests\ac4_own_board_test.ps1'; Args = @('-Native', '-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_own_board_test.ps1' @('-Native') } }
     @{ Name = 'own-board'; Row = 'Multiplayer'; On = $OwnBoard; File = 'tests\ac4_own_board_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_own_board_test.ps1' } }
     @{ Name = 'team-3'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '3'); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '3') }; Skip = $noLan4 }
     @{ Name = 'team-4'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '4'); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '4') }; Skip = $noLan4 }
@@ -147,7 +150,7 @@ $tests = @(
     # (Last: after everything else in the queue, and alone: it uses up what the server gives this PC's address)
     @{ Name = 'server-hostile'; Row = 'Server'; On = $Hostile; Last = $true; File = 'tests\https\hostile.py'; Args = @($ServerName); Key = 'server'; Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tests\https\hostile.py' @('--count') } }
 )
-$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Startup -or $Display -or $MatchList -or $OwnBoard -or $TeamMatch -or $Draw -or $CleanBuild -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server -or $BadData -or $Hostile
+$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Startup -or $Display -or $MatchList -or $Board -or $OwnBoard -or $TeamMatch -or $Draw -or $CleanBuild -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server -or $BadData -or $Hostile
 $run = @($tests | Where-Object { ($_.On -or (-not $_.Asked -and ($All -or -not $picked))) -and (-not $Only -or $_.Name -match $Only) })
 # --- the menu suite: Short or Full (tools\menu_scope.ps1) ---
 # The menu code and the menu test files: a branch that changes any of them (vs main) plays the Full suite.

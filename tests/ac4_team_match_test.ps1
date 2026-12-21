@@ -68,7 +68,7 @@ try {
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_team$n" -replace '\\', '/')`"") + $(if ($Online) {
             # (each copy its own pilot on the server, signed up once and kept: Team1 to Team4)
             New-Item -ItemType Directory -Force "$env:USERPROFILE\ac4_team_online\$n" | Out-Null
-            '--ac4_online_ask=false', "--ac4_online_server=$Server", "--ac4_online_name=Team$n", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$n" }))
+            "--ac4_online_server=$Server", "--ac4_online_name=Team$n", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$n" }))
         $id[$n] = $p.Id
     }
     foreach ($n in $all) { Nav-Mute $id[$n]; $h = Nav-WindowOf $id[$n]; $at = Nav-Place ($n - 1); if ($at) { Nav-PlaceVisible $h $at[0] $at[1] | Out-Null } }
@@ -76,9 +76,18 @@ try {
     $run | Wait-Process -Timeout 150 -ErrorAction SilentlyContinue
     foreach ($n in $all) { Get-Content "$work\boot$n.txt" | ForEach-Object { "  $_" } }
     Result "all $Players copies reach $(if ($Online) { 'ONLINE, PLAYER MATCH' } else { 'SYSTEM LINK' })" (-not @($run | Where-Object { -not $_.HasExited -or $_.ExitCode }).Count)
+    # (ONLINE asks for the server with the port's own form, as for every player: START accepts it)
+    function Accept-Form([string]$which, [string[]]$Then = @()) {
+        $end = (Get-Date).AddSeconds(10)
+        while (@(Select-String -LiteralPath $env:NAV_LOG -Pattern "overlay: $which form, row").Count -le [int]$script:forms["$env:NAV_LOG"] -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 200 }
+        $script:forms["$env:NAV_LOG"] = @(Select-String -LiteralPath $env:NAV_LOG -Pattern "overlay: $which form, row").Count
+        Start-Sleep -Milliseconds 800; Nav-Keys 'enter'
+        if ($Then -and -not (Ac4-WaitFocus $Then 30)) { throw "$($script:who): after the form the highlight is on $(Ac4-Focus)" }
+    }
+    $script:forms = @{}
     # --- the host: CREATE MATCH, RULES to TEAM MATCH 4, OK ---
     Use-Copy 1 $id[1]; $script:Ac4Log = Log-Of 1
-    Go $(if ($Online) { '1B77' } else { '1B79' }) @('1B81', '1B84') 30
+    if ($Online) { Go '1B77'; Accept-Form 'host' @('1B81', '1B84') } else { Go '1B79' @('1B81', '1B84') 30 }
     "  CREATE MATCH: $(Get-Content (Log-Of 1) | Select-String 'buttons: ' | Select-Object -Last 1 | ForEach-Object { $_.Line -replace '^.*buttons: ', '' })"
     $chosen = ''
     foreach ($row in '1B81', '1B82', '1B83') {
@@ -97,7 +106,7 @@ try {
         Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n
         if (-not $Online) { Go '1B78' @('1B8A') 45; return }
         $lists = @(Select-String -LiteralPath (Log-Of $n) -Pattern 'matchmaking: (\d+) matches listed').Count
-        Go '1B76'; $end = (Get-Date).AddSeconds(20)
+        Go '1B76'; Accept-Form 'connect'; $end = (Get-Date).AddSeconds(20)
         do { $m = @(Select-String -LiteralPath (Log-Of $n) -Pattern 'matchmaking: (\d+) matches listed'); if ($m.Count -gt $lists) { break }; Start-Sleep -Milliseconds 200 } while ((Get-Date) -lt $end)
         if ($m.Count -le $lists) { throw "copy ${n}: no list of matches" }
         if ($m[-1].Matches[0].Groups[1].Value -ne '1') { throw "copy ${n}: other matches are on the server's list now" }

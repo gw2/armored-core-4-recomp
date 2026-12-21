@@ -427,7 +427,8 @@ std::vector<Ac4BoardRow> ParseBoard(const std::string& j) {
 // LEADERBOARDS: the server's ranking, on the list screen (REFRESH asks again, BACK returns to the menu).
 void ShowBoard(int select = 0);
 
-// A pilot's page: the server's totals and recent matches for the name (BACK returns to the board on the same row).
+// A pilot's page: the server's totals and recent matches for the name (BACK returns to the board on the same row; over the game's own
+// ranking, row -1, the page just closes: that board is still there).
 void ShowPilot(std::string name, int row, int rank) {
   std::thread([name, row, rank]() {
     std::string server = REXCVAR_GET(ac4_online_server);
@@ -463,7 +464,7 @@ void ShowPilot(std::string name, int row, int rank) {
     for (const Ac4PilotMatch& m : ps.recent) recent += (recent.empty() ? " (" : " ") + m.outcome;
     REXLOG_INFO("[ac4] online: pilot {}: rating {}, {} won, {} lost, {} drawn; {} recent matches{}{}{}", name, ps.total.rating, ps.total.wins, ps.total.losses,
                 ps.total.draws, ps.recent.size(), recent.empty() ? "" : recent + ")", note.empty() ? "" : ": ", note);
-    if (!Ac4PilotRequest(ps, note, [row](int) { ShowBoard(row); })) REXLOG_INFO("[ac4] online: the pilot screen is busy");
+    if (!Ac4PilotRequest(ps, note, [row](int) { if (row >= 0) ShowBoard(row); })) REXLOG_INFO("[ac4] online: the pilot screen is busy");
   }).detach();
 }
 
@@ -1019,6 +1020,29 @@ REX_HOOK_RAW(sub_829B2C78) {
   ctx.r3.u64 = 0;  // ERROR_SUCCESS
 }
 
+
+// The ranking list's key handler (list, message {0x180, key, 0, 0}), its own class's: A on a row (the pad's, Enter, a click) opens the pilot's page.
+// The game's own, RankingDetail, wants Xbox Live. The rows are at +0x1B0, 0xB0 bytes each, with the rank at +4.
+REX_EXTERN(__imp__sub_823A9D48);
+REX_HOOK_RAW(sub_823A9D48) {
+  const uint32_t list = ctx.r3.u32, msg = ctx.r4.u32;
+  if (g_native_board.load() && list && msg && Load32(base, msg) == 0x180 && Load32(base, msg + 4) == 0x5800) {
+    const uint32_t row = Load32(base, list + 0x34), count = Load32(base, list + 0x3C), rows = Load32(base, list + 0x1B0);
+    const uint32_t rank = rows && row < count ? Load32(base, rows + row * 0xB0 + 4) : 0;
+    std::string name;
+    {
+      std::lock_guard<std::mutex> lk(g_native_rows_mutex);
+      for (const Ac4BoardRow& b : g_native_rows) if (rank && uint32_t(b.rank) == rank) name = b.name;
+    }
+    if (!name.empty()) {
+      REXLOG_INFO("[ac4] online: the ranking: row {} chosen, rank {}, {}", row, rank, name);
+      ShowPilot(name, -1, int(rank));
+      ctx.r3.u64 = 1;
+      return;
+    }
+  }
+  __imp__sub_823A9D48(ctx, base);
+}
 
 REX_HOOK_RAW(sub_824C8910) {
   if (g_native_board.load()) REXLOG_INFO("[ac4] board: reader fetch page (reader {:08X}, page {}, kind {})", ctx.r3.u32, int(ctx.r4.u32), ctx.r5.u32);
