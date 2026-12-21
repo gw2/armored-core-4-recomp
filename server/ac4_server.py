@@ -54,7 +54,10 @@ MAX_LISTINGS = 2000
 GAMES = ("ac4", "acfa")
 MAX_PLAYERS = 8
 MAX_ROOM_VISITORS = 64  # pilots a rematch room remembers
-STATS = {"kills": 99, "deaths": 99, "seconds": 86400, "ap": 99999}     # the most a report may say
+# The most a report may say. AP: the head, core, arms and legs with the most of it, in the regulation where they have the most (Armored
+# Core 4: 1.60, For Answer: 1.10). Armored Core 4 reports matches of two only, with one life each; For Answer has matches with respawning.
+STATS = {"ac4": {"kills": 1, "deaths": 1, "seconds": 86400, "ap": 53660},
+         "acfa": {"kills": 99, "deaths": 99, "seconds": 86400, "ap": 59178}}
 CLOCK_SLACK = 60        # seconds a match may claim beyond the time since it was listed
 NAME_RE = re.compile(r"[\w .\-]{1,24}")
 TEXT_RE = re.compile(r"[^\w .\-]")
@@ -264,14 +267,15 @@ class Store:
         if outcome not in ("win", "loss", "draw"):
             raise ApiError(400, "outcome must be win, loss or draw")
         body = body or {}
-        stats = {k: whole(body.get(k), 0, 10 ** 9, 0) for k in STATS}
-        if any(stats[k] > most for k, most in STATS.items()):
-            raise ApiError(400, "no match ends like that")
         with self.lock:
             self.expire()
             v = self.matches.get(mid)
             if not v or pid not in v["participants"]:
                 raise ApiError(404, "no such match for this player")
+            most = STATS[v["game"]]
+            stats = {k: whole(body.get(k), 0, 10 ** 9, 0) for k in most}
+            if any(stats[k] > most[k] for k in most):
+                raise ApiError(400, "no match ends like that")
             if stats["seconds"] > time.time() - v["listed"] + CLOCK_SLACK:
                 raise ApiError(400, "the match was not listed for that long")
             if v["rematch"]:
@@ -462,7 +466,8 @@ def make_handler(store, trust_proxy, relay):
                 if method == "GET" and len(parts) == 2 and parts[0] == "pilots":
                     return self.send(200, store.profile(parts[1], asked(q, "limit", 50, 10), game))
                 if method == "POST" and parts == ["players"]:
-                    name = str(self.body().get("name", "")).strip()
+                    name = self.body().get("name")
+                    name = name.strip() if isinstance(name, str) else ""
                     if not NAME_RE.fullmatch(name):
                         raise ApiError(400, "name: 1-24 letters, digits, space . _ -")
                     pid, k = store.register(name, self.ip())

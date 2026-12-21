@@ -176,19 +176,28 @@ class BadData(unittest.TestCase):
             self.assertEqual(self.report(mid, p, o)[1], {"status": "already counted"})
         self.assertEqual(self.totals("ac4"), once)
 
-    def test_most_ap_one_player_can_claim(self):
-        """The AP left is the winner's word alone: more than a machine of the games can have must not become the best AP."""
-        mid = self.match("ac4")
-        code, r = self.report(mid, self.a, "win", kills=1, ap=99999)
-        self.report(mid, self.b, "loss", deaths=1)
-        self.assertNotEqual(self.totals("ac4")[0]["best_ap"], 99999, "99999 AP is on the leaderboard (answer: %s %s)" % (code, r))
+    def one_too_many(self, game, field, most, **listing):
+        """One more than the game allows is refused, from either player; the most it allows counts."""
+        mid = self.match(game, **listing)
+        start = self.totals(game)
+        for pilot, outcome in ((self.a, "win"), (self.b, "loss")):
+            self.assertEqual(self.report(mid, pilot, outcome, **{field: most + 1})[0], 400, "%s %s was taken" % (most + 1, field))
+        self.assertEqual(self.totals(game), start)
+        self.report(mid, self.a, "win", **{field: most})
+        self.assertEqual(self.report(mid, self.b, "loss", deaths=most if field == "kills" else 0)[1], {"status": "counted"})
+        return self.totals(game)[0], start[0]
 
-    def test_most_kills_two_players_can_claim(self):
-        """99 pilots destroyed in 30 seconds by a match of two, both saying so."""
-        mid, start = self.match("ac4"), self.totals("ac4")
-        code, r = self.report(mid, self.a, "win", kills=99)
-        self.report(mid, self.b, "loss", deaths=99)
-        self.assertNotEqual(self.totals("ac4")[0]["kills"] - start[0]["kills"], 99, "99 kills are on the leaderboard (answer: %s %s)" % (code, r))
+    def test_the_most_ap(self):
+        """The AP left is the winner's word alone: no more than the machine with the most AP has (53660, in For Answer 59178)."""
+        for game, most, listing in (("ac4", 53660, {}), ("acfa", 59178, {"rematch": True})):
+            now, _ = self.one_too_many(game, "ap", most, **listing)
+            self.assertEqual(now["best_ap"], most, game)
+
+    def test_the_most_kills(self):
+        """One in Armored Core 4 (a match of two, one life each), also if both players say more; 99 in For Answer (it has respawning)."""
+        for game, most, listing in (("ac4", 1, {}), ("acfa", 99, {"rematch": True})):
+            now, was = self.one_too_many(game, "kills", most, **listing)
+            self.assertEqual(now["kills"] - was["kills"], most, game)
 
     # -- everything else a game sends --
     def test_garbled_names(self):
@@ -199,10 +208,11 @@ class BadData(unittest.TestCase):
             self.assertEqual(ask("POST", "/v1/players", raw=raw)[0], 400, raw[:10])
 
     def test_a_name_that_is_no_text(self):
-        code, r = ask("POST", "/v1/players", {"name": None})
-        if code == 201:
-            self.pilots[r["player_id"]] = "None"
-        self.assertEqual(code, 400, "a pilot was signed up under the name None")
+        for name in (None, 5, True):
+            code, r = ask("POST", "/v1/players", {"name": name})
+            if code == 201:
+                self.pilots[r["player_id"]] = str(name)
+            self.assertEqual(code, 400, "a pilot was signed up under the name %s" % name)
 
     def test_garbled_listings(self):
         for port in (0, -1, 65536, BIG, 2 ** 64, 5003.0, "5003", None, True, [5003]):
@@ -275,7 +285,8 @@ class BadData(unittest.TestCase):
             for r in rows:
                 n = r["battles"]
                 self.assertTrue(all(type(v) is int and v >= 0 for k, v in r.items() if k != "name"), r)
-                self.assertTrue(r["kills"] <= 99 * n and r["deaths"] <= 99 * n and r["best_ap"] <= 99999, r)
+                lives, ap = (1, 53660) if game == "ac4" else (99, 59178)
+                self.assertTrue(r["kills"] <= lives * n and r["deaths"] <= lives * n and r["best_ap"] <= ap, r)
                 self.assertEqual(n, r["wins"] + r["losses"] + r["draws"], r)
 
     def test_zz_the_server_still_works(self):
