@@ -11,11 +11,12 @@
 #   ... -Trust         -Server without the fingerprint: each copy answers the question about it
 #   ... -Ready         then READY on both and START: the match (-Fight: both pads forward and firing once it starts, so that it ends sooner)
 #   ... -Mouse         with the mouse, for tests of the mouse: each copy's own (--ac4_test_input), never the person's pointer
+#   ... -Exe <ac4.exe> [-GameArgsB <options>]   another build of the game for both copies, and options for B alone (the damaged-data test)
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1152x648 (game area), side by side in the test layout's row (tools\nav.ps1), and need not be in front.
-param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [switch]$Result, [int]$JoinWait = 30, [string]$ViaB = '', [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
+param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [switch]$Result, [int]$JoinWait = 30, [string]$ViaB = '', [string]$Exe = '', [string[]]$GameArgsB = @(), [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
 $root = Split-Path $PSScriptRoot -Parent
-$exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
+if (-not $Exe) { $Exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe" }   # (-Exe: another build of the game, the damaged-data test's, tools\fuzz_build.ps1; -GameArgsB: options for copy B only. $exe is the same variable: PowerShell does not tell capitals apart)
 if ($Phase) {
     $a = [pscustomobject]@{ Id = $(if ($Copy -eq 'A') { $CopyPid } else { 0 }) }; $b = [pscustomobject]@{ Id = $(if ($Copy -eq 'B') { $CopyPid } else { 0 }) }
 # What both copies do alike runs for both at the same time, each copy in a PowerShell of its own (-Phase, called by this script).
@@ -95,6 +96,7 @@ if ($Online -and $Port) { $extraA += "--ac4_online_port=$Port"; $extraB += "--ac
 $same = if ($SameSave) { '/same' } else { '' }
 if ($SameSave) { foreach ($p in 'ac4_prof_a', 'ac4_prof_b') { New-Item -ItemType Directory -Force "$env:USERPROFILE\$p\same" | Out-Null; Copy-Item "$env:USERPROFILE\$p\online.txt" "$env:USERPROFILE\$p\same\" -ErrorAction SilentlyContinue } }
 if ($Online) { $extraB += "--ac4_online_dir=$user/ac4_prof_b$same" }
+$extraB += $GameArgsB
 if ($Online -and $NoForm) { $extraA += '--ac4_online_ask=false'; $extraB += '--ac4_online_ask=false' }
 # -Server host:port#fingerprint: MATCHMAKING. A lists its match on the server (CREATE MATCH), B's QUICK / CUSTOM MATCH takes the server's first match
 # (the server brings the two together, so they listen on every address of this PC). With -NoForm the server setting is used at once, otherwise the form is used.

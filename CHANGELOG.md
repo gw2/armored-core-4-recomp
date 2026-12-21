@@ -12,6 +12,16 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch ac4-fuzz-test)
+
+- Tests: damaged online data is a real test now (`tools\run_tests.ps1 -Fuzz`, `tests\ac4_fuzz_test.ps1`; it was only listed as skipped). Two copies
+  play through ONLINE and the matchmaking server while one damages what it receives, after it was unsealed; neither may crash. It plays a build
+  of its own (`tools\fuzz_build.ps1`, `ac4\out\build\fuzz`); the build for playing has none of it. 2026-12-20, through acmp.duckdns.org over HTTPS:
+  15 of 15 checks (4, 197 and 158 messages damaged; the first match never began (damage in the lobby), the other two played to their end).
+- Tests: with two copies the mute helper quit at once; they were silent only as long as Windows remembered the mute of the same program file.
+- Tests: the buttons a test holds for a match are let go when its controllers are gone; after a match that never began they went on into the
+  menus of the next copies.
+
 ## Not released yet (branch ac4-menu-pause)
 
 - Fixed: menus stood still for 0.3 to 3.4 s as they opened, when the game had put them low in its memory (the title menu, ACSIS, the mission

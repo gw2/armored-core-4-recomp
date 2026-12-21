@@ -21,7 +21,9 @@ $old = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList "-No
 Start-Sleep -Seconds 2
 Check 'the earlier window is there before the run' (@(Windows-Of $status).Count -eq 1 -and -not $old.HasExited) "$(@(Windows-Of $status).Count) found, exited: $($old.HasExited)"
 $env:RUN_TESTS_DIR = $dir
+$env:RUN_TESTS_SKIP = 'fuzz'   # (the fuzz test opens games: listed as skipped, nothing of it runs)
 & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\run_tests.ps1" -Fuzz -NoWindow | Out-Null
+Remove-Item Env:RUN_TESTS_SKIP
 Remove-Item Env:RUN_TESTS_DIR
 Start-Sleep -Seconds 1
 Check 'a run closes the window an earlier run left for the same file' (-not (Get-Process -Id $old.Id -ErrorAction SilentlyContinue)) "pid $($old.Id) still runs"
