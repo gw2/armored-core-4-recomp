@@ -727,7 +727,7 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
 // The versus match's per-frame update (scene, seconds in f1), for the multiplayer tests (ac4_log_state): scene + 52 has 16 bytes for each
 // pilot, the first word its pilot object, whose virtual method +84 answers the AP left (what the game puts in the results, sub_823578D8);
 // the number of pilots is at +0x1F3AC.
-// Every change is told, at most twice a second and always the last: "state: match AP <slot 0> <slot 1>". The tests see by it that shots
+// Every change is told, at most twice a second and always the last two, before a pilot is down and then: "state: match AP <slot 0> <slot 1>". The tests see by it that shots
 // decided the match, on both copies, and not a pilot who left the battlefield. Only read, and only with the setting.
 REX_EXTERN(__imp__sub_824BED28);
 REX_HOOK_RAW(sub_824BED28) {
@@ -755,7 +755,14 @@ REX_HOOK_RAW(sub_824BED28) {
   static std::string s_last;
   static std::chrono::steady_clock::time_point s_told{};
   const auto now = std::chrono::steady_clock::now();
-  if (line == s_last || (!down && now - s_told < std::chrono::milliseconds(500))) return;
+  static std::string s_untold;  // (a change since the last one told: said before the line in which a pilot is down, so what they had left is known)
+  if (line == s_last) return;
+  if (!down && now - s_told < std::chrono::milliseconds(500)) {
+    s_untold = line;
+    return;
+  }
+  if (down && !s_untold.empty() && s_untold != s_last) REXLOG_INFO("[ac4] state: match AP{}", s_untold);
+  s_untold.clear();
   s_last = line;
   s_told = now;
   REXLOG_INFO("[ac4] state: match AP{}", line);

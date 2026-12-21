@@ -6,14 +6,15 @@
 #
 # -Online: the same through ONLINE and the matchmaking server: the first copy's CREATE MATCH puts the match on the server's list as its lobby comes up, for as
 # many players as its RULES are for; the others choose it in CUSTOM MATCH. The server is asked too: how many places the match has there, that nobody
-# is offered it once it is full or begun, and that it is offered again when the host is back in the lobby.
+# is offered it once it is full or begun, that a player who leaves the lobby frees the place for the next one, and that it is offered again when the
+# host is back in the lobby.
 # -Rules 8: TEAM MATCH 8 (begun with four: this PC has room for four copies).
 #
 #   powershell -File tools\run_tests.ps1 -TeamMatch        (this file is run by it: SYSTEM LINK with three copies and with four; ONLINE with three, with
 #                                                           four, and with four in a TEAM MATCH 8)
 #   ... -Players 3|4 [-Online] -Count   prints how many results it gives, and runs nothing
 param([ValidateRange(3, 4)][int]$Players = 4, [switch]$Online, [ValidateSet(4, 8)][int]$Rules = 4, [string]$Server = 'acmp.duckdns.org', [switch]$Count, [int]$Worker = 0, [int]$CopyPid = 0)
-$Declared = if ($Online) { 14 } else { 10 }
+$Declared = if ($Online) { 16 } else { 10 }
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
@@ -92,21 +93,42 @@ try {
         Result "the match is on the server's list for $Rules players" ($on -and $on.max_players -eq $Rules -and $on.players -eq 1) "the list has: $($on | ConvertTo-Json -Compress)"
     }
     # --- the others enter, one after the other ---
+    function Enter-Match([int]$n) {
+        Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n
+        if (-not $Online) { Go '1B78' @('1B8A') 45; return }
+        $lists = @(Select-String -LiteralPath (Log-Of $n) -Pattern 'matchmaking: (\d+) matches listed').Count
+        Go '1B76'; $end = (Get-Date).AddSeconds(20)
+        do { $m = @(Select-String -LiteralPath (Log-Of $n) -Pattern 'matchmaking: (\d+) matches listed'); if ($m.Count -gt $lists) { break }; Start-Sleep -Milliseconds 200 } while ((Get-Date) -lt $end)
+        if ($m.Count -le $lists) { throw "copy ${n}: no list of matches" }
+        if ($m[-1].Matches[0].Groups[1].Value -ne '1') { throw "copy ${n}: other matches are on the server's list now" }
+        Start-Sleep -Milliseconds 1200; Nav-Keys 'space'
+        if (-not (Ac4-WaitFocus @('1B8A') 45)) { throw "copy ${n}: not in the lobby (highlight on $(Ac4-Focus))" }
+    }
+    # What the list says of the match, once it says it (the host tells the server within a second); $want: players, or 0 for "not offered".
+    function Wait-List([int]$want) { $end = (Get-Date).AddSeconds(10); do { $o = On-List; if ($(if ($want) { $o -and $o.players -eq $want } else { -not $o })) { break }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $end); $o }
     $in = @()
-    foreach ($n in $all | Select-Object -Skip 1) { Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n; try {
-            if ($Online) {
-                Go '1B76'; if (-not (Ac4-WaitLog 'matchmaking: \d+ matches listed' 20)) { throw "copy ${n}: no list of matches" }
-                if (-not (Ac4-WaitLog 'overlay: match list, row 0' 10)) { throw "copy ${n}: the list did not come up" }
-                if ((Select-String -LiteralPath (Log-Of $n) -Pattern 'matchmaking: (\d+) matches listed' | Select-Object -Last 1).Matches[0].Groups[1].Value -ne '1') { throw "copy ${n}: other matches are on the server's list now" }
-                Start-Sleep -Milliseconds 600; Nav-Keys 'space'; if (-not (Ac4-WaitFocus @('1B8A') 45)) { throw "copy ${n}: not in the lobby (highlight on $(Ac4-Focus))" }
-            } else { Go '1B78' @('1B8A') 45 }
-            $in += $n; "  copy ${n}: in the lobby" } catch { "  $_" } }
+    foreach ($n in $all | Select-Object -Skip 1) { try { Enter-Match $n; $in += $n; "  copy ${n}: in the lobby" } catch { "  $_" } }
     Start-Sleep -Seconds 2
     Result "all $($Players - 1) others find the match and are in its lobby" ($in.Count -eq $Players - 1) "in: $($in -join ', ')"
     if ($Online) {
-        $on = On-List
-        if ($Players -lt $Rules) { Result "the list shows $Players of $Rules, and still offers the match" ($on -and $on.players -eq $Players) "the list has: $($on | ConvertTo-Json -Compress)" }
-        else { Result 'the match is full, and the list offers it to nobody' (-not $on) "the list has: $($on | ConvertTo-Json -Compress)" }
+        $wants = if ($Players -lt $Rules) { $Players } else { 0 }; $says = if ($wants) { "the list shows $Players of $Rules, and still offers the match" } else { 'the match is full, and the list offers it to nobody' }
+        $on = Wait-List $wants
+        Result $says ([bool]$on -eq [bool]$wants -and (-not $wants -or $on.players -eq $wants)) "the list has: $($on | ConvertTo-Json -Compress)"
+        # --- the last one leaves (RETURN), and comes back ---
+        $n = $Players; Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n
+        Go '1B94'
+        $end = (Get-Date).AddSeconds(25)   # (a question may come up, on CANCEL or NO: its other button is left of it)
+        while ((Ac4-Focus) -notin '1B78', '1B79', '1B58', '1B7A', '1B76', '1B77' -and (Get-Date) -lt $end) { $f = Ac4-Focus; "  copy $n leaves: highlight on $f"; if ($f -in '2', '7') { Nav-Keys 'left'; Start-Sleep -Milliseconds 400 }; if ($f -in '1', '2', '6', '7') { Nav-Keys 'space' }; Start-Sleep -Milliseconds 800 }
+        # (the others are told that somebody has left: OK)
+        foreach ($o in $all | Where-Object { $_ -ne $n }) { Use-Copy $o $id[$o]; $script:Ac4Log = Log-Of $o; if (Ac4-WaitFocus @('1') 4) { Start-Sleep -Milliseconds 500; Go '1' @('1B8A', '1B90', '1B91', '1B94') 10 } }
+        Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n
+        $on = Wait-List ($Players - 1)
+        Result "a player leaves the lobby: the list shows $($Players - 1) of $Rules and offers the place" ($on -and $on.players -eq $Players - 1 -and $on.max_players -eq $Rules) "the list has: $($on | ConvertTo-Json -Compress)"
+        $end = (Get-Date).AddSeconds(30)
+        while ((Ac4-Focus) -notin '1B7A', '1B76', '1B77' -and (Get-Date) -lt $end) { $f = Ac4-Focus; "  copy $n goes back: highlight on $f"; if ($f -in '1B58', '1B59', '1B5B') { Go '1B58' @('1B6C', '1B6D'); Go '1B6D' @('1B7A', '1B76', '1B77') } elseif ($f -in '1B6C', '1B6D', '1B6E', '1B6F') { Go '1B6D' @('1B7A', '1B76', '1B77') } elseif ($f -in '1B78', '1B79') { Nav-Keys 'backspace' }; Start-Sleep -Milliseconds 900 }
+        $back = ''; try { Enter-Match $n } catch { $back = "$_" }
+        $on = Wait-List $wants
+        Result 'and takes it again: the list is as it was before' (-not $back -and [bool]$on -eq [bool]$wants -and (-not $wants -or $on.players -eq $wants)) "$back; the list has: $($on | ConvertTo-Json -Compress)"
     }
     # --- the map (PARABOLIC GROVE, 7 right of DESERT) and the time (3 MIN, one left of 5): each change asks for OK on every copy ---
     foreach ($c in @(@('1B90', 'right', 7), @('1B91', 'left', 1))) {
