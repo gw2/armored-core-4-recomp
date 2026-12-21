@@ -38,7 +38,7 @@ Status values: Not started · Researching · In progress · Done · Dropped.
 **Ticks.** A ticked item has a test in the suite (`tools\run_tests.ps1`) that covers it and passed in its latest run; the test is named
 beside it. `menus: X` is group X of the menu suite. An unticked item that says "built" is in the game but has no such test.
 Latest results used here: the whole suite on 2026-12-20 (19 of 19 passed), and since then `online`, `lan`, `fuzz` and `server-baddata` (2026-12-20) and
-the server tests (2026-12-21), all passed.
+the server tests and `server-hostile` (2026-12-21), all passed.
 Online tests go through acmp.duckdns.org over HTTPS, two copies on one PC.
 **Mouse and keyboard tests** (`-Mouse`, `-Keyboard`) run only when a feature that depends on the mouse or the keyboard is tested.
 
@@ -61,8 +61,7 @@ and owed", of this roadmap or the other game's; this section says when it is don
 "parity".
 
 1. **Decisions:** the two PCs, who and when. (The go for the security re-runs is no longer open: they ran, see "Testing owed".)
-2. **Prove what is already built**, as a player through acmp.duckdns.org: what is left of the security re-runs (a hostile client);
-   two PCs: ONLINE over the internet, SYSTEM LINK on one LAN (the real broadcast), three or more players. The **merge to main** (the
+2. **Prove what is already built**, as a player through acmp.duckdns.org: two PCs: ONLINE over the internet, SYSTEM LINK on one LAN (the real broadcast), three or more players. The **merge to main** (the
    encryption, ONLINE through the server only, the SYSTEM LINK fixes) is done.
    Beside it, waiting on nothing: parity: For Answer catches up with AC4; parity: AC4 catches up with For Answer, then
    parity, both games: menus and settings.
@@ -89,7 +88,8 @@ server (acmp.duckdns.org over HTTPS).
 
 - [x] Security through the NAS, as a player: strangers at a host's port, damaged and replayed match datagrams on the way to the server,
       a match through the server only. Test: `security-strangers`, `security-damage`, `security-replay`, `security-relay`
-- [ ] A hostile client against the server (`tests/https/hostile.py`), through the NAS: not in the suite
+- [x] A hostile client against the server, through the NAS: old TLS and plain HTTP, other pilots' matches, malformed requests, floods, mass
+      sign-ups. Test: `server-hostile` (2026-12-21, 36 of 36)
 - [x] Damaged data inside a match (the "fuzz" test), two copies through the server. Test: `fuzz` (2026-12-20, 15 of 15 in each game)
 - [x] The server refuses damaged and impossible data: a report may say no more than its game allows (AC4: 1 destroyed, 53,660 AP;
       For Answer: 99, 59,178 AP), and a pilot's name must be text. Test: `server-baddata` (2026-12-20, 15 of 15, on the NAS)

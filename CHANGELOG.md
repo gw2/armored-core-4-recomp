@@ -12,6 +12,13 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch server-hostile-test)
+
+- Tests: a hostile client against the running matchmaking server is part of the suite (`tools\run_tests.ps1 -Hostile`, `tests/https/hostile.py`; it was
+  only run by hand). It runs last and alone, after both games' tests. 2026-12-21, through acmp.duckdns.org over HTTPS and UDP: 36 of 36.
+- Tests: its check of mass sign-ups came right after its flood, where every request is refused: it passed whatever the server did. It comes
+  before the flood now and looks for the server's own refusal of sign-ups; the flood is checked against the limit itself (240 in any minute).
+
 ## Not released yet (branch ac4-fuzz-test)
 
 - Tests: damaged online data is a real test now (`tools\run_tests.ps1 -Fuzz`, `tests\ac4_fuzz_test.ps1`; it was only listed as skipped). Two copies

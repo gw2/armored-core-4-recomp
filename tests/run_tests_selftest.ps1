@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 192
+$Declared = 195
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -28,8 +28,8 @@ Check 'every script of tools\ and tests\ parses' $true
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (20: testinput, skipintro-off and security-relay too, as For Answer''s)' ($all.Count -eq 20) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 20)
+Check 'with no switch every test is listed (21: testinput, skipintro-off and security-relay too, as For Answer''s, and server-hostile)' ($all.Count -eq 21) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 21)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'), @('-Online', 'online'),
                     @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'))) {
     $l = @(Run-List @($pair[0]))
@@ -93,7 +93,11 @@ Check '-Server picks the three server tests' ($l.Count -eq 3 -and -not @($l | Wh
 $l = @(Run-List @('-BadData'))
 Check '-BadData sends its bad data to acmp.duckdns.org' ($l.Count -eq 1 -and $l[0] -match 'test_bad_data\.py acmp\.duckdns\.org$') ($l -join ' | ')
 $l = @(Run-List @('-All', '-Only', '^server'))
-Check 'and is not part of -All' ($l.Count -eq 3 -and -not @($l | Where-Object { $_ -match 'bad_data' }).Count) ($l -join ' | ')
+Check 'and is not part of -All' ($l.Count -eq 4 -and -not @($l | Where-Object { $_ -match 'bad_data' }).Count) ($l -join ' | ')
+$l = @(Run-List @('-Hostile'))
+Check '-Hostile plays the hostile client against acmp.duckdns.org' ($l.Count -eq 1 -and $l[0] -match '^server-hostile\s.*tests\\https\\hostile\.py acmp\.duckdns\.org$') ($l -join ' | ')
+Check 'its total is counted without running it' ((@(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Hostile -ShowTotals) -join '') -match '^server-hostile\s+\d+$')
+Check 'and it is put in the queue as the last test, the only one' ((Get-Content $rt -Raw) -match '-Last:\(\[bool\]\$t\.Last\)' -and @(Select-String $rt -Pattern 'Last = \$true').Count -eq 1 -and (Get-Content $rt -Raw) -match "Name = 'server-hostile';[^\r\n]*Last = \`$true")
 $l = @(Run-List @('-Menus'))
 Check 'the menu suite runs without the mouse by default' ($l[0] -match 'menu_suite\.ps1\s*$') ($l -join ' | ')
 $l = @(Run-List @('-Menus', '-Mouse'))
