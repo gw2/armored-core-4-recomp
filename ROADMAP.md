@@ -265,12 +265,12 @@ exposed as settings.
 
 - [x] Decide which of these are in scope:
   - Higher internal resolution (already works through `resolution_scale`)
-  - ~~Anti-aliasing options beyond FXAA~~ (dropped: the prebuilt SDK only has FXAA and the game's MSAA; FidelityFX CAS/FSR is compiled out, and a custom pass would mean patching the presenter)
+  - [ ] Anti-aliasing options beyond FXAA (what it takes: the prebuilt SDK only has FXAA and the game's MSAA; FidelityFX CAS/FSR is compiled out, and a custom pass would mean patching the presenter)
   - Anisotropic texture filtering
   - ~~Ultrawide HUD and menu placement~~ (checked: fine; menus stay 16:9)
   - ~~Field-of-view control~~ (done in 0.4.0)
   - ~~Frame rate: unlocking or stabilising it~~ (done in 0.4.1: FRAME RATE row; 0.4.2: menus and videos held to 60, high rate only in missions)
-  - ~~Better upscaling of the 720p movies~~ (dropped: small gain, and the scaler is inside the prebuilt SDK)
+  - [ ] Better upscaling of the 720p movies (what it takes: small gain, and the scaler is inside the prebuilt SDK)
 - [x] Fix or explain the "Resolve region is empty" draw errors (explained, see the backlog entry)
 - [x] Each chosen enhancement gets a setting and a default
 
