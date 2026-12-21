@@ -19,6 +19,8 @@
 #                 (tests\ac4_startup_test.ps1)
 #     -Display    fullscreen (for some 15 s), F11 and F10, 16:9 movies and menus on an ultrawide setting, the menus' cache (tests\ac4_display_test.ps1)
 #     -MatchList  CUSTOM MATCH's list with the pad, the mouse and its wheel, and the keyboard: rows, REFRESH, BACK, JOIN (tests\ac4_match_list_test.ps1)
+#     -OwnBoard   the port's own leaderboard list (ac4_native_board = false): the rows with pad, wheel, mouse and keyboard, and a pilot's page
+#                 (tests\ac4_own_board_test.ps1)
 #     -Draw       a match that ends in a draw, reported by both copies and counted by the server (tests\ac4_draw_test.ps1)
 #     -CleanBuild the port built from a clean folder by the README's steps, as a release, and played past the title menu (tests\ac4_clean_build_test.ps1).
 #                 Only when asked for, not with -All: it builds everything, on all processors, which would slow the game tests beside it
@@ -52,7 +54,7 @@
 #
 # Every game copy these tests start listens to a private controller of its own (tools\pads.ps1, --ac4_test_pad; Windows has none), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
-param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$MatchList, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
+param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$MatchList, [switch]$OwnBoard, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
       [switch]$Https, [switch]$Server, [switch]$BadData, [switch]$Hostile, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
@@ -114,6 +116,7 @@ $tests = @(
     @{ Name = 'display'; Row = 'Core'; On = $Display; File = 'tests\ac4_display_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_display_test.ps1' } }
     @{ Name = 'online'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-NoForm', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
     @{ Name = 'match-list'; Row = 'Multiplayer'; On = $MatchList; File = 'tests\ac4_match_list_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_match_list_test.ps1' } }
+    @{ Name = 'own-board'; Row = 'Multiplayer'; On = $OwnBoard; File = 'tests\ac4_own_board_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_own_board_test.ps1' } }
     @{ Name = 'draw'; Row = 'Multiplayer'; On = $Draw; File = 'tests\ac4_draw_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_draw_test.ps1' } }
     @{ Name = 'cleanbuild'; Row = 'Core'; On = $CleanBuild; Asked = $true; File = 'tests\ac4_clean_build_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_clean_build_test.ps1' } }
     @{ Name = 'lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
@@ -136,7 +139,7 @@ $tests = @(
     # (Last: after everything else in the queue, and alone: it uses up what the server gives this PC's address)
     @{ Name = 'server-hostile'; Row = 'Server'; On = $Hostile; Last = $true; File = 'tests\https\hostile.py'; Args = @($ServerName); Key = 'server'; Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tests\https\hostile.py' @('--count') } }
 )
-$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Startup -or $Display -or $MatchList -or $Draw -or $CleanBuild -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server -or $BadData -or $Hostile
+$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Startup -or $Display -or $MatchList -or $OwnBoard -or $Draw -or $CleanBuild -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server -or $BadData -or $Hostile
 $run = @($tests | Where-Object { ($_.On -or (-not $_.Asked -and ($All -or -not $picked))) -and (-not $Only -or $_.Name -match $Only) })
 # --- the menu suite: Short or Full (tools\menu_scope.ps1) ---
 # The menu code and the menu test files: a branch that changes any of them (vs main) plays the Full suite.

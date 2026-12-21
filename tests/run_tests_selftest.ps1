@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 202
+$Declared = 203
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -37,10 +37,10 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (25: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, match-list, draw and server-hostile)' ($all.Count -eq 25) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 25)
+Check 'with no switch every test is listed (26: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, match-list, own-board, draw and server-hostile)' ($all.Count -eq 26) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 26)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'), @('-Online', 'online'),
-                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-MatchList', 'match-list'), @('-Draw', 'draw'), @('-CleanBuild', 'cleanbuild'))) {
+                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-MatchList', 'match-list'), @('-OwnBoard', 'own-board'), @('-Draw', 'draw'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
     Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
 }

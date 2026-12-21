@@ -9,7 +9,7 @@
 #   powershell -File tools\run_tests.ps1 -Display        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([switch]$Count)
-$Declared = 15
+$Declared = 16
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $env:NAV_COPY) { $env:NAV_COPY = 'display' }
@@ -74,6 +74,8 @@ try {
     Nav-Keys 'left'; Start-Sleep -Seconds 1; Nav-Keys 'space'
     $on = Ac4-WaitLog 'picture: gameplay' 90
     Result 'a mission starts' $on "highlight on $(Ac4-Focus)"
+    $brief = 'movie open: caller=\w+ .*brf_\w+\.wmv.*pillarbox on'
+    Result 'its briefing movie is shown in 16:9, with bars at the sides' ((Shown-At $brief) -eq '1280x720') (Shown-At $brief)
     $s = Wait-Shown '1720x720' 20
     Result 'the mission fills the whole width (1720x720)' ($s -eq '1720x720') $s
     $l = @(Get-Content $env:NAV_LOG); $bad = @(); $shown = ''

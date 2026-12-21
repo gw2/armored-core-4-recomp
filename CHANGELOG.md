@@ -14,6 +14,16 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 
 ## Not released yet (branch server-hostile-test)
 
+- Fixed: with a network that never answers, the download of the regulation file (and of the controller list) was given up after 8 seconds, not
+  the 5 it is limited to: the limit was watched only once the server had begun to answer. It holds from the first connection on now.
+- Tests for what was built but had none, all through the real menus, ONLINE through acmp.duckdns.org: `-Startup` (a new player's first starts: the
+  folder in Saved Games, a settings file to repair, the downloads, a dead network, a save, the ONLINE title strip), `-Display` (borderless
+  fullscreen, F11, F10, 16:9 movies and menus, a mission in full width, `cache:\`), `-MatchList` (CUSTOM MATCH with the pad, the wheel, the mouse and
+  the keyboard), `-Draw` (3 minutes, counted by the server), `-OwnBoard` (our own leaderboard list and a pilot's page), `-CleanBuild` (a release
+  built from a clean folder and played); menu cases for the ranking's rows, TRADE's notice, the regulation kept, no storage device options.
+- Tests: "an option kept after a restart" set AUTO-BOOST to ON, which the test save has anyway: it could not fail. It sets OFF now, and saves.
+- Known: the regulation chosen in SYSTEM: REGULATIONS is part of the save. OK alone keeps it until the game is closed; SAVE GAME writes it.
+- The log says more with `ac4_log_state`: the ranking's row, the font of our own screens; and always how wide the picture is shown.
 - Tests: a hostile client against the running matchmaking server is part of the suite (`tools\run_tests.ps1 -Hostile`, `tests/https/hostile.py`; it was
   only run by hand). It runs last and alone, after both games' tests. 2026-12-21, through acmp.duckdns.org over HTTPS and UDP: 36 of 36.
 - Tests: its check of mass sign-ups came right after its flood, where every request is refused: it passed whatever the server did. It comes

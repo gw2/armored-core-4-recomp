@@ -178,9 +178,9 @@ together. The modding framework is 0.7.
 
 - [x] Recompile `default.xex`, boot, intro, title, save and load. Test: `skipintro-off`, `menus: player paths: save, delete, load`
 - [x] Tutorial and first mission playable. Test: `menus: ACSIS menu: TUTORIAL`, `menus: player paths: a mission started`
-- [ ] Borderless fullscreen with ultrawide support (built, no test)
-- [ ] 16:9 pillarboxing for full-screen movies (built, no test)
-- [ ] `cache:\` device, quit and fullscreen keys (built, no test)
+- [x] Borderless fullscreen with ultrawide support. Test: `display`
+- [x] 16:9 pillarboxing for full-screen movies. Test: `display`
+- [x] `cache:\` device, quit and fullscreen keys. Test: `display`
 - [x] Regulation files 1.00 – 1.60 fetched at launch, with on-screen notice. Test: `menus: SYSTEM: REGULATIONS: lowest and highest values` (the versions; not the notice)
 - [x] Xbox Live regulation prompt skipped. Test: `skipintro` (START goes straight to the title menu)
 - [ ] Local git repository and version number (done, nothing to test)
@@ -193,11 +193,11 @@ Goal: everything the player owns lives under one folder named
 - [ ] Decide the exact location (decided, nothing to test): Windows' own Saved Games folder,
       `C:\Users\<name>\Saved Games\Armored Core 4` (the `FOLDERID_SavedGames`
       known folder, so it follows the user if they relocate it)
-- [ ] Point the user data root (saves, profile, achievements, shader cache) at the new folder (built, no test)
+- [x] Point the user data root (saves, profile, achievements, shader cache) at the new folder. Test: `startup`
 - [ ] Old data in `Documents\ac4`: not migrated, by decision. The old folder was deleted (sent to the Recycle Bin) and saves start fresh (nothing to test)
-- [ ] Keep the downloaded regulation file in the new folder (`regulations\regulation.bin`), leaving `game\param\regulation.bin` as shipped on the disc (built, no test)
+- [x] Keep the downloaded regulation file in the new folder (`regulations\regulation.bin`), leaving `game\param\regulation.bin` as shipped on the disc. Test: `startup`
 - [x] Confirmed in game: all regulations appear with the disc file back to 1.00 (the redirect swaps the file's entry in the mounted game folder). Test: `menus: SYSTEM: REGULATIONS: lowest and highest values`
-- [ ] Move `ac4.toml` there, and default logs to `logs\` in the same folder (a `log_file` setting still overrides the log location) (built, no test)
+- [x] Move `ac4.toml` there, and default logs to `logs\` in the same folder (a `log_file` setting still overrides the log location) Test: `startup`
 
 Feasibility: straightforward. The SDK already lets the app choose these paths;
 the regulation redirect needs a small file-path hook.
@@ -301,7 +301,7 @@ ONLINE:
 
 - [x] 0.5.1: the "Xbox Live" button of the MULTIPLAYER menu is ONLINE: lit, with its own help text; it goes on to the SYSTEM LINK screen, and the lobby calls the match ONLINE MATCH. Until 0.5.41 it could also connect directly to a host's IP address or DNS name (empty = host). Test: `menus: Title menu and MULTIPLAYER`, `online`
 - [x] 0.5.42: direct connection by IP address or DNS name is removed: the form asks for the SERVER only, and the network code refuses any copy the server did not bring. Test: `tunnel`, `security-strangers`
-- [ ] 0.5.4: the ONLINE menu's title strip reads ONLINE (the picture in match.xpr is rebuilt at install time); RANKED MATCH and TRADE say they are not available, and so did LEADERBOARDS until 0.5.9 (built; only RANKED MATCH's notice has a test, `menus: Title menu and MULTIPLAYER`)
+- [x] 0.5.4: the ONLINE menu's title strip reads ONLINE (the picture in match.xpr is rebuilt at install time); RANKED MATCH and TRADE say they are not available, and so did LEADERBOARDS until 0.5.9. Test: `startup` (the strip), `menus: Title menu and MULTIPLAYER`, `menus: pad: LEADERBOARDS` (the notices)
 - [x] 0.5.0: a full match between two copies on one PC (first on 2026-12-05, ONLINE, PARABOLIC GROVE): damage crosses, YOU LOSE / MATCH RESULTS agree on both copies, OK returns to the lobby (mouse fixed in 0.5.30). "Copy B draws its AC black" is not a bug: the black AC is copy A's YODA, whose paint is black in the garage too. Test: `online` (the match and its result; not the way back to the lobby)
 - [x] 0.5.37: ONLINE through one UDP port (`tunnel.h`). Test: `online`, `tunnel`
 - [ ] 0.5.37: players who joined reach each other through the host: written, but in this game never tried with three players
@@ -309,7 +309,7 @@ ONLINE:
 - [x] 0.5.41: peer-to-peer matchmaking without port forwarding (finding matches over the internet, NAT traversal; `relay_core.h`, `server/ac4_relay.py`): on simulated routers, and whole matches through the NAS, direct and passed on by the server. Test: `tunnel`, `server-relay`, `online`, `security-relay`
 - [x] 0.5.5: matchmaking + leaderboard server (`server/ac4_server.py`): listings with heartbeat, results counted when both players agree. Test: `server`
 - [x] 0.5.6: the game's side of matchmaking: server address in the form, QUICK / CUSTOM MATCH join the server's first match, the host lists its match and heartbeats, joining registers (the MATCHMAKING row went in 0.5.42: a match is always listed). Test: `online`
-- [ ] 0.5.7: a list of matches to choose from (CUSTOM MATCH): JOIN / REFRESH / BACK, mouse, pad and keyboard (built, watched with the mouse, no test)
+- [x] 0.5.7: a list of matches to choose from (CUSTOM MATCH): JOIN / REFRESH / BACK, mouse, pad and keyboard. Test: `match-list`
 - [x] 0.5.8: a join fills the listing on the server (2 / 2, off the list). Test: `server`
 - [ ] A joiner who leaves does not reopen the slot, and the host's match start is not reported
 - [x] 0.5.9: LEADERBOARDS screen from the server; the server keeps win / loss / draw and the result screen's numbers (kills, deaths, time, AP). Test: `menus: pad: LEADERBOARDS`, `server`
@@ -318,13 +318,13 @@ ONLINE:
 - [ ] 0.5.12: wheel scrolls the match list and LEADERBOARDS (built, watched with 12 pilots, no test)
 - [x] 0.5.13: kills / deaths from the result screen's AP 0 (1 VS 1); PARABOLIC GROVE is a map where two copies fight (hold_pad.ps1). Test: `online`
 - [ ] 0.5.14: per-pilot history (GET /v1/pilots/<name>) and a pilot page in the game: choose a LEADERBOARDS row (built, watched with the mouse and the pad; deployed; only the server's half has a test, `server`)
-- [ ] 0.5.15: a draw seen in the game: two copies on a default profile (same preset AC, 45670 AP each, 3 MIN, pad idle) ended 3:00 with DRAW on both result screens (both records carry the 0x37 flag); the hook now reports "draw" (it said "loss" before); A's draw report reached the server ("waiting for the other player") (built; only the server's half has a test, `server`)
-- [ ] Watch a draw COUNTED on the server, both copies joined through the server; then check the leaderboard's draws column and the pilot page (a DRAW row)
+- [x] 0.5.15: a draw seen in the game: two copies on a default profile (same preset AC, 45670 AP each, 3 MIN, pad idle) ended 3:00 with DRAW on both result screens (both records carry the 0x37 flag); the hook now reports "draw" (it said "loss" before); A's draw report reached the server ("waiting for the other player") Test: `draw` (2026-12-21, 8 of 8, counted by the server)
+- [x] Watch a draw COUNTED on the server, both copies joined through the server; then check the leaderboard's draws column and the pilot page (a DRAW row). Test: `draw`, `own-board` (the page)
 - [ ] Team matches (kills above 1); a rematch in the same lobby is not reported; the game's own RankingBoard / vsresult layouts fed by the server's data (stats enumerators)
 - [x] 0.5.16: the game's own LEADERBOARDS screen shows the server's ranking (now the default; `--ac4_native_board=false` gives the ImGui list with the pilot page): the game's RankingBoard opens through its container scene, and the Xbox Live statistics calls are taken over: the board's queued requests are run by our tick (the request NODE's update, not the request), the stats enumerators by rank / by player (sub_8258B160 / sub_8258B1C0) and XamEnumerate (sub_829B2C78) answer from /v1/leaderboard in the XUSER_STATS_READ_RESULTS layout, the reader is told each request finished (message 0x20 to sub_824CAFB8), and the first page is asked for with sub_824C8910. Watched: PilotB 1052, Raven 1024, Stinger 1000, Nightfall 976, PilotA 948 in the game's font. Test: `menus: pad: LEADERBOARDS`
-- [ ] Native board: pad up/down moves the highlight, scrolling works past five rows (30 fake rows: the up arrow shows, ranks run to 21, scroll bar moves), B returns to MULTIPLAYER; A on a row does nothing (no pilot page) (built, watched; only opening it and B have a test)
+- [x] Native board: pad up/down moves the highlight, scrolling works past five rows (30 fake rows: the up arrow shows, ranks run to 21, scroll bar moves), B returns to MULTIPLAYER; A on a row does nothing (no pilot page) Test: `menus: pad: LEADERBOARDS`
 - [ ] Native board, left over: the mouse does nothing on it (no mouse mapping for these rows), X (SHOW GAMER CARD) untried, A on a row (the game's RankingDetail, needs the same takeover)
-- [ ] 0.5.17: the on-screen keyboard, the connect and host forms, the match list, the leaderboard list and the pilot page (our overlay) are drawn with the game's own font (built, no test): ac4_e1 from bind\us\app.000/.001 (tools/app_extract.py lists / extracts those files; the glyph table is the .ccm, the atlas a DXT5 texture), read from the game folder at run time (nothing of it in the repository), made a texture through the SDK's immediate drawer. If the font cannot be loaded the overlay falls back to ImGui's font
+- [x] 0.5.17: the on-screen keyboard, the connect and host forms, the match list, the leaderboard list and the pilot page (our overlay) are drawn with the game's own font : ac4_e1 from bind\us\app.000/.001 (tools/app_extract.py lists / extracts those files; the glyph table is the .ccm, the atlas a DXT5 texture), read from the game folder at run time (nothing of it in the repository), made a texture through the SDK's immediate drawer. If the font cannot be loaded the overlay falls back to ImGui's font. Test: `match-list`, `own-board`, `menus: Title menu and MULTIPLAYER`
 - [ ] Research: what the game's online mode needs from Xbox Live (sign-in, sessions, matchmaking, NAT, voice) and what the SDK already provides for networking
 - [ ] Both players forced onto the same regulation version
 - [ ] Stand in for the Live services the lobby depends on if they turn out to be needed (profile sign-in, "latest regulations" gate)
@@ -361,12 +361,12 @@ Besides the milestones above, 1.0 needs:
 
 - [ ] The whole campaign played through on the port without a blocking bug
 - [ ] All videos checked (briefings, chapters, ending, videos inside menus)
-- [ ] A build that runs from a clean folder with only the player's own game files (built: 0.5.31, a fresh clone on this PC, up to the title menu; not tried on a second PC; no test)
-- [ ] Build scripts with no machine-specific paths (built: configure.bat, build.bat; some test tools still name this PC's folders; no test)
-- [ ] Release build configuration verified (0.5.31: builds and reaches the title menu; nothing past it, and the menu suite has not been run on it)
+- [x] A build that runs from a clean folder with only the player's own game files (not tried on a second PC). Test: `cleanbuild` (2026-12-21)
+- [x] Build scripts with no machine-specific paths. Test: `selftest` (no file of the repository names a folder of this PC), `cleanbuild`
+- [x] Release build configuration verified: past the title menu, a save loaded, SYSTEM, a mission (the menu suite has not been run on it). Test: `cleanbuild`
 - [ ] Player-facing instructions (written: PLAYING.md; nothing to test)
 - [ ] Licensing: AC4 downloads a regulation file from archive.org by default, from an upload by a third party; not decided yet
-- [ ] Three lines in the changelog still contain a personal folder path
+- [x] No file of the repository contains a personal folder path (three lines of the changelog did). Test: `selftest`
 - [ ] The very last thing before 1.0: hide the F-key developer overlays by default (left over from 0.3)
 
 ## Minor backlog
@@ -378,22 +378,22 @@ Graphics:
 - [ ] Anti-aliasing options beyond FXAA (what it takes: the prebuilt SDK only has FXAA and the game's MSAA; FidelityFX CAS/FSR is compiled out, and a custom pass would mean patching the presenter)
 - [ ] Better upscaling of the 720p movies (what it takes: small gain, and the scaler is inside the prebuilt SDK)
 - [ ] Investigate enemies disappearing at a distance (shelved, see "Notes: distant enemies disappearing" below)
-- [ ] Check briefing and chapter videos pillarbox correctly (they didn't; fixed; no test)
-- [ ] Show menus in 16:9 with bars at the sides, like the movies; only gameplay should fill an ultrawide display (gameplay = the player HUD exists) (built, no test)
+- [x] Check briefing and chapter videos pillarbox correctly (they didn't; fixed) Test: `display` (the opening movie and a mission's briefing; no chapter video is played in it)
+- [x] Show menus in 16:9 with bars at the sides, like the movies; only gameplay should fill an ultrawide display (gameplay = the player HUD exists) Test: `display`
 - [ ] Investigate the graphics errors (`Resolve region is empty`, `PM4_DRAW_INDX_2 ... Failed in backend`) (done, nothing to test): they are rare, not logged every session. The only record is two pairs 84 ms apart in one session on 2026-11-11 (a 3-vertex rectangle-list draw in an EDRAM copy mode with an empty resolve region), during a mission, before the picture-shape changes of 0.3. None in the logs I could check since (several sessions on 2026-11-12, including missions). No visible effect was ever seen. If they come back, compare the log time with `[ac4] picture:` lines: the picture width changes when a mission starts or ends, which is the likely trigger
 
 Settings, saves and start:
 
-- [ ] Timeout on the regulation download so a bad connection can't stall the launch (5 s, runs in parallel with the launch) (built, no test)
-- [ ] Confirm a selected regulation stays selected after a restart (confirmed with 1.60; no test)
-- [ ] Stop the settings overlay writing backslash paths that break `ac4.toml` (repaired at launch; no test)
-- [ ] Remove the storage device options (CHANGE STORAGE hints, CHANGE SCHEMATIC / PAINT DATA STORAGE in GAME OPTIONS); there is only ever one device on PC (built, no test)
-- [ ] Investigate `MmAllocatePhysicalMemoryEx: bad protection bits` at startup (fixed; needs a mission played to confirm; no test)
+- [x] Timeout on the regulation download so a bad connection can't stall the launch (5 s, runs in parallel with the launch) Test: `startup` (2026-12-21: a server that never answered held it 8 s; fixed)
+- [x] Confirm a selected regulation stays selected after a restart: the choice is part of the save, SAVE GAME writes it (until 2026-12-21 this was confirmed with 1.60 only, which every start has) Test: `menus: player paths: the regulation version kept after a restart`
+- [x] Stop the settings overlay writing backslash paths that break `ac4.toml` (repaired at launch) Test: `startup`
+- [x] Remove the storage device options (CHANGE STORAGE hints, CHANGE SCHEMATIC / PAINT DATA STORAGE in GAME OPTIONS); there is only ever one device on PC. Test: `menus: SYSTEM: no storage device options`
+- [x] Investigate `MmAllocatePhysicalMemoryEx: bad protection bits` at startup (fixed) Test: `startup`, `menus: player paths: a mission started`
 - [ ] Re-test the entries removed from `ac4_functions.toml` if a "missing function" crash appears
 
 Controllers:
 
-- [ ] Controller mapping for pads SDL doesn't recognise (mapping list downloaded on first launch) (built, no test)
+- [x] Controller mapping for pads SDL doesn't recognise (mapping list downloaded on first launch) Test: `startup` (the list is downloaded and its mappings loaded; no such pad was at hand)
 - [ ] Controller kept in the background for non-Xbox pads (needs a custom input driver; the SDL driver clears its pads when the window loses focus)
 
 Mouse and keyboard (their tests run only when a feature that depends on the mouse or the keyboard is tested):

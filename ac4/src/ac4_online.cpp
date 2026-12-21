@@ -457,7 +457,10 @@ void ShowPilot(std::string name, int row, int rank) {
         ps.recent.push_back(m);
       }
     }
-    REXLOG_INFO("[ac4] online: pilot {}: {} recent matches{}{}", name, ps.recent.size(), note.empty() ? "" : ": ", note);
+    std::string recent;
+    for (const Ac4PilotMatch& m : ps.recent) recent += (recent.empty() ? " (" : " ") + m.outcome;
+    REXLOG_INFO("[ac4] online: pilot {}: rating {}, {} won, {} lost, {} drawn; {} recent matches{}{}{}", name, ps.total.rating, ps.total.wins, ps.total.losses,
+                ps.total.draws, ps.recent.size(), recent.empty() ? "" : recent + ")", note.empty() ? "" : ": ", note);
     if (!Ac4PilotRequest(ps, note, [row](int) { ShowBoard(row); })) REXLOG_INFO("[ac4] online: the pilot screen is busy");
   }).detach();
 }
