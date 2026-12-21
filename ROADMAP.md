@@ -27,7 +27,7 @@ different order, the next one done simply takes the next MAJOR number.
 |---|---|---|
 | 0.1 | Playable base port | Done |
 | 0.2 | Saves and regulations in the user's Saved Games folder | Done |
-| 0.3 | In-game graphics and video settings (no F-key overlays) | Done (hiding the overlays: under "Parity") |
+| 0.3 | In-game graphics and video settings (no F-key overlays) | Done (hiding the overlays: the last item under "Road to 1.0") |
 | 0.4 | Graphical enhancements | Done (two more ideas are in the backlog) |
 | 0.5 | Multiplayer | In progress: SYSTEM LINK, ONLINE through the matchmaking server over HTTPS (encrypted, no port forwarding) and leaderboards work between two copies on one PC. Untested: two real PCs, the internet, three or more players |
 | 0.7 | Modding framework (0.6.0 is both games' release at parity) | Not started (stretch) |
@@ -77,6 +77,7 @@ and owed", of this roadmap or the other game's; this section says when it is don
    whole test list on the release versions, as a player, and **both games 0.6.0 together** (then every release bumps both alike).
 7. **Last:** the flow chart of every menu in both games; after it, 0.7 modding framework; far future: the leaderboard
    name from Steam.
+8. **The very last thing before 1.0:** hide the F-key developer overlays by default, in both games.
 
 ## Planned and owed (checked 2026-12-21)
 
@@ -160,7 +161,6 @@ Both, so that the two stay alike from then on:
 - [ ] An idea, not a required step: one shared core for both ports (input, performance overlay, relaunch, user data, crash log
       and notices), with a module of its own in each game for that game's differences. Most of it is shared already, except where the
       games differ: the network code is the same files in both, the rest separate copies
-- [ ] Hide the F-key developer overlays by default (left over from 0.3)
 - [ ] Decide the defaults of the logo and intro skips for the release (`ac4_skip_logos` / `acfa_skip_logos`, on for now while testing;
       `ac4_skip_intro` / `acfa_skip_intro`, off). The logos are part of the original games, so a release should play them unless the
       player turns the skip on
@@ -367,6 +367,7 @@ Besides the milestones above, 1.0 needs:
 - [ ] Player-facing instructions (written: PLAYING.md; nothing to test)
 - [ ] Licensing: AC4 downloads a regulation file from archive.org by default, from an upload by a third party; not decided yet
 - [ ] Three lines in the changelog still contain a personal folder path
+- [ ] The very last thing before 1.0: hide the F-key developer overlays by default (left over from 0.3)
 
 ## Minor backlog
 
