@@ -84,7 +84,7 @@ Known gap of the menu suite on the pad (2026-12-15): the D-pad steps do not reac
 | The first starts of a new player: folder, downloads, settings repair | `tools\run_tests.ps1 -Startup` | the game, the internet |
 | Fullscreen, F10 / F11, 16:9 movies and menus on an ultrawide setting | `tools\run_tests.ps1 -Display` (some 15 s of fullscreen) | the game |
 | CUSTOM MATCH's list, a draw, our own leaderboard list with the pilot's page | `tools\run_tests.ps1 -MatchList -Draw -OwnBoard` | the game, the matchmaking server |
-| SYSTEM LINK with three and with four players: TEAM MATCH 4 | `tools\run_tests.ps1 -TeamMatch` | the game, the test LAN with 10.250.0.1 to .4 |
+| Three and four players: TEAM MATCH 4 by SYSTEM LINK and ONLINE, four in a TEAM MATCH 8 ONLINE | `tools\run_tests.ps1 -TeamMatch` | the game, the test LAN with 10.250.0.1 to .4, the matchmaking server |
 | The port built from nothing but the repository, the game and the SDK | `tools\run_tests.ps1 -CleanBuild` | Visual Studio, the SDK; all processors for some minutes |
 | Starting at the title screen (`ac4_skip_intro`) | `tools\skip_intro_test.ps1` | the game (its controller is a private one, not in Windows) |
 | Two copies on one PC | `tools\mp2.ps1 -Online -NoForm -Ready` | the game (its controllers are private ones, not in Windows; the mouse stays yours) |

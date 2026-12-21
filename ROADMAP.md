@@ -95,7 +95,9 @@ server (acmp.duckdns.org over HTTPS).
       For Answer: 99, 59,178 AP), and a pilot's name must be text. Test: `server-baddata` (2026-12-20, 15 of 15, on the NAS)
 - [ ] ONLINE between two PCs on two internet connections, through the server; nobody forwards a port or uses a VPN
 - [ ] SYSTEM LINK between two real PCs on one LAN (the real broadcast), a full match
-- [ ] Three or more players: ONLINE (every match is listed for two, a third cannot join)
+- [x] Three and four players ONLINE, through the server: a match has the places its RULES are for (2, 4 or 8). Test: `online-3`, `online-4`,
+      `online-4of8` (2026-12-21, 16 of 16 each)
+- [ ] More than four players: a TEAM MATCH 8 with eight (this PC has room for four copies)
 - [x] Three and four players over SYSTEM LINK on the test LAN: TEAM MATCH 4 to its end, also begun with one player missing. Test: `team-3`, `team-4`
 - [ ] The whole test list again on the versions to be released (every feature, every menu option)
 - [ ] Automated test runs on the PC the ports are made on
@@ -305,7 +307,7 @@ ONLINE:
 - [x] 0.5.4: the ONLINE menu's title strip reads ONLINE (the picture in match.xpr is rebuilt at install time); RANKED MATCH and TRADE say they are not available, and so did LEADERBOARDS until 0.5.9. Test: `startup` (the strip), `menus: Title menu and MULTIPLAYER`, `menus: pad: LEADERBOARDS` (the notices)
 - [x] 0.5.0: a full match between two copies on one PC (first on 2026-12-05, ONLINE, PARABOLIC GROVE): damage crosses, YOU LOSE / MATCH RESULTS agree on both copies, OK returns to the lobby (mouse fixed in 0.5.30). "Copy B draws its AC black" is not a bug: the black AC is copy A's YODA, whose paint is black in the garage too. Test: `online` (the match and its result; not the way back to the lobby)
 - [x] 0.5.37: ONLINE through one UDP port (`tunnel.h`). Test: `online`, `tunnel`
-- [ ] 0.5.37: players who joined reach each other through the host: written, but in this game never tried with three players
+- [x] 0.5.37: players who joined reach each other through the host: the matches of three and four fight to their end with the same result on every copy. Test: `online-3`, `online-4`
 - [x] 0.5.41: the matchmaking server over HTTPS, with three kinds of certificate: runs on the project's NAS; a whole match through it. Test: `online`, `https`, `server-https`
 - [x] 0.5.41: peer-to-peer matchmaking without port forwarding (finding matches over the internet, NAT traversal; `relay_core.h`, `server/ac4_relay.py`): on simulated routers, and whole matches through the NAS, direct and passed on by the server. Test: `tunnel`, `server-relay`, `online`, `security-relay`
 - [x] 0.5.5: matchmaking + leaderboard server (`server/ac4_server.py`): listings with heartbeat, results counted when both players agree. Test: `server`

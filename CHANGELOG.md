@@ -21,9 +21,15 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   fullscreen, F11, F10, 16:9 movies and menus, a mission in full width, `cache:\`), `-MatchList` (CUSTOM MATCH with the pad, the wheel, the mouse and
   the keyboard), `-Draw` (3 minutes, counted by the server), `-OwnBoard` (our own leaderboard list and a pilot's page), `-CleanBuild` (a release
   built from a clean folder and played); menu cases for the ranking's rows, TRADE's notice, the regulation kept, no storage device options.
+- ONLINE takes as many players as SYSTEM LINK: a match is on the server's list for the players its RULES are for, 2, 4 or 8. Every match was listed
+  for two, and before the host had chosen its RULES; it is listed as its lobby comes up now. While it is played it is offered to nobody.
+- The CUSTOM MATCH list shows who is really in the lobby. The number only went up: who left still counted, and kept the place. The host's game
+  tells the server how many it has, and the server (`ac4_server.py`) believes it; a host that tells nothing, an older game, is counted as before.
+- Tested 2026-12-21 through acmp.duckdns.org, copies on one PC: three and four players in a TEAM MATCH 4 and four in a TEAM MATCH 8, one leaving the
+  lobby and coming back, each to its end with the same result on every copy. Only 1 VS 1 is reported to the ranking, as before.
 - SYSTEM LINK with more than two players was tried for the first time, 2026-12-21, on the test LAN of one PC: three and four copies in a TEAM
   MATCH 4 (`-TeamMatch`), each to its end with the same result on every copy. With one player missing the game asks whether to begin without.
-  TEAM MATCH 8, and more than two players ONLINE, are not tried.
+  More than four players are not tried.
 - Tests: "an option kept after a restart" set AUTO-BOOST to ON, which the test save has anyway: it could not fail. It sets OFF now, and saves.
 - Known: the regulation chosen in SYSTEM: REGULATIONS is part of the save. OK alone keeps it until the game is closed; SAVE GAME writes it.
 - The log says more with `ac4_log_state`: the ranking's row, the font of our own screens; and always how wide the picture is shown.
