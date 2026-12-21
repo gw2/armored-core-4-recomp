@@ -42,7 +42,6 @@ REXCVAR_DECLARE(int32_t, ac4_regulations_timeout);
 
 REXCVAR_DEFINE_BOOL(ac4_background_input, true, "AC4",
                     "Keep reading the controllers when the game window is not the active window (Xbox pads and the others alike)");
-                    "Both input backends");
 
 REXCVAR_DEFINE_BOOL(ac4_keyboard_only, false, "AC4",
                     "Ignore controllers: only the keyboard and mouse control the game (needs mnk_mode). "
