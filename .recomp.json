@@ -1,0 +1,17 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Armored Core 4",
+  "wikidata": "Q2707847",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "original": { "region": "USA" },
+  "project": "Armored Core 4 – Windows recompilation",
+  "targets": ["Windows"],
+  "toolchain": "Rexglue",
+  "approach": "PowerPC code statically recompiled to C++ with the ReXGlue SDK",
+  "started": "2026-11-11",
+  "links": [
+    { "label": "How to play", "url": "https://github.com/gw2/armored-core-4-recomp/blob/main/PLAYING.md" },
+    { "label": "Changelog", "url": "https://github.com/gw2/armored-core-4-recomp/blob/main/CHANGELOG.md" }
+  ]
+}
