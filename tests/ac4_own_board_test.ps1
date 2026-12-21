@@ -30,7 +30,7 @@ try {
     $board = @(Invoke-RestMethod -Uri "https://$Server/v1/leaderboard?limit=50&game=ac4" -TimeoutSec 15 | ForEach-Object { $_ })
     Remove-Item $env:NAV_LOG -ErrorAction SilentlyContinue
     $env:NAV_ONLINE_KEY = "$env:USERPROFILE\ac4_team_online\1\online_key.txt"   # (the pilot this copy signs in as is kept, not signed up anew each time)
-    Nav-Launch @("--ac4_native_board=$(if ($Native) { 'true' } else { 'false' })", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_test_$env:NAV_COPY", "--log_file=$($env:NAV_LOG -replace '\\', '/')", '--ac4_log_state=true', '--ac4_log_mouse_menu=true')
+    Nav-Launch @("--ac4_native_board=$(if ($Native) { 'true' } else { 'false' })", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_test_$env:NAV_COPY", "--log_file=$($env:NAV_LOG -replace '\\', '/')", '--ac4_log_state=true', '--ac4_log_mouse_menu=true', '--mnk_mode=true')   # (INPUT DEVICE with the keyboard, as a player who uses one has it)
     $why = Ac4-PassTitle; if ($why) { throw $why }
     # MULTIPLAYER, "Load game progress data?" NO, ONLINE, LEADERBOARDS
     if (Ac4-TitleTo '1F6') { Nav-Keys 'space' }; Start-Sleep -Seconds 3
