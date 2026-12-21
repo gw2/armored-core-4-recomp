@@ -108,6 +108,8 @@ void ApplyPictureShape() {
   const int32_t target = g_in_gameplay.load() && !g_movie_active.load() ? wide : narrow;
   if (REXCVAR_GET(video_mode_width) != target) {
     REXCVAR_SET(video_mode_width, target);
+    REXLOG_INFO("[ac4] picture: shown {}x{} ({})", target, REXCVAR_GET(video_mode_height),
+                g_movie_active.load() ? "movie" : g_in_gameplay.load() ? "gameplay" : "menus");
   }
 }
 

@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 195
+$Declared = 202
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -26,12 +26,21 @@ foreach ($f in @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1")) {
 }
 Check 'every script of tools\ and tests\ parses' $true
 
+# --- nothing in the repository names a folder of the PC it is written on: another PC builds and tests from it as it is ---
+$tracked = @(& git -C $root -c core.quotepath=false ls-files)
+$own = '(?i)[a-z]:[\\/]+users[\\/]+(?!<|%|you\b|name\b)[a-z0-9._-]+|' + [regex]::Escape($env:COMPUTERNAME)
+$named = @($tracked | ForEach-Object { Get-Item -LiteralPath "$root\$_" -ErrorAction SilentlyContinue } | Where-Object { $_.Length -lt 2MB } | Select-String -Pattern $own | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
+Check 'no file of the repository names a folder of this PC' ($tracked.Count -gt 100 -and -not $named.Count) ($named -join ', ')
+$bats = @($tracked | Where-Object { $_ -match '\.(bat|cmake)$|CMakeLists\.txt$|CMakePresets\.json$|_manifest\.toml$' })
+$fixed = @($bats | ForEach-Object { Select-String -LiteralPath "$root\$_" -Pattern '(?i)(?<![a-z])[a-z]:[\\/]' } | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
+Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $fixed.Count) ($fixed -join ', ')
+
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (21: testinput, skipintro-off and security-relay too, as For Answer''s, and server-hostile)' ($all.Count -eq 21) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 21)
+Check 'with no switch every test is listed (25: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, match-list, draw and server-hostile)' ($all.Count -eq 25) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 25)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'), @('-Online', 'online'),
-                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'))) {
+                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-MatchList', 'match-list'), @('-Draw', 'draw'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
     Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
 }

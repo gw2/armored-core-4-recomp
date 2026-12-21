@@ -1,0 +1,129 @@
+# The game started as a player starts it the first time: on its own folder in Windows' Saved Games folder, with a settings file of the
+# player's and nothing downloaded yet. Four starts of one copy, one after the other, each ended as soon as its log says what is asked:
+#   1  a settings file whose paths have backslashes (they make the file unreadable: the game repairs it), and a network that never answers
+#      (tools\stall_server.py): the game starts on the disc's regulation file and does not wait for the download, which gives up after 5 s
+#   2  the real network: the regulation file and the controller list arrive in the player's folder
+#   3  everything is there: nothing is downloaded, both are used, and START reaches the title menu without a question about storage devices
+#   4  with a save there (the test save): LOAD GAME loads it, and SAVE GAME writes slot 2 beside it
+# Saved Games is a folder of the test's own (--ac4_test_saved_games, %USERPROFILE%\ac4_test_startup), never the player's; the rest of the path
+# is the game's. Everything is read from the log and the files. After each start the game's folder and the program's are as they were.
+#
+#   powershell -File tools\run_tests.ps1 -Startup        (this file is run by it)
+#   ... -Count   prints how many results it gives, and runs nothing
+param([switch]$Count)
+$Declared = 27
+if ($Count) { $Declared; exit 0 }
+$root = Split-Path $PSScriptRoot -Parent
+if (-not $env:NAV_COPY) { $env:NAV_COPY = 'startup' }
+. "$root\tools\nav.ps1"
+$saved = "$env:USERPROFILE\ac4_test_$env:NAV_COPY"; $mine = "$saved\Armored Core 4"
+$work = "$root\work\startup"; New-Item -ItemType Directory -Force $work | Out-Null
+$link = "$work\game link"   # (another name of the game's folder: the log's says it was the settings file that named it)
+$script:n = 0; $script:fails = 0
+function Result([string]$name, [bool]$ok, [string]$why = '') { $script:n++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
+function Look { "$(@(Get-ChildItem "$root\game" -Recurse -File | ForEach-Object { "$($_.FullName) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" }) -join '|')" + "$(@(Get-ChildItem $script:Build -File | ForEach-Object { "$($_.Name) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" }) -join '|')" }
+function The-Log { Get-ChildItem "$mine\logs" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 }
+function Lines { $f = The-Log; if (-not $f) { return @() }
+    try { $s = New-Object IO.FileStream($f.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)); $r = New-Object IO.StreamReader($s, [Text.Encoding]::UTF8); $t = $r.ReadToEnd(); $r.Dispose(); return @($t -split "`r?`n") } catch { return @() } }
+function At([string[]]$l, [string]$rx) { for ($i = 0; $i -lt $l.Count; $i++) { if ($l[$i] -match $rx) { return $i } }; return -1 }
+function Back([string[]]$l) { @($l | ForEach-Object { $_ -replace '/', '\' }) }   # (the log's paths have either slash)
+function Time-Of([string]$line) { if ($line -match '^\[(\S+ [\d:.]+)\]') { [datetime]::ParseExact($Matches[1], 'yyyy-MM-dd HH:mm:ss.fff', [Globalization.CultureInfo]::InvariantCulture) } }
+# Starts the copy and waits until the log has every one of $Until (or the copy is gone, or the time is up). Returns the log's lines.
+function Start-Copy([string[]]$Until, [string[]]$More = @(), [int]$Seconds = 60) {
+    Nav-Stop
+    Remove-Item "$mine\logs" -Recurse -Force -ErrorAction SilentlyContinue
+    $in = "$root\work\input_$env:NAV_COPY"; New-Item -ItemType Directory -Force $in | Out-Null
+    $script:p = Start-Process "$script:Build\ac4.exe" -WorkingDirectory $script:Build -PassThru -ArgumentList (@("--ac4_test_saved_games=`"$($saved -replace '\\', '/')`"", "--ac4_test_pad=$($slots[0])", "--ac4_test_input=`"$($in -replace '\\', '/')`"") + $More)
+    Nav-Mute $script:p.Id; Nav-PlaceOnce $script:p.Id
+    $end = (Get-Date).AddSeconds($Seconds)
+    $pressed = Get-Date
+    do { Start-Sleep -Milliseconds 200; $l = Lines
+        # (START goes past the logos and the opening movie, as a player's does)
+        if ((At $l 'title: scene state 0\b') -lt 0 -and (At $l 'movie open: caller=8233D0D4') -ge 0 -and ((Get-Date) - $pressed).TotalSeconds -gt 1) { Nav-Keys 'enter' | Out-Null; $pressed = Get-Date }
+        $miss = @($Until | Where-Object { (At $l $_) -lt 0 }) } while ($miss.Count -and -not $script:p.HasExited -and (Get-Date) -lt $end)
+    return $l
+}
+$slots = @(Nav-PadsStart 1); $env:NAV_PAD = '1'
+$stall = $null; $script:p = $null
+try {
+    Remove-Item $saved -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $mine | Out-Null
+    if (Test-Path $link) { [IO.Directory]::Delete($link) }
+    New-Item -ItemType Junction -Path $link -Target (Get-Item "$root\game").FullName | Out-Null
+    $before = Look
+    # (backslashes, as the settings overlay writes them: such a file does not load)
+    [IO.File]::WriteAllText("$mine\ac4.toml", (@("game_data_root = `"$link`"", 'ac4_list_settings = true', 'log_level = "debug"', 'fullscreen = false', 'window_width = 1152', 'window_height = 648', 'video_mode_width = 1280', 'video_mode_height = 720') -join "`n") + "`n")
+
+    # --- 1: a settings file to repair, and a network that never answers ---
+    $port = 0; $tcp = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0); $tcp.Start(); $port = $tcp.LocalEndpoint.Port; $tcp.Stop()
+    $stall = Start-Process python -PassThru -WindowStyle Hidden -ArgumentList '-I', "`"$root\tools\stall_server.py`"", $port
+    $l = Start-Copy @('title: scene state 0\b', 'Could not download regulations', 'could not download the mapping list') @("--ac4_regulations_url=http://127.0.0.1:$port/r", "--ac4_controller_db_url=http://127.0.0.1:$port/c") 60
+    Set-Content "$work\start1.log" $l
+    Result 'start 1: the player''s folder is "Armored Core 4" in Saved Games' ((At (Back $l) ('player data folder: ' + [regex]::Escape($mine) + '\s*$')) -ge 0) "$($l | Where-Object { $_ -match 'player data folder' })"
+    Result 'start 1: its log is in logs\ there' ($l.Count -gt 50) "$($l.Count) lines"
+    $toml = [IO.File]::ReadAllText("$mine\ac4.toml")
+    Result 'start 1: the backslash paths in ac4.toml are repaired, and the log says so' ($toml -match [regex]::Escape("game_data_root = `"$($link -replace '\\', '/')`"") -and $toml -notmatch '\\' -and (At $l 'settings: rewrote backslash paths') -ge 0) $toml
+    # (settings_list.txt: every setting as the game has it, written because this very file asks for it)
+    $now = "$(Get-Content "$mine\settings_list.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match '\| game_data_root \|' })"
+    Result 'start 1: and the settings in it are used' ($now -match [regex]::Escape("| now $($link -replace '\\', '/') |")) "the game has: $now"
+    $asked = At $l 'Downloading the complete archive'; $loaded = At $l 'game loaded the regulation file'; $ended = At $l 'Could not download regulations'; $title = At $l 'title: scene state 0\b'
+    Result 'start 1: a network that never answers does not hold up the start: the game loads the disc''s regulations while the download waits' ($asked -ge 0 -and $loaded -gt $asked -and $ended -gt $loaded) "asked line $asked, loaded $loaded, given up $ended"
+    $took = if ($asked -ge 0 -and $ended -ge 0) { ((Time-Of $l[$ended - 1]) - (Time-Of $l[$asked])).TotalSeconds } else { -1 }
+    Result 'start 1: the download gives up after 5 s' ($took -ge 4.5 -and $took -le 6 -and $l[$ended] -match 'timed out') "after $took s: $(if ($ended -ge 0) { $l[$ended] })"
+    Result 'start 1: the game goes on to PRESS START' ($title -ge 0) "$($l.Count) lines"
+    Result 'start 1: nothing half downloaded is left' (-not @(Get-ChildItem $mine -Recurse -File | Where-Object { $_.Name -match '\.download$|^regulation\.bin$|^gamecontrollerdb\.txt$' }).Count)
+    Stop-Process -Id $stall.Id -Force; $stall = $null
+
+    # --- 2: the real network ---
+    $l = Start-Copy @('title: scene state 0\b', 'regulations: now loading from|Could not download regulations', 'downloaded and installed the mapping list|could not download the mapping list') @('--ac4_regulations_timeout=60') 100
+    Set-Content "$work\start2.log" $l
+    $bin = "$mine\regulations\regulation.bin"
+    Result 'start 2: the regulation file (1.00 to 1.60) is downloaded into the player''s folder' ((Test-Path $bin) -and (Get-FileHash $bin -Algorithm MD5).Hash -eq 'D1AB372E1DEBFD53952058D1FBAAD234') "$($l | Where-Object { $_ -match 'regulations: ' } | Select-Object -Last 2)"
+    Result 'start 2: and swapped in while the game runs' ((At $l 'regulations: now loading from .*swapped in while running') -ge 0)
+    Result 'start 2: the controller list is downloaded into the player''s folder' ((At $l 'controllers: downloaded and installed the mapping list') -ge 0 -and (Test-Path "$mine\gamecontrollerdb.txt")) "$($l | Where-Object { $_ -match 'controllers: .*list' } | Select-Object -Last 1)"
+    Result 'start 2: nothing to repair in ac4.toml a second time' ((At $l 'settings: rewrote') -lt 0)
+
+    # --- 3: everything is there ---
+    $l = Start-Copy @('title: scene state 0\b') @() 60
+    $end = (Get-Date).AddSeconds(40)
+    while ((At $l 'title: scene state 8\b') -lt 0 -and (Get-Date) -lt $end -and -not $script:p.HasExited) { Nav-Keys 'enter' | Out-Null; Start-Sleep -Milliseconds 800; $l = Lines }
+    Set-Content "$work\start3.log" $l
+    Result 'start 3: nothing is downloaded again' ((At $l 'already installed') -ge 0 -and (At $l 'Downloading') -lt 0)
+    Result 'start 3: the game loads its regulations from the player''s folder' ((At (Back $l) ('regulations: loading from ' + [regex]::Escape($bin))) -ge 0 -and (At $l 'game loaded the regulation file .*-> 1') -ge 0)
+    $map = [regex]::Match(($l -join "`n"), 'SDL GameControllerDB: loaded (\d+) mappings')
+    $here = @(Get-Content "$mine\gamecontrollerdb.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match 'platform:Windows' }).Count
+    Result 'start 3: the controllers get the button mappings of the downloaded list' ($map.Success -and $here -gt 100 -and [int]$map.Groups[1].Value -gt 100) "new to the game '$($map.Groups[1].Value)', the list has $here for Windows"
+    Result 'start 3: START reaches the title menu' ((At $l 'title: scene state 8\b') -ge 0)
+    Result 'start 3: without the question about a storage device' ((At $l 'title: skipping the storage device notice') -ge 0)
+
+    # --- 4: with a save ---
+    Nav-Stop; Start-Sleep -Milliseconds 800
+    Copy-Item "$script:TestSeed\B13EBABE*" $mine -Recurse
+    $slot2 = "$mine\B13EBABEBABEBABE\465307D6\00000001\GAMEDAT0001"
+    $had = Test-Path $slot2
+    $env:NAV_LOG = "$saved\start4.log"
+    $said = & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\menu_test.ps1" -Tag startup -KeepRunning -GameArgs "--ac4_test_saved_games=$($saved -replace '\\', '/'),--ac4_test_pad=$($slots[0]),--log_file=$($env:NAV_LOG -replace '\\', '/'),--log_level=debug,--ac4_log_state=true,--ac4_log_mouse_menu=true" 2>&1 | Out-String
+    . "$root\tools\ac4_pad.ps1"
+    Result 'start 4: LOAD GAME loads the save in the player''s folder (the mission menu is up)' (Ac4-WaitLog 'buttons: .*(^|\s)BC2@' 20) $said.Trim()
+    Start-Sleep -Seconds 5   # (the mission menu takes no input for a few seconds after it appears)
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\seq.ps1" -Steps 'go 1118,605 3500; go 210,162 2500' | Out-Null
+    for ($i = 0; $i -lt 12 -and (Get-Content $env:NAV_LOG | Select-String 'state: list 23F0 row (\d+)' | Select-Object -Last 1).Matches.Groups[1].Value -ne '1'; $i++) { Nav-Keys 'down'; Start-Sleep -Milliseconds 700 }
+    Nav-Keys 'space'; $null = Ac4-WaitFocus @('1') 8; Start-Sleep -Milliseconds 500; Nav-Keys 'space'
+    $end = (Get-Date).AddSeconds(12); while (-not (Test-Path $slot2) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 250 }
+    Result 'start 4: SAVE GAME writes slot 2 there' (-not $had -and (Test-Path $slot2)) "highlight on $(Ac4-Focus)"
+    Copy-Item $env:NAV_LOG "$work\start4.log"
+    Result 'and nothing goes to Documents\ac4, the folder of the first versions' (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'ac4')))
+    Result 'no start had the "bad protection bits" memory error' (-not @(1..4 | Where-Object { Select-String -LiteralPath "$work\start$_.log" -SimpleMatch 'bad protection bits' -Quiet }).Count)
+    Nav-Stop; Start-Sleep -Milliseconds 800
+    # (the menus' pictures the port changes: the title strip that says ONLINE, tests\title_strip_check.py)
+    $o = @(& python -I "$root\tests\title_strip_check.py" "$root\game\bind\us\lang\us\menu" "$mine\cache\title_cache\bind\us\lang\us\menu" 2>&1 | ForEach-Object { "$_" }); $o
+    $script:n += @($o -match '^(PASS|FAIL)').Count; $script:fails += @($o -match '^FAIL').Count
+    Result 'the menus'' cache is in the player''s folder' ((Test-Path "$mine\cache\title_cache") -and @(Get-ChildItem "$mine\cache" -Recurse -File).Count -gt 0) "$((Get-ChildItem $mine | ForEach-Object Name) -join ', ')"
+    Result 'the game''s folder and the program''s are as they were' ((Look) -eq $before)
+    Result 'the disc''s regulation file is still the disc''s (1.00)' ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$root\game\param\regulation.bin")[4..10]) -eq 'ver100x')
+} finally {
+    Nav-Stop; Nav-PadsStop
+    if ($stall) { Stop-Process -Id $stall.Id -Force -ErrorAction SilentlyContinue }
+    if (Test-Path $link) { [IO.Directory]::Delete($link) }   # (the link alone: what it points to stays)
+}
+if ($script:n -ne $Declared) { "this run gave $($script:n) results, but the script declares $Declared"; exit 1000 }
+exit $script:fails

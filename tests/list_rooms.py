@@ -1,0 +1,55 @@
+"""Matches on the running matchmaking server's list, for tests of the CUSTOM MATCH list (tests\\ac4_match_list_test.ps1): nobody plays in them.
+    python -I tests/list_rooms.py <address> <file>
+<file> holds how many there shall be (0 to 2; a third is the host copy's: the server takes three from one address). They come and go as the file
+changes, and all go when it says 0 or is gone: then this ends. It lists them as the hostile client's kept pilot (work/hostile_pilots.json)."""
+import http.client, json, os, ssl, sys, time
+
+host, wanted = sys.argv[1:3]
+kept = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "work", "hostile_pilots.json")
+
+
+def ask(method, path, body=None, key=None):
+    c = http.client.HTTPSConnection(host, 443, context=ssl.create_default_context(), timeout=15)
+    try:
+        c.request(method, path, None if body is None else json.dumps(body).encode(), {"X-Key": key} if key else {})
+        r = c.getresponse()
+        return r.status, json.loads(r.read())
+    finally:
+        c.close()
+
+
+pilots = json.load(open(kept)) if os.path.exists(kept) else {}
+mine = pilots.setdefault(host + ":443", {})
+key = mine.get("HostileOne")
+if not key or ask("GET", "/v1/matches", None, key)[0] == 401:
+    code, r = ask("POST", "/v1/players", {"name": "HostileOne"})
+    if code != 201:
+        sys.exit("no pilot to list matches with: %s %s" % (code, r))
+    key = mine["HostileOne"] = r["key"]
+    json.dump(pilots, open(kept, "w"))
+rooms, beat, end = [], time.monotonic(), time.monotonic() + 900
+try:
+    while time.monotonic() < end:
+        try:
+            n = int(open(wanted).read().strip() or 0)
+        except (OSError, ValueError):
+            n = 0
+        while len(rooms) < n:
+            code, r = ask("POST", "/v1/matches", {"port": 5003, "version": "5", "max_players": 2, "relay": True, "sealed": 2}, key)
+            if code != 201:
+                sys.exit("not listed: %s %s" % (code, r))
+            rooms.append(r["id"])
+            print("listed", r["id"], flush=True)
+        while len(rooms) > n:
+            ask("DELETE", "/v1/matches/" + rooms[-1], None, key)
+            print("removed", rooms.pop(), flush=True)
+        if not n:
+            break
+        if time.monotonic() - beat > 20:
+            beat = time.monotonic()
+            for x in rooms:
+                ask("PUT", "/v1/matches/" + x, {}, key)
+        time.sleep(0.2)
+finally:
+    for x in rooms:
+        ask("DELETE", "/v1/matches/" + x, None, key)
