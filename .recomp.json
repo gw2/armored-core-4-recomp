@@ -12,6 +12,18 @@
   "approach": "PowerPC code statically recompiled to C++ with the ReXGlue SDK",
   "started": "2026-11-11",
   "maintainers": [{ "name": "gw2", "link": "https://github.com/gw2" }],
+  "help": [
+    "Testing ONLINE between two PCs over the internet",
+    "Testing SYSTEM LINK between two PCs",
+    "Testing rooms with three or more players",
+    "Testing the campaign through to the ending",
+    "Testing controllers other than Xbox pads",
+    "Testing different displays, and AMD or Intel graphics cards",
+    "Testing MOUSE LOOK in missions",
+    "Testing a matchmaking server of your own",
+    "Testing videos: briefings, chapter movies and the ending",
+    "Testing the Release build"
+  ],
   "links": [
     { "label": "How to play", "url": "https://github.com/gw2/armored-core-4-recomp/blob/main/PLAYING.md" },
     { "label": "Changelog", "url": "https://github.com/gw2/armored-core-4-recomp/blob/main/CHANGELOG.md" }
