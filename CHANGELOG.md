@@ -20,6 +20,8 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   by a setting: it is typed on the form with the pad. Fullscreen and the ultrawide shape are chosen in VIDEO OPTIONS (`-Display`).
 - New tests: `-Board` (the game's own LEADERBOARDS with the mouse, the pad and the keyboard), `-Controller` (a controller only the downloaded mapping list
   knows), and in `-Startup` the restart VIDEO OPTIONS asks for and QUIT TO DESKTOP answered OK.
+- Fixed: a controller that is not an Xbox pad (read through SDL) stopped working while another window was in front, although
+  `ac4_background_input` (on by default) is meant to keep it. It keeps working now, as an Xbox pad does.
 - The log says the picture's shape from the first frame on, not only when it changes; a copy on a test's folder also says which folder Windows' own is.
 
 ## Not released yet (branch server-hostile-test)

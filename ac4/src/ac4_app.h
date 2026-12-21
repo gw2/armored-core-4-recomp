@@ -127,6 +127,7 @@ class Ac4App : public rex::ReXApp {
     if (runtime()) {
       if (auto* input = static_cast<rex::input::InputSystem*>(runtime()->input_system())) {
         Ac4InstallTestPad(input, window());
+        Ac4KeepControllersInBackground(input, window(), [this](std::function<void()> f) { app_context().CallInUIThread(std::move(f)); });
         input->SetDeviceAssignment(Ac4MakeDeviceAssignment());
         Ac4InstallMouseLook(input, window());
         Ac4SetKeyboardOnly(REXCVAR_GET(ac4_keyboard_only));

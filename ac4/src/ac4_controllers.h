@@ -9,8 +9,14 @@ void Ac4SetKeyboardAside(bool aside);
 #include <filesystem>
 #include <memory>
 
+#include <functional>
+
 namespace rex::input {
 class DeviceAssignment;
+class InputSystem;
+}
+namespace rex::ui {
+class Window;
 }
 
 // Where the mapping list is kept: <user_root>/gamecontrollerdb.txt.
@@ -29,6 +35,8 @@ void Ac4IgnoreVirtualControllers();
 // feed player 1 and pads are ignored (INPUT DEVICE: KEYBOARD). Install once at start-up;
 // the switch can be flipped any time.
 std::unique_ptr<rex::input::DeviceAssignment> Ac4MakeDeviceAssignment();
+// ac4_background_input for SDL's controllers too: call once input is set up (on_ui runs a function on the window's thread).
+void Ac4KeepControllersInBackground(rex::input::InputSystem* input, rex::ui::Window* window, std::function<void(std::function<void()>)> on_ui);
 void Ac4SetKeyboardOnly(bool on);
 
 // True if the list should be fetched: automatic download is on and the file

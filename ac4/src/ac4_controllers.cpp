@@ -10,6 +10,11 @@
 // downloaded list takes effect from the next launch.
 
 #include "ac4_controllers.h"
+#include <rex/input/input_system.h>
+#include <rex/ui/ui_event.h>
+#include <rex/ui/window_listener.h>
+#include <rex/ui/window.h>
+#include <set>
 
 #include <algorithm>
 #include <atomic>
@@ -36,9 +41,8 @@
 REXCVAR_DECLARE(int32_t, ac4_regulations_timeout);
 
 REXCVAR_DEFINE_BOOL(ac4_background_input, true, "AC4",
-                    "Keep reading the controller when the game window is not the active window. "
-                    "Needs input_backend = xinput (Xbox-style pads): the SDL driver clears its pad "
-                    "when the window loses focus no matter what");
+                    "Keep reading the controllers when the game window is not the active window (Xbox pads and the others alike)");
+                    "Both input backends");
 
 REXCVAR_DEFINE_BOOL(ac4_keyboard_only, false, "AC4",
                     "Ignore controllers: only the keyboard and mouse control the game (needs mnk_mode). "
@@ -62,6 +66,48 @@ REXCVAR_DEFINE_STRING(
 
 namespace {
 
+// ac4_background_input for SDL's controllers: the SDK's SDL driver drops its controllers' input whenever the window loses the focus (its own window
+// listener). Once a controller of it is there, the driver stops listening to the window's focus, and is told the window has it.
+// (InputSystem::DriverForDevice is private in the SDK: reached by the standard explicit-instantiation route, which may name a private member)
+struct DriverForDeviceTag {
+  using type = rex::input::InputDriver* (rex::input::InputSystem::*)(rex::input::DeviceId);
+  friend type Member(DriverForDeviceTag);
+};
+template <typename Tag, typename Tag::type M>
+struct Expose {
+  friend typename Tag::type Member(Tag) { return M; }
+};
+template struct Expose<DriverForDeviceTag, &rex::input::InputSystem::DriverForDevice>;
+
+rex::input::InputSystem* g_bg_input = nullptr;
+rex::ui::Window* g_bg_window = nullptr;
+std::function<void(std::function<void()>)> g_bg_on_ui;
+std::set<rex::ui::WindowListener*> g_bg_done;
+void KeepInBackground(const std::vector<rex::input::DeviceInfo>& devices) {
+  if (!REXCVAR_GET(ac4_background_input) || !g_bg_input || !g_bg_window || !g_bg_on_ui) return;
+  for (const auto& device : devices) {
+    if (device.synthetic || (uint32_t(device.id) & 0xFFFF0000u) == 0x54500000u) continue;  // (the keyboard, a test's private pad)
+    auto* listener = dynamic_cast<rex::ui::WindowListener*>((g_bg_input->*Member(DriverForDeviceTag{}))(device.id));
+    if (!listener || !g_bg_done.insert(listener).second) continue;
+    g_bg_on_ui([listener] {
+      g_bg_window->RemoveListener(listener);
+      rex::ui::UISetupEvent e(g_bg_window);
+      listener->OnGotFocus(e);
+      REXLOG_INFO("[ac4] input: controllers keep reaching the game while its window is in the background");
+    });
+  }
+}
+
+#ifdef _WIN32
+// SDL delivers its controllers' events only while a window of the program has the focus, unless this hint says otherwise. SDL3 reads the
+// environment once, when it starts, so it is set at the program's own start, before anything else runs (a value the player has set stays).
+// Whether a controller still counts in the background is then ac4_background_input's to say (KeepInBackground above).
+const bool g_background_hint = [] {
+  if (GetEnvironmentVariableA("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", nullptr, 0) == 0) SetEnvironmentVariableA("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
+  return true;
+}();
+#endif
+
 std::atomic<bool> g_keyboard_only{false};
 thread_local bool t_keyboard_aside = false;  // (Ac4SetKeyboardAside)
 
@@ -69,6 +115,7 @@ class Ac4DeviceAssignment final : public rex::input::DeviceAssignment {
  public:
   void OnDevicesChanged(const std::vector<rex::input::DeviceInfo>& devices) override {
     slots_.OnDevicesChanged(devices);
+    KeepInBackground(devices);
     synthetic_.clear();
     for (const auto& device : devices) {
       if (device.synthetic) synthetic_.push_back(device.id);
@@ -130,6 +177,12 @@ bool LooksLikeMappingList(const std::filesystem::path& file) {
 }
 
 }  // namespace
+
+void Ac4KeepControllersInBackground(rex::input::InputSystem* input, rex::ui::Window* window, std::function<void(std::function<void()>)> on_ui) {
+  g_bg_input = input;
+  g_bg_window = window;
+  g_bg_on_ui = std::move(on_ui);
+}
 
 void Ac4SetKeyboardAside(bool aside) { t_keyboard_aside = aside; }
 
