@@ -10,11 +10,12 @@
 #   ... -NoForm        without the connect form (the server and port settings are used at once)
 #   ... -Trust         -Server without the fingerprint: each copy answers the question about it
 #   ... -Ready         then READY on both and START: the match (-Fight: both pads forward and firing once it starts, so that it ends sooner)
+#   ... -ShortTime     the host sets TIME in the lobby to the shortest, 3 MIN (from 5), for a match that is to run out
 #   ... -Mouse         with the mouse, for tests of the mouse: each copy's own (--ac4_test_input), never the person's pointer
 #   ... -Exe <ac4.exe> [-GameArgsB <options>]   another build of the game for both copies, and options for B alone (the damaged-data test)
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1152x648 (game area), side by side in the test layout's row (tools\nav.ps1), and need not be in front.
-param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [switch]$Result, [int]$JoinWait = 30, [string]$ViaB = '', [string]$Exe = '', [string[]]$GameArgsB = @(), [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
+param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [switch]$ShortTime, [switch]$Result, [int]$JoinWait = 30, [string]$ViaB = '', [string]$Exe = '', [string[]]$GameArgsB = @(), [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $Exe) { $Exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe" }   # (-Exe: another build of the game, the damaged-data test's, tools\fuzz_build.ps1; -GameArgsB: options for copy B only. $exe is the same variable: PowerShell does not tell capitals apart)
 if ($Phase) {
@@ -176,6 +177,8 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
             } else { Go $(if ($Online) { '1B77' } else { '1B79' }) @('1B81', '1B84') 30 }
             if ($Trust) { Go '1B84'; Answer-Trust; if (-not (Ac4-WaitFocus @('1B8A') 30)) { throw 'A: not in the lobby after TRUST' } }
             else { Go '1B84' @('1B8A') 30 }
+            # (the match goes on the server's list as its lobby comes up: the other copy finds it there a moment later)
+            if ($Online -and -not (Ac4-WaitLog 'matchmaking: listed as' 20)) { throw 'A: the match did not come on the server''s list' }
             "A: in the lobby"
             Nav-Shot 'mp2_a' | Out-Null
         } elseif (-not $NoEnter) {
@@ -204,6 +207,18 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
             Go '1' @('1B8A', '1B90') 15
         }
         "map: PARABOLIC GROVE"
+    }
+    if ($ShortTime -and -not $NoEnter) {   # (TIME, 1B91: one left of 5 MIN is 3 MIN, the shortest; the match's length in the results says so)
+        $which = 'A'; . Use-Pad 'A'
+        Go '1B91'; Start-Sleep -Seconds 1
+        Nav-Keys 'left'; Start-Sleep -Milliseconds 500; Nav-Keys 'space'
+        foreach ($which in 'A', 'B') {
+            . Use-Pad $which
+            if (-not (Ac4-WaitFocus @('1') 15)) { throw "${which}: no message about the new time (highlight on $(Ac4-Focus))" }
+            Start-Sleep -Milliseconds 700
+            Go '1' @('1B8A', '1B91') 15
+        }
+        "time: the shortest"
     }
     if ($Ready -and -not $NoEnter) {
         if (-not (Both 'ready')) { return }

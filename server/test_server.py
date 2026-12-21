@@ -68,6 +68,50 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(call(self.base, "PUT", "/v1/matches/" + m["id"], {}, kh)[0], 200)  # (a plain heartbeat keeps it full)
         self.assertEqual(self.listed()[1], [])
 
+    def test_a_host_that_counts_its_lobby(self):
+        """Armored Core 4 since 2026-12-21 says how many are in its lobby: who leaves makes room, for the next one and in the results."""
+        ac4_server.JOIN_TIME, before = 0, ac4_server.JOIN_TIME
+        self.addCleanup(setattr, ac4_server, "JOIN_TIME", before)
+        (_, kh), (_, ka), (_, kb) = self.player("Host"), self.player("Alice"), self.player("Bob")
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003, "sealed": 2}, kh)[1]
+        path = "/v1/matches/" + m["id"]
+
+        def places():
+            return [(x["players"], x["max_players"]) for x in self.listed()[1]]
+        self.assertEqual(call(self.base, "PUT", path, {"players": 1, "open": True}, kh)[0], 200)
+        self.assertEqual(places(), [(1, 2)])
+        self.assertEqual(call(self.base, "POST", path + "/join", None, ka)[0], 200)
+        self.assertEqual(places(), [])                  # full, before the host has said so
+        call(self.base, "PUT", path, {"players": 2}, kh)
+        self.assertEqual(call(self.base, "POST", path + "/join", None, kb)[0], 409)
+        call(self.base, "PUT", path, {"players": 1}, kh)     # Alice has left
+        self.assertEqual(places(), [(1, 2)])
+        self.assertEqual(call(self.base, "POST", path + "/join", None, kb)[0], 200)
+        call(self.base, "PUT", path, {"players": 2}, kh)
+        self.assertEqual(call(self.base, "POST", path + "/result", {"outcome": "loss"}, ka)[0], 404)    # not Alice's match any more
+        self.assertEqual(call(self.base, "POST", path + "/result", {"outcome": "win"}, kh)[0], 200)
+        self.assertEqual(call(self.base, "POST", path + "/result", {"outcome": "loss"}, kb)[1], {"status": "counted"})
+
+    def test_a_counted_team_match(self):
+        """Four places: they fill, one leaves, another takes the place; a match that is played is offered to nobody."""
+        host, *others = [self.player("P%d" % i)[1] for i in range(6)]
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003, "sealed": 2, "max_players": 4}, host)[1]
+        path = "/v1/matches/" + m["id"]
+        call(self.base, "PUT", path, {"players": 1}, host)
+        for n, key in enumerate(others[:3]):
+            self.assertEqual([x["players"] for x in self.listed()[1]], [n + 1])
+            self.assertEqual(call(self.base, "POST", path + "/join", None, key)[0], 200)
+            call(self.base, "PUT", path, {"players": n + 2}, host)
+        self.assertEqual(self.listed()[1], [])
+        self.assertEqual(call(self.base, "POST", path + "/join", None, others[3])[0], 409)
+        call(self.base, "PUT", path, {"players": 3}, host)
+        self.assertEqual([(x["players"], x["max_players"]) for x in self.listed()[1]], [(3, 4)])
+        self.assertEqual(call(self.base, "POST", path + "/join", None, others[3])[0], 200)
+        call(self.base, "PUT", path, {"players": 3, "open": False}, host)
+        self.assertEqual(self.listed()[1], [])
+        call(self.base, "PUT", path, {"players": 3, "open": True}, host)
+        self.assertEqual(len(self.listed()[1]), 1)
+
     def test_free_text_is_plain(self):
         _, k = self.player("Host")
         call(self.base, "POST", "/v1/matches", {"port": 5003, "name": 'a"}{b\\ c', "rules": "<x>"}, k)

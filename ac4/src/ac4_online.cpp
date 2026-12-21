@@ -33,6 +33,7 @@
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 #include <thread>
@@ -68,6 +69,7 @@ REXCVAR_DEFINE_BOOL(ac4_online_ask, true, "AC4", "ONLINE: ask for the server wit
 
 REX_EXTERN(__imp__sub_8235F0F0);
 REX_EXTERN(__imp__sub_8232ACA8);  // a versus match ended: fills the result screen (match scene, results, match data)
+REX_EXTERN(sub_824C5268);  // a member list: how many are in it (list)
 REX_EXTERN(sub_82324998);  // this copy's slot in the match (the match scene's session)
 REX_EXTERN(__imp__sub_8249C270);
 REX_EXTERN(sub_8236F8E8);  // the menu resources (singleton getter)
@@ -457,7 +459,10 @@ void ShowPilot(std::string name, int row, int rank) {
         ps.recent.push_back(m);
       }
     }
-    REXLOG_INFO("[ac4] online: pilot {}: {} recent matches{}{}", name, ps.recent.size(), note.empty() ? "" : ": ", note);
+    std::string recent;
+    for (const Ac4PilotMatch& m : ps.recent) recent += (recent.empty() ? " (" : " ") + m.outcome;
+    REXLOG_INFO("[ac4] online: pilot {}: rating {}, {} won, {} lost, {} drawn; {} recent matches{}{}{}", name, ps.total.rating, ps.total.wins, ps.total.losses,
+                ps.total.draws, ps.recent.size(), recent.empty() ? "" : recent + ")", note.empty() ? "" : ": ", note);
     if (!Ac4PilotRequest(ps, note, [row](int) { ShowBoard(row); })) REXLOG_INFO("[ac4] online: the pilot screen is busy");
   }).detach();
 }
@@ -484,25 +489,40 @@ void ShowBoard(int select) {
 }
 
 std::atomic<int> g_list_gen{0};
+std::atomic<bool> g_room_open{false};             // the hosted match is in its lobby: others may still join
+std::atomic<int> g_room_pilots{1};                // how many are in that lobby, this copy with them
+std::optional<Ac4ConnectResult> g_to_list;        // hosting, and not on the server's list yet (g_mutex)
 
-// Hosting with LIST ON SERVER: list the match and keep it alive (a heartbeat every 20 seconds) while this copy is hosting.
-void ListOnServer(Ac4ConnectResult c) {
+// Hosting: list the match, for as many players as its RULES are for, and keep it alive (a heartbeat every 20 seconds) while this copy is hosting.
+// While it is played it is on the list for nobody.
+void ListOnServer(Ac4ConnectResult c, int places) {
   const int gen = ++g_list_gen;
-  std::thread([c, gen]() {
+  std::thread([c, gen, places]() {
     const std::string server = ServerBase(c.server);
     std::string key, err;
     const HttpReply r = HttpWithKey("POST", server, "/v1/matches",
-                                    "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + kProtocol + "\", \"max_players\": 2, \"relay\": true, \"sealed\": 2}", &key, &err);
+                                    "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + kProtocol + "\", \"max_players\": " + std::to_string(places) + ", \"relay\": true, \"sealed\": 2}", &key, &err);
     if (key.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", err); return; }
     const std::string id = JsonValue(r.body, "id");
     if (r.status != 201 || id.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", server_http::Trouble(r)); return; }
-    REXLOG_INFO("[ac4] online: matchmaking: listed as {} on {}", id, server);
+    REXLOG_INFO("[ac4] online: matchmaking: listed as {} on {}, for {} players", id, server, places);
     SetReportTarget(server, key, id);
     if (!tunnel::UseServer(server, JsonValue(r.body, "relay"), JsonValue(r.body, "room_key"))) REXLOG_WARN("[ac4] online: matchmaking: nobody can join through the server");
     int waited = 0;
+    bool told_open = true, gone = false;  // (what the server takes a new listing for: open, one pilot)
+    int told_pilots = 1;
     while (g_list_gen.load() == gen && g_active.load() && g_hosting.load()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(500));
-      if (++waited % 40 == 0) Http("PUT", server, "/v1/matches/" + id, key, "{}");
+      const bool open = g_room_open.load();
+      const int pilots = g_room_pilots.load();
+      if (gone || (++waited % 40 != 0 && open == told_open && pilots == told_pilots)) continue;
+      const HttpReply kept = Http("PUT", server, "/v1/matches/" + id, key,
+                                  "{\"players\": " + std::to_string(pilots) + ", \"open\": " + (open ? "true" : "false") + "}");
+      if (open != told_open) REXLOG_INFO("[ac4] online: matchmaking: listing {} {}: status {}", id, open ? "open again, in the lobby" : "closed, the match begins", kept.status);
+      if (pilots != told_pilots) REXLOG_INFO("[ac4] online: matchmaking: listing {} has {} of {} players: status {}", id, pilots, places, kept.status);
+      told_open = open;  // (a server that does not answer is told again with the next heartbeat)
+      told_pilots = pilots;
+      gone = kept.status == 401 || kept.status == 404 || kept.status == 410;  // (a 1 VS 1 with its result reported: the server has closed it)
     }
     Http("DELETE", server, "/v1/matches/" + id, key, "");
     REXLOG_INFO("[ac4] online: matchmaking: listing {} removed", id);
@@ -560,7 +580,8 @@ void Connected(const Ac4ConnectResult& r, bool host, bool asked) {
     g_active = true;
     g_pending = 4;
     REXLOG_INFO("[ac4] online: hosting on port {}", r.port);
-    ListOnServer(r);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_to_list = r;  // (on the list once its lobby is there, with RULES chosen: ListTheRoom)
     return;
   }
   Ac4ConnectResult keep = LoadLast();  // (a search changes the server; the host's port stays)
@@ -660,12 +681,12 @@ constexpr uint32_t kSceneSession = 0x44;
 // (online: false: a SYSTEM LINK or split-screen match, only logged, with ac4_log_state: the multiplayer tests read its result too)
 void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t results, bool online) {
   const uint32_t players = Load32(base, results);
-  if (!online && players != 2) {
+  if (!online && (players < 2 || players > 8)) {
     REXLOG_INFO("[ac4] match over (SYSTEM LINK or split screen: nothing reported)");
     return;
   }
-  if (players != 2) {
-    REXLOG_INFO("[ac4] online: match of {} over: only 1 VS 1 is reported", players);
+  if (online && (players < 2 || players > 8)) {
+    REXLOG_INFO("[ac4] online: match over with {} players: nothing reported", players);
     return;
   }
   uint32_t slot;
@@ -687,6 +708,11 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
     return;
   }
   const int32_t ap = std::clamp(int32_t(Load32(base, mine + 4)), 0, 999999);
+  if (players != 2) {  // (a match of more: only 1 VS 1 is reported to the server. This copy's own result, for the tests)
+    REXLOG_INFO("[ac4] match over ({}, {} players: nothing reported): slot {}: {}, AP {}, {} s", online ? "ONLINE" : "SYSTEM LINK", players, slot, kOutcomes[code], ap,
+                int(std::clamp(std::bit_cast<float>(Load32(base, results + kResultTime)), 0.0f, 86400.0f)));
+    return;
+  }
   const int32_t other_ap = int32_t(Load32(base, results + kResultSlots + (1 - slot) * kResultSize + 4));
   const uint32_t kills = other_ap <= 0 && ap > 0 ? 1 : 0;
   const float time = std::bit_cast<float>(Load32(base, results + kResultTime));
@@ -701,7 +727,7 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
 // The versus match's per-frame update (scene, seconds in f1), for the multiplayer tests (ac4_log_state): scene + 52 has 16 bytes for each
 // pilot, the first word its pilot object, whose virtual method +84 answers the AP left (what the game puts in the results, sub_823578D8);
 // the number of pilots is at +0x1F3AC.
-// Every change is told, at most twice a second and always the last: "state: match AP <slot 0> <slot 1>". The tests see by it that shots
+// Every change is told, at most twice a second and always the last two, before a pilot is down and then: "state: match AP <slot 0> <slot 1>". The tests see by it that shots
 // decided the match, on both copies, and not a pilot who left the battlefield. Only read, and only with the setting.
 REX_EXTERN(__imp__sub_824BED28);
 REX_HOOK_RAW(sub_824BED28) {
@@ -729,7 +755,14 @@ REX_HOOK_RAW(sub_824BED28) {
   static std::string s_last;
   static std::chrono::steady_clock::time_point s_told{};
   const auto now = std::chrono::steady_clock::now();
-  if (line == s_last || (!down && now - s_told < std::chrono::milliseconds(500))) return;
+  static std::string s_untold;  // (a change since the last one told: said before the line in which a pilot is down, so what they had left is known)
+  if (line == s_last) return;
+  if (!down && now - s_told < std::chrono::milliseconds(500)) {
+    s_untold = line;
+    return;
+  }
+  if (down && !s_untold.empty() && s_untold != s_last) REXLOG_INFO("[ac4] state: match AP{}", s_untold);
+  s_untold.clear();
   s_last = line;
   s_told = now;
   REXLOG_INFO("[ac4] state: match AP{}", line);
@@ -774,6 +807,10 @@ REX_HOOK_RAW(sub_8249C270) {
 std::atomic<uint32_t> g_scene{0};
 std::atomic<uint32_t> g_container{0};  // MatchSelectScene: holds the match-select page scene and the game's ranking scene
 constexpr uint32_t kPageWord = 0x30D3C, kSystemLinkFlag = 0x1B0;
+// 8 = the lobby, 9 = the lobby after READY (the host's START; the word at +0x1B0 becomes 1 as the match begins). The match's RULES: 0 = 1 VS 1,
+// 1 = TEAM MATCH 4, 2 = TEAM MATCH 8, set by OK of CREATE MATCH; the lobby cannot change them. (Watched, 2026-12-21.)
+constexpr uint32_t kLobbyPage = 8, kReadyPage = 9, kRulesWord = 0x30D14;
+constexpr uint32_t kMembers = 0x21698;  // the lobby's member list, eight places (sub_824C5268 counts who is in it)
 constexpr uint32_t kRankedId = 0x1B6C, kTradeId = 0x1B6E, kLeaderboardsId = 0x1B6F;      // the Xbox Live menu (PLAYER MATCH is 0x1B6D)
 constexpr uint32_t kQuickId = 0x1B7A, kCustomId = 0x1B76, kCreateId = 0x1B77;           // PLAYER MATCH
 constexpr uint32_t kEnterMatchId = 0x1B78, kCreateMatchId = 0x1B79;                      // SYSTEM LINK (watched: its own dialog, focus on these)
@@ -1106,10 +1143,39 @@ REX_HOOK_RAW(sub_82329D48) {
   __imp__sub_82329D48(ctx, base);
 }
 
+// The hosted match's lobby is there: it goes on the server's list, for the players its RULES are for. Then whether others may still join.
+static void ListTheRoom(PPCContext& ctx, uint8_t* base, uint32_t scene) {
+  if (!g_active.load() || !g_hosting.load()) return;
+  if (Ac4InGameplay()) {  // (the menu's scene need not be there during a match)
+    g_room_open = false;
+    return;
+  }
+  const uint32_t page = Load32(base, scene + kPageWord);
+  g_room_open = page == kLobbyPage || (page == kReadyPage && Load32(base, scene + kSystemLinkFlag) == 0);
+  if (page != kLobbyPage && page != kReadyPage) return;
+  {
+    const Ac4KeepRegisters keep(ctx);
+    ctx.r3.u64 = scene + kMembers;
+    ctx.lr = 0;
+    sub_824C5268(ctx, base);
+    g_room_pilots = std::clamp(int(ctx.r3.s32), 1, 8);
+  }
+  if (page != kLobbyPage) return;
+  std::optional<Ac4ConnectResult> r;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    r.swap(g_to_list);
+  }
+  if (!r) return;
+  const uint32_t rules = Load32(base, scene + kRulesWord);
+  ListOnServer(*r, rules == 1 ? 4 : rules == 2 ? 8 : 2);
+}
+
 // Called from the pad read on the game thread: carries out what a press asked for once the screen is ready.
 void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
   const uint32_t scene = g_scene.load();
   if (!scene) return;
+  ListTheRoom(ctx, base, scene);
   static uint32_t last_page = 0xFFFFFFFF, last_flag = 0xFFFFFFFF;
   const uint32_t page = Load32(base, scene + kPageWord), flag = Load32(base, scene + kSystemLinkFlag);
   if (page != last_page || flag != last_flag) {

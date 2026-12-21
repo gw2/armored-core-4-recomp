@@ -12,6 +12,32 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch server-hostile-test)
+
+- Fixed: with a network that never answers, the download of the regulation file (and of the controller list) was given up after 8 seconds, not
+  the 5 it is limited to: the limit was watched only once the server had begun to answer. It holds from the first connection on now.
+- Tests for what was built but had none, all through the real menus, ONLINE through acmp.duckdns.org: `-Startup` (a new player's first starts: the
+  folder in Saved Games, a settings file to repair, the downloads, a dead network, a save, the ONLINE title strip), `-Display` (borderless
+  fullscreen, F11, F10, 16:9 movies and menus, a mission in full width, `cache:\`), `-MatchList` (CUSTOM MATCH with the pad, the wheel, the mouse and
+  the keyboard), `-Draw` (3 minutes, counted by the server), `-OwnBoard` (our own leaderboard list and a pilot's page), `-CleanBuild` (a release
+  built from a clean folder and played); menu cases for the ranking's rows, TRADE's notice, the regulation kept, no storage device options.
+- ONLINE takes as many players as SYSTEM LINK: a match is on the server's list for the players its RULES are for, 2, 4 or 8. Every match was listed
+  for two, and before the host had chosen its RULES; it is listed as its lobby comes up now. While it is played it is offered to nobody.
+- The CUSTOM MATCH list shows who is really in the lobby. The number only went up: who left still counted, and kept the place. The host's game
+  tells the server how many it has, and the server (`ac4_server.py`) believes it; a host that tells nothing, an older game, is counted as before.
+- Tested 2026-12-21 through acmp.duckdns.org, copies on one PC: three and four players in a TEAM MATCH 4 and four in a TEAM MATCH 8, one leaving the
+  lobby and coming back, each to its end with the same result on every copy. Only 1 VS 1 is reported to the ranking, as before.
+- SYSTEM LINK with more than two players was tried for the first time, 2026-12-21, on the test LAN of one PC: three and four copies in a TEAM
+  MATCH 4 (`-TeamMatch`), each to its end with the same result on every copy. With one player missing the game asks whether to begin without.
+  More than four players are not tried.
+- Tests: "an option kept after a restart" set AUTO-BOOST to ON, which the test save has anyway: it could not fail. It sets OFF now, and saves.
+- Known: the regulation chosen in SYSTEM: REGULATIONS is part of the save. OK alone keeps it until the game is closed; SAVE GAME writes it.
+- The log says more with `ac4_log_state`: the ranking's row, the font of our own screens; and always how wide the picture is shown.
+- Tests: a hostile client against the running matchmaking server is part of the suite (`tools\run_tests.ps1 -Hostile`, `tests/https/hostile.py`; it was
+  only run by hand). It runs last and alone, after both games' tests. 2026-12-21, through acmp.duckdns.org over HTTPS and UDP: 36 of 36.
+- Tests: its check of mass sign-ups came right after its flood, where every request is refused: it passed whatever the server did. It comes
+  before the flood now and looks for the server's own refusal of sign-ups; the flood is checked against the limit itself (240 in any minute).
+
 ## Not released yet (branch ac4-fuzz-test)
 
 - Tests: damaged online data is a real test now (`tools\run_tests.ps1 -Fuzz`, `tests\ac4_fuzz_test.ps1`; it was only listed as skipped). Two copies
@@ -422,9 +448,9 @@ The game's own leaderboard, fed by our server (experiment, off by default).
 
 A draw, watched, and reported as a draw.
 
-- Two copies on a default profile (C:\Users\GW2\ac4_prof_a for A, C:\Users\GW2\ac4_prof_b for B: both get the preset AC GAN01-SUNSHINE-L, 45670 AP) played a 3 MIN match on DESERT with the pad idle: both result screens said DRAW (45670 / 45670, match time 3:00). A draw is both result records carrying the lost flag (0x37).
+- Two copies on a default profile (%USERPROFILE%\ac4_prof_a for A, %USERPROFILE%\ac4_prof_b for B: both get the preset AC GAN01-SUNSHINE-L, 45670 AP) played a 3 MIN match on DESERT with the pad idle: both result screens said DRAW (45670 / 45670, match time 3:00). A draw is both result records carrying the lost flag (0x37).
 - Fix: the result hook checked "we lost" first and reported a loss for a draw; it now reports "draw" when both records carry the flag.
-- tools\mp2.ps1 -DefaultA starts copy A on the default profile too (its log is C:\Users\GW2\ac4_prof_a\a.log).
+- tools\mp2.ps1 -DefaultA starts copy A on the default profile too (its log is %USERPROFILE%\ac4_prof_a\a.log).
 - Seen on the server: A's draw report was accepted ("waiting for the other player"). Not seen: the draw counted, because B joined by IP in that run (mode=0) and reported "not a listed match". On the backlog (ROADMAP.md).
 
 ## 0.5.14
@@ -628,7 +654,7 @@ SYSTEM LINK: two copies of the game on one PC find each other, join and share a 
 - The game's protocol: UDP. A match host listens on 5002 (the session's own packets, header F5 01 00 01), 5003 (discovery: a searcher sends a 12-byte datagram to the broadcast address, port 5003; the host answers with a 361-byte announcement holding its XNADDR and its session key id), 5001, 6001 and 5020. A joiner registers the announced key (XNetRegisterKey), maps the host's XNADDR to an address (XNetXnAddrToInAddr) and talks to it on 5002: numbered, acknowledged messages (hello with the player's name and ID, key exchange, member data), then a keep-alive every quarter second.
 - What the SDK got wrong, now fixed by hooks: XNetCreateKey returned failure and left its buffers empty (CREATE MATCH then died in the game's own assert "Failed to start host service", Xbox360SystemLinkSession.cpp line 2395): it now makes a random key id (system-link flag) and key. XNetXnAddrToInAddr returned failure with no address and XNetInAddrToXnAddr was the same, so a joiner could never address the host. XNetGetTitleXnAddr answered 127.0.0.1 with an uninitialised MAC: it now answers the PC's LAN address (or ac4_net_ip) with a MAC made from it. recvfrom stored the sender's port byte-swapped (5003 as 35603): swapped back. A broadcast send failed with WSAEACCES (10013) although SO_BROADCAST is set: it is now sent from a short-lived socket with the same source port (the cause was not found: a fresh host socket sends it fine).
 - Two copies on one PC: ac4_net_ip gives each copy its own loopback address (127.0.0.1 and 127.0.0.2: sockets bound to "any" are bound to it), ac4_net_peers (e.g. 127.0.0.1,127.0.0.2) replaces the broadcast with a send to each listed address, and datagrams are sent straight from the host socket (the SDK rewrites every destination to the broadcast address on a socket flagged for broadcast, which fails from a loopback address). ac4_xuid_offset moves player 1's profile ID (the lobby refuses to show the same ID twice: the second copy became host of its own lobby); the second copy's saves follow the ID (offset 1 is player 2's folder). ac4_net_reuse (default true) binds sockets with address reuse.
-- Test tooling: tools\mp2.ps1 launches both copies (A: the real profile, 127.0.0.1, creates a match; B: a copy of the profile in C:\Users\GW2\ac4_prof_b, 127.0.0.2, ENTER MATCH) and drives them to the lobby. tools\nav.ps1 / seq.ps1 take NAV_PID, NAV_LOG and NAV_NOLAUNCH to drive a copy that is already running. The second copy needs its settings on the command line (--user_data_root also moves the settings file, so it starts without a GPU plugin otherwise) and a path without spaces (a space split the argument).
+- Test tooling: tools\mp2.ps1 launches both copies (A: the real profile, 127.0.0.1, creates a match; B: a copy of the profile in %USERPROFILE%\ac4_prof_b, 127.0.0.2, ENTER MATCH) and drives them to the lobby. tools\nav.ps1 / seq.ps1 take NAV_PID, NAV_LOG and NAV_NOLAUNCH to drive a copy that is already running. The second copy needs its settings on the command line (--user_data_root also moves the settings file, so it starts without a GPU plugin otherwise) and a path without spaces (a space split the argument).
 - Watched: A hosting, B's ENTER MATCH found the match, both lobbies list both players (A: Heero Yuy, Unknown; B: Unknown, Heero Yuy) with regulations 1.60x, and A's READY showed as Ready on B's list. Not done: READY from B (the mouse cannot press READY on the joined side: "click hit nothing", see the ROADMAP), starting a match, the loading and in-match packets, two real PCs.
 
 ## 0.4.99

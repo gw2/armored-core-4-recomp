@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 192
+$Declared = 204
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -26,15 +26,26 @@ foreach ($f in @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1")) {
 }
 Check 'every script of tools\ and tests\ parses' $true
 
+# --- nothing in the repository names a folder of the PC it is written on: another PC builds and tests from it as it is ---
+$tracked = @(& git -C $root -c core.quotepath=false ls-files)
+$own = '(?i)[a-z]:[\\/]+users[\\/]+(?!<|%|\.\.\.|you\b|name\b)[a-z0-9._-]+|' + [regex]::Escape($env:COMPUTERNAME)
+$named = @($tracked | ForEach-Object { Get-Item -LiteralPath "$root\$_" -ErrorAction SilentlyContinue } | Where-Object { $_.Length -lt 2MB } | Select-String -Pattern $own | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
+Check 'no file of the repository names a folder of this PC' ($tracked.Count -gt 100 -and -not $named.Count) ($named -join ', ')
+$bats = @($tracked | Where-Object { $_ -match '\.(bat|cmake)$|CMakeLists\.txt$|CMakePresets\.json$|_manifest\.toml$' })
+$fixed = @($bats | ForEach-Object { Select-String -LiteralPath "$root\$_" -Pattern '(?i)(?<![a-z])[a-z]:[\\/]' } | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
+Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $fixed.Count) ($fixed -join ', ')
+
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (20: testinput, skipintro-off and security-relay too, as For Answer''s)' ($all.Count -eq 20) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 20)
+Check 'with no switch every test is listed (31: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, match-list, own-board, team-3, team-4, online-3, online-4, online-4of8, draw and server-hostile)' ($all.Count -eq 31) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 31)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'), @('-Online', 'online'),
-                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'))) {
+                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-MatchList', 'match-list'), @('-OwnBoard', 'own-board'), @('-Draw', 'draw'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
     Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
 }
+$l = @(Run-List @('-TeamMatch'))
+Check '-TeamMatch plays SYSTEM LINK with three copies and with four, and ONLINE with three, four, and four in a TEAM MATCH 8' ($l.Count -eq 5 -and @($l -match '-Online -Server acmp\.duckdns\.org|-Online -Rules 8 -Server acmp\.duckdns\.org').Count -eq 3 -and $l[0] -match '^team-3\s.*-Players 3$' -and $l[1] -match '^team-4\s.*-Players 4$') ($l -join ' | ')
 $l = @(Run-List @('-SkipIntro'))
 Check '-SkipIntro picks skipintro (the ON copy) and skipintro-off (the OFF copy) only' ($l.Count -eq 2 -and $l[0] -match '^skipintro\s.*-Part on' -and $l[1] -match '^skipintro-off\s.*-Part off') ($l -join ' | ')
 $l = @(Run-List @('-SameSave'))
@@ -93,7 +104,11 @@ Check '-Server picks the three server tests' ($l.Count -eq 3 -and -not @($l | Wh
 $l = @(Run-List @('-BadData'))
 Check '-BadData sends its bad data to acmp.duckdns.org' ($l.Count -eq 1 -and $l[0] -match 'test_bad_data\.py acmp\.duckdns\.org$') ($l -join ' | ')
 $l = @(Run-List @('-All', '-Only', '^server'))
-Check 'and is not part of -All' ($l.Count -eq 3 -and -not @($l | Where-Object { $_ -match 'bad_data' }).Count) ($l -join ' | ')
+Check 'and is not part of -All' ($l.Count -eq 4 -and -not @($l | Where-Object { $_ -match 'bad_data' }).Count) ($l -join ' | ')
+$l = @(Run-List @('-Hostile'))
+Check '-Hostile plays the hostile client against acmp.duckdns.org' ($l.Count -eq 1 -and $l[0] -match '^server-hostile\s.*tests\\https\\hostile\.py acmp\.duckdns\.org$') ($l -join ' | ')
+Check 'its total is counted without running it' ((@(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Hostile -ShowTotals) -join '') -match '^server-hostile\s+\d+$')
+Check 'and it is put in the queue as the last test, the only one' ((Get-Content $rt -Raw) -match '-Last:\(\[bool\]\$t\.Last\)' -and @(Select-String $rt -Pattern 'Last = \$true').Count -eq 1 -and (Get-Content $rt -Raw) -match "Name = 'server-hostile';[^\r\n]*Last = \`$true")
 $l = @(Run-List @('-Menus'))
 Check 'the menu suite runs without the mouse by default' ($l[0] -match 'menu_suite\.ps1\s*$') ($l -join ' | ')
 $l = @(Run-List @('-Menus', '-Mouse'))
@@ -201,7 +216,7 @@ Check 'a crash of the game fails the run, also when the second try of its group 
 Check 'a failed group is tried again in the same game (Recover-Hub), never by starting it again' ($ms -match '(?s)running the group once more.*?Recover-Hub' -and $ms -notmatch '(?s)running the group once more\)"\s*\r?\n\s*\$retry = \$true\s*\r?\n\s*if \(-not \(Boot\)\)')
 Check 'a group that leaves the game lost goes back with B, not a new game' ($ms -match 'going back with B' -and $ms -notmatch 'starting the game over')
 $nav = Get-Content "$root\tools\nav.ps1" -Raw
-Check 'every copy Nav-Launch starts is placed at once, before its boot (Nav-PlaceOnce in Nav-Launch)' ($nav -match '(?s)function Nav-Launch\(.*?Start-Process @launch -PassThru.*?Nav-PlaceOnce \$game\.Id\s*\r?\n\}')
+Check 'every copy Nav-Launch starts is placed at once, before its boot (Nav-PlaceOnce in Nav-Launch)' ($nav -match '(?s)function Nav-Launch\(.*?Start-Process @launch -PassThru.*?Nav-PlaceOnce \$game\.Id \}[^\r\n]*\r?\n\}')
 $po = @(Select-String "$root\tools\*.ps1" -Pattern '\bNav-PlaceOnce\b' | Where-Object { $_.Line -notmatch '^\s*#|function Nav-PlaceOnce' })
 Check 'Nav-PlaceOnce is called once per launch: by Nav-Launch, and by the skip-intro test for the copy it starts itself' ($po.Count -eq 2 -and @($po | Where-Object { $_.Filename -eq 'nav.ps1' }).Count -eq 1 -and @($po | Where-Object { $_.Filename -eq 'skip_intro_test.ps1' }).Count -eq 1) (($po | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')
 Check 'the menu suite no longer moves the window after the boot (no Place-Window)' ($ms -notmatch 'Place-Window')

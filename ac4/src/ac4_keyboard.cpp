@@ -116,6 +116,7 @@ struct GameFont {
 GameFont g_game_font;
 
 // What the drawing code calls: the game's font when it loaded, ImGui's otherwise.
+int g_drawn_game = 0, g_drawn_other = 0;  // (texts of this frame in each, for the log: LogOverlayFont)
 struct Fnt {
   ImFont* im;
   ImVec2 CalcTextSizeA(float size, float max_width, float wrap_width, const char* text) const {
@@ -123,8 +124,8 @@ struct Fnt {
     return im->CalcTextSizeA(size, max_width, wrap_width, text);
   }
   void Draw(ImDrawList* dl, float size, ImVec2 pos, ImU32 col, const char* text) const {
-    if (g_game_font.Ready()) g_game_font.Draw(dl, size, pos, col, text);
-    else dl->AddText(im, size, pos, col, text);
+    if (g_game_font.Ready()) { g_game_font.Draw(dl, size, pos, col, text); ++g_drawn_game; }
+    else { dl->AddText(im, size, pos, col, text); ++g_drawn_other; }
   }
 };
 
@@ -375,6 +376,19 @@ void LogOverlayState(const Session& ses) {
   g_overlay_state = st;
 }
 
+// For the tests (ac4_log_state): each of our screens says once, after its first frame, in which font its texts were drawn.
+void LogOverlayFont() {
+  static std::string s_told;
+  if (g_drawn_game + g_drawn_other > 0) {
+    std::string screen = g_overlay_state.substr(0, g_overlay_state.find(','));
+    if (g_overlay_state.find(", editing ") != std::string::npos) screen += g_overlay_state.find(" on the numpad") != std::string::npos ? "'s numpad" : "'s keyboard";
+    if (screen != s_told && REXCVAR_GET(ac4_log_state))
+      REXLOG_INFO("[ac4] overlay font: {}: {} texts in the game's font, {} in another", screen, g_drawn_game, g_drawn_other);
+    s_told = screen;
+  }
+  g_drawn_game = g_drawn_other = 0;
+}
+
 class KeyboardOverlay : public rex::ui::ImGuiDialog {
  public:
   explicit KeyboardOverlay(rex::ui::ImGuiDrawer* drawer) : ImGuiDialog(drawer) {}
@@ -402,6 +416,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
     // ---- input ----
     std::lock_guard<std::mutex> lock(g_mutex);
     Session& ses = g_session;
+    LogOverlayFont();  // (the frame before this one)
     LogOverlayState(ses);
     // The keys on show: the name keyboard, or for an address request the numpad / the full keyboard with a switch key between them.
     auto layout = [&]() -> const std::vector<Key>& { return (ses.callback || ses.is_connect) ? (ses.numeric ? g_keys_num : g_keys_ip) : g_keys; };

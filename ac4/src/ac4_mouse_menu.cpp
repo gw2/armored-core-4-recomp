@@ -236,6 +236,7 @@ struct Hit {
 // +0xE8 (the rows follow, one cell height apart).
 constexpr uint32_t kTabId = 0xFFFFFFF0u;  // what a hit on that selector reports
 constexpr uint32_t kButtonVtable = 0x820438B8, kPlainVtable = 0x82041160;
+constexpr uint32_t kRankListVtable = 0x8202EE58;  // the ranking of LEADERBOARDS (id 1BBC): the save list's layout, a class of its own
 constexpr uint32_t kSaveListVtable = 0x82041EC0;  // the save list of SAVE / LOAD / DELETE GAME (id 23F0)
 struct ListGeometry {
   float left, top, right, pitch;
@@ -1154,6 +1155,15 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     for (uint32_t i = 0; PlausibleGuestPointer(varr) && i < vcnt && i < 200; ++i) {
       const uint32_t c = Load32(base, varr + i * 4);
       if (!PlausibleGuestPointer(c)) continue;
+      if (Load32(base, c) == kRankListVtable) {
+        // (the ranking of LEADERBOARDS, five rows shown at a time: the row selected, how many there are, and where its scroll bar stands)
+        static uint32_t s_row = ~0u, s_count = 0, s_bar = 0;
+        const uint32_t row = Load32(base, c + 0x34), count = Load32(base, c + 0x3C), bar = Load32(base, c + 0x70);
+        if (row != s_row || count != s_count || bar != s_bar)
+          REXLOG_INFO("[ac4] state: board row {} of {}{}, scroll bar {}", row, count, row + 1 == count ? " (last)" : "", bar);
+        s_row = row; s_count = count; s_bar = bar;
+        continue;
+      }
       if (Load32(base, c) == kSaveListVtable) {
         // (a save list, SAVE / LOAD / DELETE GAME: the row selected, +0x34, which the pad's up / down move)
         static std::unordered_map<uint32_t, uint32_t> s_rows;

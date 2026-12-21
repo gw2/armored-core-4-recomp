@@ -996,6 +996,7 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'ONLINE opens'; Steps = 'press 210,163 3000'; ButtonsNot = @('1B58'); Shot = 'mp_online' }
             @{ Name = 'ONLINE: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'ONLINE: RANKED MATCH needs Xbox Live and stays on the menu'; Steps = 'press 210,161 2500'; Shot = 'on_ranked'; Buttons = @('1B6C', '1B6F') }
+            @{ Name = 'ONLINE: TRADE says it is not available and stays on the menu'; Steps = 'hover 210,284 900; press 210,284 2500'; LogRx = 'online: 1B6E needs Xbox Live: not available'; Buttons = @('1B6C', '1B6E', '1B6F') }
             @{ Name = 'ONLINE: LEADERBOARDS opens the ranking'; Steps = 'press 210,346 4500'; Shot = 'on_board'; Log = 'LEADERBOARDS pressed'; NoLogRx = $stoodStill }
             @{ Name = 'the ranking: B leaves for the MULTIPLAYER menu'; Steps = 'pad:backspace,wait:2.5'; Buttons = @('1B58', '1B5B') }
             @{ Name = 'ONLINE again, PLAYER MATCH opens its page'; Steps = 'press 210,163 3000; press 210,222 3500'; Shot = 'on_player'; Buttons = @('1B76', '1B77', '1B7A') }
@@ -1003,10 +1004,10 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'PLAYER MATCH: every button takes the focus on hover'; HoverAll = $true }
             # (the host form, the connect form and their keys are the port's own overlay (ac4\src\ac4_keyboard.cpp): read from its
             # "overlay:" line, and moved in with the pad as a player does: padovl (a key until the line says so), padkey (an on-screen key))
-            @{ Name = 'CREATE MATCH brings up the host form'; Steps = 'press 210,336 3500'; Shot = 'on_create'; LogRx = "overlay: host form, row \d col \d, server '[^']*', port \d+" }
-            @{ Name = 'host form: a click on SERVER opens the keyboard'; Steps = 'go 640,241 2000'; Shot = 'on_host_server'; LogRx = 'overlay: host form, editing SERVER on the keyboard' }
+            @{ Name = 'CREATE MATCH brings up the host form'; Steps = 'press 210,336 3500'; Shot = 'on_create'; LogRx = @("overlay: host form, row \d col \d, server '[^']*', port \d+", 'overlay font: host form: [1-9]\d* texts in the game''s font, 0 in another') }
+            @{ Name = 'host form: a click on SERVER opens the keyboard'; Steps = 'go 640,241 2000'; Shot = 'on_host_server'; LogRx = @('overlay: host form, editing SERVER on the keyboard', 'overlay font: host form''s keyboard: [1-9]\d* texts in the game''s font, 0 in another') }
             @{ Name = 'keyboard: B closes it and leaves the host form as it was'; Steps = 'pad:backspace,wait:1.8'; Shot = 'on_host_server_b'; LogRx = 'overlay: host form, row 0 col 0' }
-            @{ Name = 'host form: a click on PORT opens the numpad'; Steps = 'go 640,305 2000'; Shot = 'on_numpad'; LogRx = "overlay: host form, editing PORT on the numpad, key 1, text '\d+'" }
+            @{ Name = 'host form: a click on PORT opens the numpad'; Steps = 'go 640,305 2000'; Shot = 'on_numpad'; LogRx = @("overlay: host form, editing PORT on the numpad, key 1, text '\d+'", 'overlay font: host form''s numpad: [1-9]\d* texts in the game''s font, 0 in another') }
             @{ Name = 'numpad: DELETE four times empties the port'; Steps = 'padkey:DELETE; pad:space,wait:0.4,space,wait:0.4,space,wait:0.4,space,wait:0.8'; Shot = 'on_numpad_del'; LogRx = "editing PORT on the numpad, key DELETE, text ''" }
             @{ Name = 'numpad: the keys 5, 0, 0, 3 type the port back'; Steps = 'padkey:5; pad:space,wait:0.4; padkey:0; pad:space,wait:0.4,space,wait:0.4; padkey:3; pad:space,wait:0.8'; Shot = 'on_numpad_5003'; LogRx = "editing PORT on the numpad, key 3, text '5003'" }
             @{ Name = 'numpad: OK keeps the port and shows it on the form'; Steps = 'padkey:OK; pad:space,wait:2'; Shot = 'on_port_5003'; LogRx = "overlay: host form, row \d col \d, server '[^']*', port 5003" }
@@ -1028,7 +1029,15 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
         Name = 'pad: LEADERBOARDS (leaves the mission menu: the suite starts the game over afterwards)'
         Enter = 'press 1118,605 3500; press 210,540 1500; press 545,382 6000; pad:enter,wait:3; wait 1500; press 642,585 3000; press 731,382 3000; press 210,163 3000'
         Cases = @(
+            @{ Name = 'TRADE says it is not available and stays on the ONLINE menu'; Steps = 'wait 1000; until:s,5,state: .*focus=1B6E\s*$; pad:space,wait:1.5'; LogRx = 'online: 1B6E needs Xbox Live: not available'; State = @{ focus = '1B6E' }; Buttons = @('1B6C', '1B6D', '1B6E', '1B6F') }
             @{ Name = 'LEADERBOARDS opens the server''s ranking, and the game does not stand still'; Steps = 'press 210,346 4500'; LogRx = $boardCame; NoLogRx = $stoodStill }
+            @{ Name = 'down goes to the second pilot'; Steps = 'pad:s,wait:0.8'; LogRx = 'state: board row 1 of \d+' }
+            @{ Name = 'down seven rows more scrolls past the five shown'; Steps = 'pad:s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.8'; LogRx = '(?s)state: board row 2 of \d+, scroll bar (\d+).*state: board row 8 of \d+(?: \(last\))?, scroll bar (?!\1\b)\d+' }
+            @{ Name = 'up goes back a row'; Steps = 'pad:w,wait:0.8'; LogRx = 'state: board row 7 of \d+' }
+            @{ Name = 'down reaches the last pilot'; Steps = 'until:s,100,state: board row \d+ of \d+ \(last\)' }
+            @{ Name = 'down on the last pilot stays there'; Steps = 'pad:s,wait:0.9'; NoLog = 'state: board row' }
+            @{ Name = 'up all the way reaches the first again, scrolled back'; Steps = 'until:w,100,state: board row 0 of \d+' }
+            @{ Name = 'up on the first pilot stays there'; Steps = 'pad:w,wait:0.9'; NoLog = 'state: board row' }
             @{ Name = 'B leaves it for the MULTIPLAYER menu, and the game does not stand still'; Steps = 'pad:backspace,wait:2.5'; Buttons = @('1B58', '1B5B'); NoLogRx = $stoodStill }
             @{ Name = 'opened a second time it does not stand still either'; Steps = 'press 210,163 3000; press 210,346 4500'; LogRx = $boardCame; NoLogRx = $stoodStill }
         )
@@ -1088,14 +1097,40 @@ $vc
        ,@('233E', 'SOUND EFFECTS', 1, '0', '100', 'stops')
        ,@('233F', 'VOICE', 1, '0', '100', 'stops')))) }
 @{
-    # An option kept after a restart: AUTO-BOOST set to ON and kept with OK, the game closed and started again (a planned restart,
-    # on the same copy of the save), and AUTO-BOOST still ON there: right turns it OFF.
-    Name = 'player paths: an option kept after a restart'; Enter = 'press 1118,605 3500; press 210,324 2500'; LeaveTo = 'BC2'
+    # An option kept after a restart: AUTO-BOOST set to OFF (the test save has it ON: until 2026-12-21 this set it to ON, which proved nothing),
+    # kept with OK and written with SAVE GAME, the game closed and started again (a planned restart, on the same copy of the save), and
+    # AUTO-BOOST still OFF there: right turns it ON.
+    Name = 'player paths: an option kept after a restart'; Fresh = $true; Enter = 'press 1118,605 3500; press 210,324 2500'; LeaveTo = 'BC2'
     Cases = @(
-        @{ Short = $true; Name = 'AUTO-BOOST set to ON'; Steps = "wait 1000; $((@('pad:s,wait:0.7') * 5) -join '; '); until:d,4,state: value 2335 ON\s*$"; State = @{ focus = '2335' } }
+        @{ Short = $true; Name = 'AUTO-BOOST set to OFF'; Steps = "wait 1000; $((@('pad:s,wait:0.7') * 5) -join '; '); until:d,4,state: value 2335 OFF\s*$"; State = @{ focus = '2335' } }
         @{ Short = $true; Name = 'OK keeps it, and CONTROL OPTIONS closes'; Steps = "$((@('pad:w,wait:0.7') * 5) -join '; '); pad:space,wait:2.5"; State = @{ focus = '232B' } }
+        @{ Short = $true; Name = 'SAVE GAME writes it into slot 1'; Steps = 'press 210,162 2500; wait 1000; pad:s,wait:0.8; until:w,40,state: list 23F0 row 0\s*$; pad:space,wait:2; pad:space,wait:4; pad:space,wait:1.5'; State = @{ focus = '23F0' } }
         @{ Short = $true; Name = 'the game is closed and started again (a planned restart)'; Steps = 'restart'; Buttons = @('BC2') }
-        @{ Short = $true; Name = 'after the restart AUTO-BOOST is still ON (right turns it OFF)'; Steps = "press 1118,605 3500; press 210,324 2500; wait 1000; $((@('pad:s,wait:0.7') * 5) -join '; '); pad:d,wait:1.2"; LogRx = '(?m)state: value 2335 OFF\s*$' }
+        @{ Short = $true; Name = 'after the restart AUTO-BOOST is still OFF (right turns it ON)'; Steps = "press 1118,605 3500; press 210,324 2500; wait 1000; $((@('pad:s,wait:0.7') * 5) -join '; '); pad:d,wait:1.2"; LogRx = '(?m)state: value 2335 ON\s*$' }
+    )
+}
+@{
+    # The regulation version chosen in SYSTEM: REGULATIONS is part of the save, as on the console: OK keeps it, SAVE GAME writes it, and it is still
+    # the chosen one after the game was closed, started again and the save loaded: the screen changes from it (right from 1.20 shows 1.30; from
+    # the newest, which the test save has, it shows 1.00).
+    Name = 'player paths: the regulation version kept after a restart'; Fresh = $true; Enter = 'press 1118,605 3500; press 210,487 2500'; LeaveTo = 'BC2'
+    Cases = @(
+        @{ Short = $true; Name = 'the version set to 1.20'; Steps = "wait 1000; pad:d,wait:0.8; until:a,20,state: value 232D Ver 1\.20x\s*$"; State = @{ focus = '232D' } }
+        @{ Short = $true; Name = 'OK keeps it, and REGULATIONS closes'; Steps = 'pad:w,wait:0.8; pad:space,wait:3'; State = @{ focus = '232D' }; Buttons = @('2328'); ButtonsNot = @('232F') }
+        @{ Short = $true; Name = 'SAVE GAME: slot 1 asks to save there'; Steps = 'press 210,162 2500; wait 1000; pad:s,wait:0.8; until:w,40,state: list 23F0 row 0\s*$; pad:space,wait:1.5'; State = @{ focus = '1' } }
+        @{ Short = $true; Name = 'SAVE GAME: OK saves, and the notice closes with A'; Steps = 'pad:space,wait:4; pad:space,wait:1.5'; State = @{ focus = '23F0' } }
+        @{ Short = $true; Name = 'the game is closed and started again (a planned restart)'; Steps = 'restart'; Buttons = @('BC2') }
+        @{ Short = $true; Name = 'after the restart it is still 1.20 (right shows 1.30)'; Steps = 'press 1118,605 3500; press 210,487 2500; wait 1000; pad:d,wait:1.2'; LogRx = '(?m)state: value 232D Ver 1\.30x\s*$' }
+    )
+}
+@{
+    # The console's storage device options are gone: no CHANGE SCHEMATIC / PAINT DATA STORAGE (2341, 2342) in GAME OPTIONS, no CHANGE STORAGE key hint
+    # on the save screens (the game sets it as such a screen opens, and the port hides it: said once for each start of the game, so on fresh data).
+    Name = 'SYSTEM: no storage device options'; Fresh = $true; Enter = 'press 1118,605 3500'; LeaveTo = 'BC2'
+    Cases = @(
+        @{ Short = $true; Name = 'GAME OPTIONS has no storage buttons'; Steps = 'wait 700; press 210,378 2500'; Buttons = @('232F', '2331', '2332', '233D', '233E', '233F'); ButtonsNot = @('2341', '2342') }
+        @{ Short = $true; Name = 'GAME OPTIONS: up from OK reaches VOICE, the row that took their place'; Steps = 'pad:w,wait:0.8'; State = @{ focus = '233F' } }
+        @{ Short = $true; Name = 'SAVE GAME opens without the CHANGE STORAGE hint'; Steps = 'pad:backspace,wait:2; press 210,162 2500'; State = @{ focus = '23F0' }; Shot = 'no_storage_hint' }
     )
 }
 @{
@@ -1403,7 +1438,7 @@ $missionKeys = @(
     Name = 'player paths: a mission started'
     Cases = @(
         @{ Short = $true; Name = 'the mission list asks to accept the mission (CANCEL first)'; Steps = 'wait 1500; padstate:a,\bpane=list\b; wait 1000; pad:space,wait:2.5'; State = @{ focus = '2' } }
-        @{ Short = $true; Name = 'OK starts the mission'; Steps = 'pad:a,wait:1; pad:space,wait:2; waitlog:picture: gameplay,90'; Log = 'picture: gameplay' }
+        @{ Short = $true; Name = 'OK starts the mission'; Steps = 'pad:a,wait:1; pad:space,wait:2; waitlog:picture: gameplay,90'; Log = 'picture: gameplay'; NoLog = 'bad protection bits' }
         @{ Short = $true; Name = 'START opens the pause menu'; Steps = 'wait 4000; pad:enter,wait:3'; LogRx = 'state: top=(?!0{8})[0-9A-F]+ '; Shot = 'mission_pause' }
     )
 }

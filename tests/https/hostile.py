@@ -1,13 +1,24 @@
 """What a hostile client can try on a running server, over HTTPS and UDP as from the internet:
-    python -I tests/https/hostile.py <address> [--port 443] [--fingerprint ...]
-Run it against a server for tests: it signs up pilots, lists matches and uses up the limits of this PC's address for an hour."""
+    python -I tests/https/hostile.py <address> [--port 443] [--fingerprint ...]      (tools/run_tests.ps1 -Hostile runs it, after all else)
+    python -I tests/https/hostile.py --count      how many checks it makes (DECLARED), and runs none
+It uses up this PC's address's sign-ups on that server for an hour and its requests for a minute, and signs up pilots called HostileMany:
+they play no match, so no ranking shows them, but they stay in its database until they are taken out: their ids are printed. Its two
+players, HostileOne and HostileTwo, are signed up once and kept (work/hostile_pilots.json)."""
 import argparse, hashlib, http.client, json, os, random, socket, ssl, sys, time
 
+DECLARED = 36           # (tools/run_tests.ps1 fails a run that gives another number of results: keep it right)
+if sys.argv[1:] == ["--count"]:
+    print(DECLARED)
+    sys.exit(0)
+sys.stdout.reconfigure(errors="backslashreplace")   # (what a server answers may be anything)
+PACE = 0.35             # seconds between two requests, but for the flood: the server takes 240 a minute, and another test may have just used some
 ap = argparse.ArgumentParser()
 ap.add_argument("host"); ap.add_argument("--port", type=int, default=443); ap.add_argument("--fingerprint", default="")
 a = ap.parse_args()
 pin = a.fingerprint.replace(" ", "").lower()
 failed = 0
+last = 0.0
+served = []             # when each request was answered, but for those turned away (429)
 
 
 def check(name, ok, got=""):
@@ -31,7 +42,10 @@ def connect(ctx=None):
     return s
 
 
-def ask(method, path, body=None, key=None, raw=None, headers=None):
+def ask(method, path, body=None, key=None, raw=None, headers=None, pace=PACE):
+    global last
+    time.sleep(max(0, last + pace - time.monotonic()))
+    last = time.monotonic()
     c = http.client.HTTPSConnection(a.host, a.port, context=context(), timeout=15)
     c.sock = connect()
     h = dict(headers or {})
@@ -41,6 +55,8 @@ def ask(method, path, body=None, key=None, raw=None, headers=None):
         c.request(method, path, raw if raw is not None else json.dumps(body).encode() if body is not None else None, h)
         r = c.getresponse()
         data = r.read()
+        if r.status != 429:
+            served.append(time.monotonic())
         try:
             return r.status, json.loads(data)
         except ValueError:
@@ -75,8 +91,8 @@ for name, v in (("1.0", ssl.TLSVersion.TLSv1), ("1.1", ssl.TLSVersion.TLSv1_1)):
     try:
         connect(ctx).close()
         check("TLS %s is refused" % name, False, "accepted")
-    except (ssl.SSLError, OSError):
-        check("TLS %s is refused" % name, True)
+    except OSError as e:                # (the server's own refusal, not a connection that failed for another reason)
+        check("TLS %s is refused" % name, getattr(e, "reason", "") == "TLSV1_ALERT_PROTOCOL_VERSION", repr(e))
 for name, v in (("1.2", ssl.TLSVersion.TLSv1_2), ("1.3", ssl.TLSVersion.TLSv1_3)):
     s = connect(context(v, v)); got = s.cipher(); s.close()
     check("TLS %s: forward secrecy and authenticated encryption" % name, got[0].startswith(("TLS_", "ECDHE-")) and ("GCM" in got[0] or "CHACHA20" in got[0]), got)
@@ -96,9 +112,23 @@ p.close()
 check("plain HTTP gets no page", b'{"ok"' not in got, got[:60])
 
 # --- who may do what
-key = ask("POST", "/v1/players", {"name": "HostileOne"})[1].get("key")
-key2 = ask("POST", "/v1/players", {"name": "HostileTwo"})[1].get("key")
-check("two pilots signed up", bool(key and key2))
+kept = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "work", "hostile_pilots.json")
+try:
+    with open(kept) as f:
+        pilots = json.load(f)
+except (OSError, ValueError):
+    pilots = {}
+mine = pilots.setdefault("%s:%d" % (a.host, a.port), {})
+got = {}
+for name in ("HostileOne", "HostileTwo"):
+    if not mine.get(name) or ask("GET", "/v1/matches", None, mine[name])[0] == 401:
+        got[name] = ask("POST", "/v1/players", {"name": name})
+        mine[name] = got[name][1].get("key") if got[name][0] == 201 else None
+os.makedirs(os.path.dirname(kept), exist_ok=True)
+with open(kept, "w") as f:
+    json.dump(pilots, f)
+key, key2 = mine["HostileOne"], mine["HostileTwo"]
+check("two pilots of its own", bool(key and key2), {n: g[0] for n, g in got.items()})
 for method, path in (("GET", "/v1/matches"), ("POST", "/v1/matches"), ("POST", "/v1/relay"), ("PUT", "/v1/matches/000000000000"), ("POST", "/v1/matches/000000000000/result")):
     check("%s %s needs a key" % (method, path), ask(method, path, {} if method != "GET" else None)[0] == 401 and ask(method, path, {} if method != "GET" else None, "x' OR 1=1 --")[0] == 401)
 m = ask("POST", "/v1/matches", {"port": 5003, "relay": True, "version": "hostile", "sealed": 2}, key)[1]
@@ -152,7 +182,7 @@ try:
 except OSError:
     pass
 check("UDP works with a token", bool(answers), "no answer: is the port open for UDP?")
-check("the answers are smaller than what was sent", all(len(x) < 64 for x in answers))
+check("the answers are smaller than what was sent", bool(answers) and all(len(x) < 64 for x in answers))
 
 # --- wearing it down
 slow = [connect() for _ in range(60)]
@@ -172,9 +202,20 @@ for s in slow:
         gone += 1
     s.close()
 check("and are cut off within 15 seconds", gone == 60, "%d of 60" % gone)
-codes = [ask("GET", "/v1/health")[0] for _ in range(260)]
-check("a flood from one address is turned away", 429 in codes and codes[-1] == 429, set(codes))
-codes = [ask("POST", "/v1/players", {"name": "Many"})[0] for _ in range(25)]
-check("mass registration is turned away", 429 in codes, set(codes))
+# (before the flood: after it every request is refused, whatever it asks for)
+many = [ask("POST", "/v1/players", {"name": "HostileMany"}) for _ in range(25)]
+new = [r["player_id"] for code, r in many if code == 201]
+check("mass registration is turned away", len(new) <= 20 and all(m == (429, {"error": "too many registrations from this address"}) for m in many[len(new):]),
+      sorted({(code, str(r.get("error")) if isinstance(r, dict) else r) for code, r in many}, key=str))
+print("note    pilots signed up: " + " ".join(new), flush=True)
+codes = [ask("GET", "/v1/health", pace=0)[0] for _ in range(260)]
+# (the server's limit is 240 in any minute; one gets through now and then, as an earlier one turns a minute old. A second for the way there)
+most = max(sum(1 for x in served if s <= x < s + 59) for s in served)
+check("a flood from one address is turned away", set(codes) <= {200, 429} and 429 in codes and most <= 240, "%s, %d served in a minute" % (sorted(set(codes)), most))
+print("note    the flood: %d of %d turned away, at most %d served in any minute" % (codes.count(429), len(codes), most), flush=True)
+t = time.monotonic()
+while (code := ask("GET", "/v1/health", pace=2)[0]) != 200 and time.monotonic() - t < 75:
+    pass
+check("and is served again a minute after it stops", code == 200, code)
 print("%d FAILED" % failed if failed else "all passed")
 sys.exit(bool(failed))

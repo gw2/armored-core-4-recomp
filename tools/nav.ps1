@@ -14,7 +14,7 @@
 #   Nav-Stop            close the game
 $script:Root = Split-Path $PSScriptRoot -Parent
 $script:Game = 'ac4'
-$script:Build = "$script:Root\$script:Game\out\build\win-amd64-relwithdebinfo"
+$script:Build = if ($env:NAV_BUILD) { $env:NAV_BUILD } else { "$script:Root\$script:Game\out\build\win-amd64-relwithdebinfo" }   # (NAV_BUILD: another build of the game, tests\ac4_clean_build_test.ps1)
 # Every game copy these scripts start opens its window without taking the focus (SDL reads these from the environment): the person
 # keeps whatever they are using. A test copy never needs the focus (its own pad and test input).
 $env:SDL_WINDOW_ACTIVATE_WHEN_SHOWN = '0'
@@ -273,7 +273,8 @@ function Nav-Launch([string[]]$GameArgs = @()) {
     Nav-Stop
     Start-Sleep -Milliseconds 500
     Remove-Item "$script:Root\$script:Game\run.log" -ErrorAction SilentlyContinue
-    if (-not @($GameArgs | Where-Object { $_ -like '--user_data_root=*' }).Count) {
+    # (--ac4_test_saved_games: a folder instead of Windows' Saved Games, tests\ac4_startup_test.ps1: the copy's data and settings are in it)
+    if (-not @($GameArgs | Where-Object { $_ -like '--user_data_root=*' -or $_ -like '--ac4_test_saved_games=*' }).Count) {
         # (NAV_KEEP_DATA: a planned restart inside a case, an option kept after a restart: the copy's folder as the last launch left it)
         $data = if ($env:NAV_KEEP_DATA -and (Test-Path $script:TestDir)) { $script:TestDir } else { Nav-TestData }
         $GameArgs = @($GameArgs) + "--user_data_root=$data"
@@ -303,7 +304,7 @@ function Nav-Launch([string[]]$GameArgs = @()) {
     if ($GameArgs.Count) { $launch.ArgumentList = $GameArgs }
     $game = Start-Process @launch -PassThru
     Nav-Mute $game.Id
-    Nav-PlaceOnce $game.Id
+    if ($GameArgs -notcontains '--fullscreen=true') { Nav-PlaceOnce $game.Id }   # (a fullscreen window is never moved: tests\ac4_display_test.ps1)
 }
 
 # Places a test copy's window once, as soon as it exists (not after the boot), without making it the active window: its

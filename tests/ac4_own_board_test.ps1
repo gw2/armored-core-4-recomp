@@ -1,0 +1,60 @@
+# The port's own leaderboard list (ac4_native_board = false; the game's own ranking is the default), with the server's ranking: its rows with the pad,
+# the wheel, the mouse and the keyboard, and the pilot's page a row opens, compared with what the server itself says of that pilot.
+# One copy, through the real menus, on a folder of its own; nothing is changed on the server.
+#
+#   powershell -File tools\run_tests.ps1 -OwnBoard        (this file is run by it)
+#   ... -Count   prints how many results it gives, and runs nothing
+param([string]$Server = 'acmp.duckdns.org', [switch]$Count)
+$Declared = 16
+if ($Count) { $Declared; exit 0 }
+$root = Split-Path $PSScriptRoot -Parent
+if (-not $env:NAV_COPY) { $env:NAV_COPY = 'ownboard' }
+$env:NAV_LOG = "$env:USERPROFILE\ac4_own_board_test.log"
+. "$root\tools\ac4_pad.ps1"
+$script:n = 0; $script:fails = 0; $script:mark = 0
+function Result([string]$name, [bool]$ok, [string]$why = '') { $script:n++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
+function New-Lines { @(Get-Content $env:NAV_LOG | Select-Object -Skip $script:mark) }
+function Mark { $script:mark = @(Get-Content $env:NAV_LOG).Count }
+function Wait-New([string]$Rx, [int]$Seconds = 6) { $end = (Get-Date).AddSeconds($Seconds); do { if (@(New-Lines) -match $Rx) { return $true }; Start-Sleep -Milliseconds 150 } while ((Get-Date) -lt $end); return $false }
+function Said { "$(@(New-Lines) -match '\[ac4\] (overlay|online): ' | Select-Object -Last 2)" }
+function Step([string]$Name, [scriptblock]$Do, [string]$Rx, [int]$Seconds = 6) { Mark; & $Do | Out-Null; $ok = Wait-New $Rx $Seconds; Result $Name $ok "wanted '$Rx', the game says: $(Said)" }
+function Row([int]$r) { "overlay: leaderboard, row $r, button -1\s*$" }
+function Point([double]$x, [double]$y) { $p = Nav-ClientPoint $x $y; "move $($p[0]) $($p[1])" }
+# What the game must say of a pilot, by the server's own answer.
+function Page-Of([string]$name) { $s = Invoke-RestMethod -Uri "https://$Server/v1/pilots/$([uri]::EscapeDataString($name))?limit=4&game=ac4" -TimeoutSec 15
+    @{ Line = "online: pilot $([regex]::Escape($name)): rating $($s.rating), $($s.wins) won, $($s.losses) lost, $($s.draws) drawn; $(@($s.recent).Count) recent matches \($(@($s.recent | ForEach-Object { $_.outcome }) -join ' ')\)"; Draws = $s.draws } }
+$rowY = { param($i) 244 + 48 * $i }
+try {
+    $board = @(Invoke-RestMethod -Uri "https://$Server/v1/leaderboard?limit=50&game=ac4" -TimeoutSec 15 | ForEach-Object { $_ })
+    Remove-Item $env:NAV_LOG -ErrorAction SilentlyContinue
+    Nav-Launch @('--ac4_native_board=false', '--ac4_skip_intro=true', "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_test_$env:NAV_COPY", "--ac4_online_server=$Server", "--log_file=$($env:NAV_LOG -replace '\\', '/')", '--ac4_log_state=true', '--ac4_log_mouse_menu=true')
+    $end = (Get-Date).AddSeconds(90); while (-not (Ac4-WaitLog 'title: skipping the Xbox Live regulation check' 1) -and (Get-Date) -lt $end) { Nav-Keys 'enter' }
+    # MULTIPLAYER, "Load game progress data?" NO, ONLINE, LEADERBOARDS
+    if (Ac4-TitleTo '1F6') { Nav-Keys 'space' }; Start-Sleep -Seconds 3
+    & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\seq.ps1" -Steps 'go 731,382 3000; go 210,163 3000' | Out-Null
+    $null = Ac4-FocusTo '1B6F'
+    Step 'LEADERBOARDS opens the list with every pilot of the server' { Nav-Keys 'space' } "online: leaderboards: $($board.Count) rows" 20
+    Result 'on its first row' (Wait-New (Row 0)) (Said)
+    Result 'its texts are in the game''s own font' (Wait-New 'overlay font: leaderboard: [1-9]\d* texts in the game''s font, 0 in another') (Said)
+    Step 'pad: down goes to the second pilot' { Nav-Keys 'down' } (Row 1)
+    Step 'wheel: down goes one row down' { Nav-Input @('focus', (Point 640 180), 'wheel -1') } (Row 2)
+    Step 'wheel: eight more scroll past the seven rows shown' { 1..8 | ForEach-Object { Nav-Input @('wheel -1', 'wait 120') } } (Row 10)
+    Step 'wheel: up goes one row up' { Nav-Input @('wheel 1') } (Row 9)
+    Step 'keyboard: the up arrow goes one row up' { Nav-Keys 'kb:up' } (Row 8)
+    Step 'wheel: up to the first pilot' { 1..9 | ForEach-Object { Nav-Input @('wheel 1', 'wait 120') } } (Row 0)
+
+    $p = Page-Of $board[0].name
+    Step "pad: A opens the first pilot's page, with the server's numbers" { Nav-Keys 'space' } $p.Line 15
+    Result 'its texts are in the game''s own font' (Wait-New 'overlay font: pilot page: [1-9]\d* texts in the game''s font, 0 in another') (Said)
+    Step 'pad: B goes back to the list, on the same row' { Nav-Keys 'backspace' } (Row 0) 15
+    # (a pilot with a draw among the latest matches: the draw test's)
+    $i = 0; for ($k = 0; $k -lt [math]::Min(7, $board.Count); $k++) { if ($board[$k].name -eq 'Heero') { $i = $k; break } }
+    $p = Page-Of $board[$i].name
+    Step "mouse: a click on row $($i + 1) opens the page of $($board[$i].name), with the server's numbers" { Nav-Input @((Point 640 (& $rowY $i)), 'wait 300', 'click left') } $p.Line 15
+    Step 'keyboard: Esc goes back to the list, on that row' { $null = Wait-New 'overlay: pilot page'; Start-Sleep -Milliseconds 400; Nav-Keys 'kb:esc' } (Row $i) 15
+    Step 'pad: B leaves the list for the ONLINE menu' { Nav-Keys 'backspace' } 'overlay: closed'
+    Result 'nothing crashed' ([bool](Nav-Game) -and -not (Select-String -LiteralPath $env:NAV_LOG -Pattern '\[ac4\] crash:' -Quiet))
+    Copy-Item $env:NAV_LOG "$root\work\own_board.log"
+} finally { Nav-Stop; Nav-PadsStop }
+if ($script:n -ne $Declared) { "this run gave $($script:n) results, but the script declares $Declared"; exit 1000 }
+exit $script:fails

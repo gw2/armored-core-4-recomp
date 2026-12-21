@@ -23,6 +23,9 @@
 REXCVAR_DEFINE_BOOL(ac4_list_settings, false, "AC4",
                     "Developer aid: write every available setting to settings_list.txt in the "
                     "player data folder at start-up");
+REXCVAR_DEFINE_STRING(ac4_test_saved_games, "", "AC4",
+                      "Testing: this folder instead of Windows' Saved Games folder. The game keeps its own folder in it as it "
+                      "does there, so a test starts it as a player does and never touches the player's files");
 
 namespace {
 
@@ -155,6 +158,9 @@ bool Ac4UpdateConfigValues(const std::filesystem::path& config_file,
 }
 
 std::filesystem::path Ac4UserDataRoot() {
+  if (const std::string test = REXCVAR_GET(ac4_test_saved_games); !test.empty()) {
+    return std::filesystem::path(test) / "Armored Core 4";
+  }
 #ifdef _WIN32
   PWSTR raw = nullptr;
   std::filesystem::path result;
