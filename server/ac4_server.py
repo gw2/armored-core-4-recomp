@@ -41,7 +41,7 @@ from ac4_relay import Relay
 
 SEALED = 2              # the games' match traffic is sealed (tunnel_core.h): older games are refused
 TOO_OLD = "update the game: this server takes only games that keep their matches private"
-MATCH_TTL = 60          # seconds a listing lives without a heartbeat
+MATCH_TTL = 60          # seconds a listing lives without a heartbeat (one through the relay ends sooner when its host's game is gone)
 RESULT_TTL = 3600       # seconds a finished match accepts reports
 ROUND_TTL = 180         # seconds a rematch room waits for the rest of a round's reports
 MAX_BODY = 4096
@@ -131,6 +131,7 @@ class Store:
         """)
         self._upgrade()
         self.matches = {}      # id -> dict (in memory: listings are short-lived)
+        self.relay = None      # (ac4_relay.Relay: tells when the game of a listing through it is gone)
         self.reports = {}      # round id -> {player_id: (outcome, {kills, deaths, seconds, ap})}
         self.registrations = Limiter(REGISTER_PER_IP_HOUR, 3600)
         self.all_registrations = Limiter(REGISTER_PER_HOUR, 3600)
@@ -174,6 +175,10 @@ class Store:
     # -- matches --
     def expire(self):
         now = time.time()
+        if self.relay:         # (a listing whose host's game is gone ends at once: nobody could join it)
+            for v in self.matches.values():
+                if v["relay"] and not v["closed"] and v["expires"] > 0 and self.relay.host_gone(v["id"]):
+                    v["expires"] = 0
         for mid in [m for m, v in self.matches.items() if v["expires"] < now]:
             v = self.matches[mid]
             if v["finished"]:
@@ -563,6 +568,7 @@ class Server(ThreadingHTTPServer):
 def serve(port=8080, db="leaderboard.db", trust_proxy=False, host="0.0.0.0", relay_port=None):
     store = Store(db)
     relay = Relay(port if relay_port is None else relay_port, host)
+    store.relay = relay
     srv = Server((host, port), make_handler(store, trust_proxy, relay))
     srv.relay = relay
     if trust_proxy:

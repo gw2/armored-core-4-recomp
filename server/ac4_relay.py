@@ -37,6 +37,7 @@ MAX_DATA = 1300
 TOKEN_TTL = 120                # seconds a token lives without a HERE (once it has been used)
 TOKEN_UNUSED_TTL = 60          # ... and before its first
 CHANNEL_TTL = 60               # seconds a channel lives without a datagram or a CALL
+HOST_QUIET = 20                # seconds without a HERE after which a host's game counts as gone (it sends one every 5)
 COOKIE_SECONDS = 30
 MAX_TOKENS = 4000
 MAX_CHANNELS = 2000
@@ -52,6 +53,9 @@ class Player:
     def __init__(self, token, pid, match):
         self.token, self.pid, self.match = token, pid, match       # match: the one it hosts (None: a player who searches)
         self.at = None                                             # (address, port) as seen from here, once proven
+        self.heard = None                                          # when its last proven HERE came (None: none yet)
+        self.since = time.monotonic()                              # when its token was given out
+        self.gone = False                                          # another game has proven its address: this one is gone
         self.local = (0, 0)
         self.until = time.monotonic() + TOKEN_UNUSED_TTL
         self.channels = set()
@@ -80,6 +84,7 @@ class Relay:
         self.lock = threading.Lock()
         self.secret = secrets.token_bytes(32)
         self.players, self.by_owner = {}, {}                       # token -> Player; (player id, match) -> Player
+        self.by_at = {}                                            # (address, port) -> the Player that has proven it
         self.hosts = {}                                            # match -> Player
         self.channels, self.keys = {}, {}                          # (joiner token, match) -> Channel; key -> (Channel, side)
         self.number = 0
@@ -126,6 +131,15 @@ class Relay:
             player.until = max(player.until, time.monotonic() + TOKEN_UNUSED_TTL)
             return player.token.hex()
 
+    def host_gone(self, match):
+        """Whether the game that listed this match is gone: it has stopped saying HERE (or never did), or another game has
+        proven its address and port (a port belongs to one program at a time, so the one that had it is gone)."""
+        with self.lock:
+            host = self.hosts.get(match)
+            if not host:
+                return True
+            return host.gone or time.monotonic() - (host.heard or host.since) > HOST_QUIET
+
     # -- the UDP side --
     def run(self):
         while not self.closing:
@@ -159,6 +173,8 @@ class Relay:
                     self.drop(where)
                 del self.players[token]
                 self.by_owner.pop((p.pid, p.match), None)
+                if p.at and self.by_at.get(p.at) is p:
+                    del self.by_at[p.at]
                 if self.hosts.get(p.match) is p:
                     del self.hosts[p.match]
 
@@ -169,6 +185,14 @@ class Relay:
                 self.keys.pop(key, None)
             for p in c.sides:
                 p.channels.discard(where)
+
+    def leave(self, player):
+        """A player whose address is no longer its own: nothing more is sent there for it, and its channels end."""
+        for where in list(player.channels):
+            self.drop(where)
+        if player.at and self.by_at.get(player.at) is player:
+            del self.by_at[player.at]
+        player.at = None
 
     def cookie(self, token, at, period):
         return hmac.digest(self.secret, token + at[0].encode() + struct.pack(">HQ", at[1], period), "sha256")[:8]
@@ -195,7 +219,17 @@ class Relay:
         if not any(hmac.compare_digest(cookie, self.cookie(player.token, at, p)) for p in (period, period - 1)):
             return self.send(COOKIE, nonce + self.cookie(player.token, at, period), at)
         moved = player.at != at
+        if moved:
+            before = self.by_at.get(at)
+            if before and before is not player:                    # (that game is gone: its port is another's now)
+                self.leave(before)
+                before.gone = True
+            if player.at and self.by_at.get(player.at) is player:
+                del self.by_at[player.at]
+            self.by_at[at] = player
         player.at = at
+        player.heard = now
+        player.gone = False
         player.local = struct.unpack(">IH", data[37:43])
         player.until = now + TOKEN_TTL
         self.send(SEEN, nonce + struct.pack(">IH", ip_number(at[0]), at[1]), at)
