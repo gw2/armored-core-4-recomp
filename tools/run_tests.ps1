@@ -20,6 +20,8 @@
 #     -Tunnel     ONLINE's protocol (tools\test_tunnel.bat)
 #     -Https      the HTTPS client (tools\test_https.bat)
 #     -Server     the matchmaking server's own tests (python -I server\test_server.py, test_relay.py, test_https_keeper.py)
+#     -BadData    damaged and impossible data sent to the running matchmaking server, <ServerName> (python -I server\test_bad_data.py). Only
+#                 when asked for, not with -All: its pilots stay on that server's leaderboard until they are taken out of its database
 #     -All        every one of these
 #     -Copies <1-4>  at most so many copies for the menu suite (4: as many as there are free spots)
 #     -MenuOnly <regex>  of the menu suite, only the groups / cases whose name matches (the suite's -Only)
@@ -41,7 +43,7 @@
 # Every game copy these tests start listens to a private controller of its own (tools\pads.ps1, --ac4_test_pad; Windows has none), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
 param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
-      [switch]$Https, [switch]$Server, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
+      [switch]$Https, [switch]$Server, [switch]$BadData, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
 $dir = if ($env:RUN_TESTS_DIR) { $env:RUN_TESTS_DIR } else { "$root\work\run_tests" }   # (RUN_TESTS_DIR: the self-tests' runs, beside a real one)
@@ -115,9 +117,10 @@ $tests = @(
     @{ Name = 'server'; Row = 'Server'; On = $Server; File = 'server\test_server.py'; Args = @(); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_server.py' } }
     @{ Name = 'server-relay'; Row = 'Server'; On = $Server; File = 'server\test_relay.py'; Args = @(); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_relay.py' } }
     @{ Name = 'server-https'; Row = 'Server'; On = $Server; File = 'server\test_https_keeper.py'; Args = @(); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_https_keeper.py' } }
+    @{ Name = 'server-baddata'; Row = 'Server'; On = $BadData; Asked = $true; File = 'server\test_bad_data.py'; Args = @($ServerName); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_bad_data.py' } }
 )
-$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server
-$run = @($tests | Where-Object { ($All -or -not $picked -or $_.On) -and (-not $Only -or $_.Name -match $Only) })
+$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server -or $BadData
+$run = @($tests | Where-Object { ($_.On -or (-not $_.Asked -and ($All -or -not $picked))) -and (-not $Only -or $_.Name -match $Only) })
 # --- the menu suite: Short or Full (tools\menu_scope.ps1) ---
 # The menu code and the menu test files: a branch that changes any of them (vs main) plays the Full suite.
 $menuPaths = @('ac4/src/*menu*', 'tests/menu_cases.ps1', 'tools/menu_*.ps1', 'tools/nav.ps1', 'tools/seq.ps1', 'tools/garage_goto.ps1')
@@ -142,7 +145,7 @@ if ($menusRun) {
         $menusRun.Args = @($menusRun.Args) + @($script:suitePick | ForEach-Object { if ($_ -match '[\s|]') { "`"$_`"" } else { $_ } })
     } elseif ($script:menuScope.Scope -eq 'Short') { $script:suitePick = @('-Short'); $menusRun.Args = @($menusRun.Args) + '-Short' }
 }
-function Command-Of($t) { if ($t.File -like '*.py') { "python -I $($t.File)" } elseif ($t.File -like '*.bat') { "cmd /c $($t.File) $($t.Args -join ' ')" } elseif ($t.File) { "powershell -File $($t.File) $($t.Args -join ' ')" } else { '(none)' } }
+function Command-Of($t) { if ($t.File -like '*.py') { "python -I $($t.File) $($t.Args -join ' ')".Trim() } elseif ($t.File -like '*.bat') { "cmd /c $($t.File) $($t.Args -join ' ')" } elseif ($t.File) { "powershell -File $($t.File) $($t.Args -join ' ')" } else { '(none)' } }
 if ($List) { foreach ($t in $run) { '{0,-16} {1}' -f $t.Name, (Command-Of $t) }; if ($script:menuScope) { "menu suite: $($script:menuScope.Scope) ($($script:menuScope.Why))" }; return }
 if (-not $run.Count) { 'no test picked'; exit 0 }
 # (a self-test's run, RUN_TESTS_DIR, never opens a game: its game tests are stand-ins, RUN_TESTS_FAKE_GAME, in a queue of its own, or it is
@@ -211,7 +214,7 @@ foreach ($t in @($run | Sort-Object { if ($_.Copies -eq 2) { 0 } else { 1 } }, {
     if ($t.Skip) { $why = & $t.Skip; if ($why) { $rows[$name].State = 'SKIP'; $rows[$name].Why = $why; Write-Status "skipped $name"; "SKIP  $name : $why"; continue } }
     $log = "$dir\$name.txt"; Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue; $outs[$name] = $log
     $file = "$root\$($t.File)"; $cwd = $root
-    if ($t.File -like '*.py') { $exe = 'python'; $line = Join-Args @('-I', $file); $cwd = $root }
+    if ($t.File -like '*.py') { $exe = 'python'; $line = Join-Args (@('-I', $file) + $t.Args); $cwd = $root }
     elseif ($t.File -like '*.bat') { $exe = 'cmd'; $line = Join-Args (@('/c', $file) + $t.Args) }
     else { $exe = 'powershell'; $line = Join-Args (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $file) + $t.Args) }
     if ($pretend -and $t.Game) {

@@ -176,6 +176,8 @@ which is harmless.
 | The three kinds of certificate: settings and what is written for Caddy | `python -I test_https_keeper.py` |
 | The three kinds run for real on one PC, with Caddy and Let's Encrypt's test authority [Pebble](https://github.com/letsencrypt/pebble) | `python -I test_https_live.py <folder with both>` |
 | A running server, through the address players use | `python -I check_server.py https://mygame.duckdns.org` (`--fingerprint` for a self-signed one) |
+| Damaged and impossible data sent to a running server | `python -I test_bad_data.py mygame.duckdns.org` |
 
-The last one signs up two test pilots, CheckHost and CheckJoin, and plays a match for
-each game, so they stay in that server's rankings.
+`check_server.py` signs up two test pilots, CheckHost and CheckJoin, and plays a match for
+each game, so they stay in that server's rankings. The bad-data test
+signs up pilots called BadData... that stay too, and prints their ids.
