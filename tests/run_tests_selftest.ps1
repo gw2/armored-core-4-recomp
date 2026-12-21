@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 190
+$Declared = 192
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -90,6 +90,10 @@ $l = @(Run-List @('-Lan'))
 Check '-Lan runs two copies over the test LAN adapter with a fight' ($l[0] -match 'mp2\.ps1 -Lan -Ready -Fight') ($l -join ' | ')
 $l = @(Run-List @('-Server'))
 Check '-Server picks the three server tests' ($l.Count -eq 3 -and -not @($l | Where-Object { $_ -notmatch '^server' }).Count) ($l -join ' | ')
+$l = @(Run-List @('-BadData'))
+Check '-BadData sends its bad data to acmp.duckdns.org' ($l.Count -eq 1 -and $l[0] -match 'test_bad_data\.py acmp\.duckdns\.org$') ($l -join ' | ')
+$l = @(Run-List @('-All', '-Only', '^server'))
+Check 'and is not part of -All' ($l.Count -eq 3 -and -not @($l | Where-Object { $_ -match 'bad_data' }).Count) ($l -join ' | ')
 $l = @(Run-List @('-Menus'))
 Check 'the menu suite runs without the mouse by default' ($l[0] -match 'menu_suite\.ps1\s*$') ($l -join ' | ')
 $l = @(Run-List @('-Menus', '-Mouse'))

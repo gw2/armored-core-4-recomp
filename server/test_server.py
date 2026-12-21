@@ -84,6 +84,8 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(call(self.base, "POST", "/v1/matches", {"port": 1})[0], 401)
         self.assertEqual(call(self.base, "POST", "/v1/matches", {"port": 1}, "nope")[0], 401)
         self.assertEqual(call(self.base, "POST", "/v1/players", {"name": "<bad>"})[0], 400)
+        for name in (None, 5, True, ["A"], {"a": 1}):
+            self.assertEqual(call(self.base, "POST", "/v1/players", {"name": name})[0], 400, name)
         _, k = self.player("A")
         self.assertEqual(call(self.base, "POST", "/v1/matches", {"port": 70000}, k)[0], 400)
         _, k2 = self.player("B")
@@ -356,7 +358,7 @@ class ServerTest(unittest.TestCase):
         m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
         call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
         path = f"/v1/matches/{m}/result"
-        for lie in ({"kills": 100}, {"deaths": 5000}, {"ap": 100000}, {"seconds": 86401}, {"seconds": 600}):
+        for lie in ({"kills": 2}, {"deaths": 2}, {"kills": 555819297}, {"ap": 53661}, {"seconds": 86401}, {"seconds": 600}):
             self.assertEqual(call(self.base, "POST", path, dict(lie, outcome="win"), ka)[0], 400, lie)
         self.assertEqual(self.result(m, ka, "win", kills=1, seconds=30, ap=45670), "waiting for the other player")
         self.assertEqual(self.result(m, kb, "loss", deaths=1, seconds=30), "counted")
@@ -368,6 +370,19 @@ class ServerTest(unittest.TestCase):
         m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
         call(self.base, "DELETE", "/v1/matches/" + m, None, ka)
         self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)[0], 410)
+
+    def test_the_most_a_match_can_give(self):
+        """Each game's own limits: the most counts, one more does not."""
+        for game, kills, ap in (("ac4", 1, 53660), ("acfa", 99, 59178)):
+            _, ka = self.player("Alpha " + game); _, kb = self.player("Bravo " + game)
+            m = call(self.base, "POST", "/v1/matches", {"port": 5003, "game": game}, ka)[1]["id"]
+            call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+            for lie in ({"kills": kills + 1}, {"deaths": kills + 1}, {"ap": ap + 1}):
+                self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/result", dict(lie, outcome="win"), ka)[0], 400, (game, lie))
+            self.result(m, ka, "win", kills=kills, ap=ap)
+            self.assertEqual(self.result(m, kb, "loss", deaths=kills), "counted")
+            top = call(self.base, "GET", "/v1/leaderboard?game=" + game)[1][0]
+            self.assertEqual((top["kills"], top["best_ap"]), (kills, ap))
 
 
 if __name__ == "__main__":

@@ -41,7 +41,7 @@ from ac4_relay import Relay
 
 SEALED = 2              # the games' match traffic is sealed (tunnel_core.h): older games are refused
 TOO_OLD = "update the game: this server takes only games that keep their matches private"
-MATCH_TTL = 60          # seconds a listing lives without a heartbeat
+MATCH_TTL = 60          # seconds a listing lives without a heartbeat (one through the relay ends sooner when its host's game is gone)
 RESULT_TTL = 3600       # seconds a finished match accepts reports
 ROUND_TTL = 180         # seconds a rematch room waits for the rest of a round's reports
 MAX_BODY = 4096
@@ -54,7 +54,10 @@ MAX_LISTINGS = 2000
 GAMES = ("ac4", "acfa")
 MAX_PLAYERS = 8
 MAX_ROOM_VISITORS = 64  # pilots a rematch room remembers
-STATS = {"kills": 99, "deaths": 99, "seconds": 86400, "ap": 99999}     # the most a report may say
+# The most a report may say. AP: the head, core, arms and legs with the most of it, in the regulation where they have the most (Armored
+# Core 4: 1.60, For Answer: 1.10). Armored Core 4 reports matches of two only, with one life each; For Answer has matches with respawning.
+STATS = {"ac4": {"kills": 1, "deaths": 1, "seconds": 86400, "ap": 53660},
+         "acfa": {"kills": 99, "deaths": 99, "seconds": 86400, "ap": 59178}}
 CLOCK_SLACK = 60        # seconds a match may claim beyond the time since it was listed
 NAME_RE = re.compile(r"[\w .\-]{1,24}")
 TEXT_RE = re.compile(r"[^\w .\-]")
@@ -131,6 +134,7 @@ class Store:
         """)
         self._upgrade()
         self.matches = {}      # id -> dict (in memory: listings are short-lived)
+        self.relay = None      # (ac4_relay.Relay: tells when the game of a listing through it is gone)
         self.reports = {}      # round id -> {player_id: (outcome, {kills, deaths, seconds, ap})}
         self.registrations = Limiter(REGISTER_PER_IP_HOUR, 3600)
         self.all_registrations = Limiter(REGISTER_PER_HOUR, 3600)
@@ -174,6 +178,10 @@ class Store:
     # -- matches --
     def expire(self):
         now = time.time()
+        if self.relay:         # (a listing whose host's game is gone ends at once: nobody could join it)
+            for v in self.matches.values():
+                if v["relay"] and not v["closed"] and v["expires"] > 0 and self.relay.host_gone(v["id"]):
+                    v["expires"] = 0
         for mid in [m for m, v in self.matches.items() if v["expires"] < now]:
             v = self.matches[mid]
             if v["finished"]:
@@ -259,14 +267,15 @@ class Store:
         if outcome not in ("win", "loss", "draw"):
             raise ApiError(400, "outcome must be win, loss or draw")
         body = body or {}
-        stats = {k: whole(body.get(k), 0, 10 ** 9, 0) for k in STATS}
-        if any(stats[k] > most for k, most in STATS.items()):
-            raise ApiError(400, "no match ends like that")
         with self.lock:
             self.expire()
             v = self.matches.get(mid)
             if not v or pid not in v["participants"]:
                 raise ApiError(404, "no such match for this player")
+            most = STATS[v["game"]]
+            stats = {k: whole(body.get(k), 0, 10 ** 9, 0) for k in most}
+            if any(stats[k] > most[k] for k in most):
+                raise ApiError(400, "no match ends like that")
             if stats["seconds"] > time.time() - v["listed"] + CLOCK_SLACK:
                 raise ApiError(400, "the match was not listed for that long")
             if v["rematch"]:
@@ -457,7 +466,8 @@ def make_handler(store, trust_proxy, relay):
                 if method == "GET" and len(parts) == 2 and parts[0] == "pilots":
                     return self.send(200, store.profile(parts[1], asked(q, "limit", 50, 10), game))
                 if method == "POST" and parts == ["players"]:
-                    name = str(self.body().get("name", "")).strip()
+                    name = self.body().get("name")
+                    name = name.strip() if isinstance(name, str) else ""
                     if not NAME_RE.fullmatch(name):
                         raise ApiError(400, "name: 1-24 letters, digits, space . _ -")
                     pid, k = store.register(name, self.ip())
@@ -563,6 +573,7 @@ class Server(ThreadingHTTPServer):
 def serve(port=8080, db="leaderboard.db", trust_proxy=False, host="0.0.0.0", relay_port=None):
     store = Store(db)
     relay = Relay(port if relay_port is None else relay_port, host)
+    store.relay = relay
     srv = Server((host, port), make_handler(store, trust_proxy, relay))
     srv.relay = relay
     if trust_proxy:

@@ -7,10 +7,10 @@ import ac4_relay as r, ac4_server
 
 class Peer:
     """A player's side, as relay_core.cpp of the games does it, without the direct way."""
-    def __init__(self, port, token):
+    def __init__(self, port, token, mine=0):
         self.server, self.token = ("127.0.0.1", port), bytes.fromhex(token)
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.s.bind(("127.0.0.1", 0))
+        self.s.bind(("127.0.0.1", mine))
         self.s.settimeout(0.4)
         self.cookie = bytes(8)
 
@@ -81,8 +81,8 @@ class RelayTest(unittest.TestCase):
     def key(self, name):
         return self.ask("POST", "/v1/players", {"name": name})[1]["key"]
 
-    def peer(self, token):
-        p = Peer(self.relay.port, token)
+    def peer(self, token, mine=0):
+        p = Peer(self.relay.port, token, mine)
         self.peers.append(p)
         return p
 
@@ -218,6 +218,58 @@ class RelayTest(unittest.TestCase):
             self.assertEqual([len(x) for x in (self.relay.players, self.relay.by_owner, self.relay.hosts, self.relay.channels, self.relay.keys)], [0] * 5)
         player.send(r.PASS, p["key"] + b"late")
         self.assertIsNone(host.get(r.PASS))
+
+    def listed(self):
+        return [m["id"] for m in self.ask("GET", "/v1/matches", key=self.key("Looker"))[1]]
+
+    def test_a_room_ends_when_its_host_goes_quiet(self):
+        mid, host, player = self.pair()
+        hkey = self.ask("POST", "/v1/players", {"name": "Quiet"})[1]["key"]
+        _, m = self.ask("POST", "/v1/matches", {"port": 5003, "relay": True}, hkey)
+        self.assertIsNotNone(self.peer(m["relay"]).here())
+        self.assertEqual(sorted(self.listed()), sorted([mid, m["id"]]))
+        with self.relay.lock:                                      # (the second host's game stopped saying HERE long enough ago)
+            self.relay.hosts[m["id"]].heard -= r.HOST_QUIET + 1
+        self.assertEqual(self.listed(), [mid])                     # (the first one, still heard, stays)
+        self.assertEqual(self.ask("PUT", "/v1/matches/" + m["id"], {"players": 1}, hkey)[0], 410)
+
+    def test_a_room_whose_host_never_says_here_ends(self):
+        hkey = self.key("Silent")
+        _, m = self.ask("POST", "/v1/matches", {"port": 5003, "relay": True}, hkey)
+        self.assertEqual(self.listed(), [m["id"]])                 # (a host is given the time to say HERE first)
+        with self.relay.lock:
+            self.relay.hosts[m["id"]].since -= r.HOST_QUIET + 1
+        self.assertEqual(self.listed(), [])
+
+    def test_a_room_ends_when_another_game_has_its_port(self):
+        mid, host, player, h, p = self.connected()
+        port = host.s.getsockname()[1]
+        host.s.close()                                             # (the host's game is closed, and a new one gets the same port)
+        self.peers.remove(host)
+        nkey = self.key("Newcomer")
+        _, m = self.ask("POST", "/v1/matches", {"port": 5003, "relay": True}, nkey)
+        new = self.peer(m["relay"], port)
+        self.assertIsNotNone(new.here())
+        self.assertEqual(self.listed(), [m["id"]])                 # (the dead room is gone at once, the new one is there)
+        player.send(r.PASS, p["key"] + b"to the old room")        # (nothing of the dead room reaches the new game)
+        self.assertIsNone(new.get(r.PASS))
+        player.call(mid)
+        self.assertEqual(player.get(r.NO, r.PEER)[1][-1], r.HOST_AWAY)
+        self.assertIsNone(new.get(r.PEER))
+        player.call(m["id"])                                       # (and the new room can be joined)
+        self.assertEqual(player.peer()["match"], m["id"])
+        self.assertEqual(new.peer()["match"], m["id"])
+
+    def test_a_searcher_on_a_dead_room_s_port(self):
+        mid, host, player = self.pair()
+        port = host.s.getsockname()[1]
+        host.s.close()
+        self.peers.remove(host)
+        searcher = self.peer(self.ask("POST", "/v1/relay", {}, self.key("Searcher"))[1]["token"], port)
+        self.assertIsNotNone(searcher.here())
+        self.assertEqual(self.listed(), [])                        # (the room it would have found is its own port's dead one)
+        searcher.call(mid)
+        self.assertEqual(searcher.get(r.NO, r.PEER)[1][-1], r.HOST_AWAY)
 
 
 if __name__ == "__main__":
