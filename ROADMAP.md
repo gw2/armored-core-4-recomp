@@ -396,7 +396,7 @@ Settings, saves and start:
 
 Controllers:
 
-- [ ] Controller mapping for pads SDL doesn't recognise (mapping list downloaded on first launch) Test: `startup` (the list is downloaded and its mappings loaded; no such pad was at hand)
+- [x] Controller mapping for pads SDL doesn't recognise (mapping list downloaded on first launch): a pad of another maker, unusable without the list, works in the menus with it. Test: `controller` (a virtual gamepad in Windows, not a real one of that maker), `startup` (the download)
 - [ ] Controller kept in the background for non-Xbox pads (needs a custom input driver; the SDL driver clears its pads when the window loses focus)
 
 Mouse and keyboard (their tests run only when a feature that depends on the mouse or the keyboard is tested):

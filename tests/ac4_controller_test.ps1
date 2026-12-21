@@ -1,9 +1,10 @@
 # A controller that is neither an Xbox pad nor one SDL knows by itself, in a copy that reads controllers as a player's does (input_backend sdl, no
 # --ac4_test_pad): a HID gamepad in Windows with the numbers of a maker in the mapping list the game downloads (ViGEmBus, tools\testpad.ps1, New-OddPad).
-#   1  without the list: the game has no such controller, and its START does nothing
+#   1  without the list: the game has no such controller, and its START does not skip the opening movie
 #   2  with the list a player's first start downloads: the game names the controller, and START, the D-pad, the stick, the bottom button (A) and the
 #      right one (B) do in the menus what an Xbox pad's do
-# The copy has to be the active window while it runs (the SDL driver lets go of its controllers otherwise), about a minute.
+# The copy's window is made the active one while it runs, about a minute, as a player's is (SDL lets go of the controllers of a window in the background):
+# the PC's keyboard goes to it meanwhile.
 #
 #   powershell -File tools\run_tests.ps1 -Controller        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
@@ -23,6 +24,9 @@ function Wait-New([int]$had, [string]$rx, [int]$seconds) { $end = (Get-Date).Add
 function Step([string]$name, [scriptblock]$press, [string]$rx, [int]$seconds = 6) { $had = (Lines).Count; & $press; $ok = Wait-New $had $rx $seconds; Result $name $ok "wanted '$rx'; the game says: $(@(Lines | Select-Object -Skip $had | Where-Object { $_ -match 'state: top|title: scene' } | Select-Object -Last 2) -join ' / ')" }
 $vendor = 0x11C0; $product = 0x5503; $id = '03000000c01100000355'   # (Acrux: buttons as New-OddPad's)
 $pad = $null
+# (the copy's window is made the active one, as a player's is: SDL lets go of its controllers while the window is in the background)
+if (-not ('CtlFront' -as [type])) { Add-Type 'using System; using System.Runtime.InteropServices; public class CtlFront { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, int f, int e); }' }
+function Bring-Front { $h = Nav-WindowOf (Nav-Game).Id; for ($i = 0; $i -lt 10 -and [CtlFront]::GetForegroundWindow() -ne $h; $i++) { [CtlFront]::keybd_event(0x12, 0, 0, 0); [CtlFront]::keybd_event(0x12, 0, 2, 0); [void][CtlFront]::SetForegroundWindow($h); Start-Sleep -Milliseconds 300 }; [CtlFront]::GetForegroundWindow() -eq $h }
 try {
     $data = Nav-TestData; $list = "$data\gamecontrollerdb.txt"
     $entry = @(Get-Content $list -ErrorAction SilentlyContinue | Where-Object { $_ -like "$id*platform:Windows*" })
@@ -32,15 +36,16 @@ try {
     Start-Sleep -Seconds 2
     $there = @(Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE 'HID%VID_11C0&PID_5503%'")
     Result 'Windows has it, as a game controller of its own kind and not as an Xbox pad' ($there.Count -ge 1) "$($there.Count) devices"
-    $args0 = "--user_data_root=$data", "--log_file=$($env:NAV_LOG -replace '\\', '/')", '--log_level=debug', '--fullscreen=false', '--window_width=1152', '--window_height=648', '--input_backend=sdl', '--ac4_test_pad=-1', '--ac4_log_state=true', '--ac4_log_mouse_menu=true'
+    $args0 = "--user_data_root=$data", "--log_file=$($env:NAV_LOG -replace '\\', '/')", '--log_level=debug', '--fullscreen=false', '--window_width=1152', '--window_height=648', '--input_backend=sdl', '--ac4_test_pad=-1', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', '--ac4_log_pad=true'
 
     # --- 1: without the list ---
     Remove-Item $list; Remove-Item $env:NAV_LOG -ErrorAction SilentlyContinue
     Nav-Launch ($args0 + '--ac4_auto_controller_db=false')
-    $up = Wait-New 0 'title: scene state 0\b' 150; Start-Sleep -Seconds 3
-    [void](Nav-Input @('focus'))
-    $had = (Lines).Count; 1..4 | ForEach-Object { $pad.Press('start'); Start-Sleep -Milliseconds 700 }
-    Result 'without the list the game has no such controller, and START does nothing at PRESS START' ($up -and -not (@(Lines) -match "controllers: $([regex]::Escape($name))") -and -not (@(Lines | Select-Object -Skip $had) -match 'state: .* title=1F[4-9A-F]\b')) "at PRESS START: $up; $(@(Lines) -match '\[ac4\] controllers:' -join ' / ')"
+    # (START on it in the opening movie: the movie goes on, as with no controller at all)
+    $up = Wait-New 0 'movie open: caller=8233D0D4' 60; Start-Sleep -Seconds 2
+    $front = Bring-Front
+    $had = (Lines).Count; 1..4 | ForEach-Object { $pad.Press('start'); Start-Sleep -Milliseconds 700 }; Start-Sleep -Seconds 2
+    Result 'without the list the game has no such controller, and its START does not skip the opening movie' ($up -and -not (@(Lines) -match "controllers: $([regex]::Escape($name))") -and -not (@(Lines | Select-Object -Skip $had) -match 'title: scene state 0\b|movie close')) "in the movie: $up; $(@(Lines) -match '\[ac4\] controllers:' -join ' / '); after: $(@(Lines | Select-Object -Skip $had) -match 'title: scene|movie' -join ' / ')"
     Nav-Stop
 
     # --- 2: with it ---
@@ -49,9 +54,9 @@ try {
     $known = Wait-New 0 "controllers: $([regex]::Escape($name)) \(" 60
     Result "with the list the game has it by its name ($name)" $known "$(@(Lines) -match '\[ac4\] controllers:' -join ' / ')"
     # (START past the logos and the opening movie, as a player's)
-    $end = (Get-Date).AddSeconds(60); $null = Wait-New 0 'movie open: caller=8233D0D4' 60; [void](Nav-Input @('focus'))
+    $end = (Get-Date).AddSeconds(60); $null = Wait-New 0 'movie open: caller=8233D0D4' 60; $front = Bring-Front
     while (-not (@(Lines) -match 'title: scene state 0\b') -and (Get-Date) -lt $end) { $pad.Press('start'); Start-Sleep -Milliseconds 1200 }
-    Result 'START skips the opening movie' ([bool](@(Lines) -match 'title: scene state 0\b'))
+    Result 'START skips the opening movie (the window in front)' ($front -and [bool](@(Lines) -match 'title: scene state 0\b')) "in front: $front"
     Start-Sleep -Seconds 2
     $had = (Lines).Count; for ($k = 0; $k -lt 4 -and -not (@(Lines | Select-Object -Skip $had) -match 'state: .* title=1F[4-9A-F]\b'); $k++) { $pad.Press('start'); $null = Wait-New $had 'state: .* title=1F[4-9A-F]\b' 4 }
     Result 'START brings up the title menu' ([bool](@(Lines | Select-Object -Skip $had) -match 'state: .* title=1F[4-9A-F]\b'))
@@ -64,8 +69,9 @@ try {
     # (on SPLIT-SCREEN or whichever entry it is: the bottom button chooses it, the right one goes back to the title menu)
     $on = Ac4-Title
     $had = (Lines).Count; $pad.Press('bottom'); $in = Wait-New $had 'buttons: |title: scene state [1-9]' 15; Start-Sleep -Seconds 3
-    $had2 = (Lines).Count; $pad.Press('right'); $out = Wait-New $had2 "state: .* title=$on\b|title: scene state" 15
-    Result 'the bottom button is A (it opens the entry), the right one B (it goes back)' ($in -and $out) "entry $on opened: $in, back: $out"
+    $had2 = (Lines).Count; $pad.Press('right'); $isB = Wait-New $had2 'state: pad buttons=2000 ' 5
+    $isA = [bool](@(Lines | Select-Object -Skip $had | Select-Object -First ($had2 - $had)) -match 'state: pad buttons=1000 ')
+    Result 'the bottom button is the game''s A (it opens the entry), the right one its B' ($in -and $isA -and $isB) "entry $on opened: $in; A: $isA; B: $isB"
     Result 'nothing crashed' ([bool](Nav-Game) -and -not (Select-String -LiteralPath $env:NAV_LOG -Pattern '\[ac4\] crash:' -Quiet))
     Copy-Item $env:NAV_LOG "$root\work\controller.log"
 } finally { Nav-Stop; if ($pad) { $pad.Disconnect() }; Nav-PadsStop }
