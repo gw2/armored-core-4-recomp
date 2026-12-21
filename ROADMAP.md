@@ -42,21 +42,23 @@ Status values: Not started · Researching · In progress · Done · Dropped.
 1. **HTTPS:** hosts choose either DuckDNS (set up once with a name and token, automatic after that) or their public IP. Both games use HTTPS either way, followed by a real HTTPS test against the NAS.
 2. **Retest online features over HTTPS:** every online and server feature in both games, against the NAS.
 3. **Tests for everything:** list every feature in both games, write the missing tests including every menu option, run them all on the current versions, and re-fuzz For Answer's final build.
-4. **Open bug:** AC4 PAINT layer rows can ignore the mouse.
-5. **Anti-cheat:** stop players stealing wins, make same-IP matches unrated, give fewer points for replaying the same opponent, require unique names, and cross-check match length and AP.
-6. **Server admin tools:** ban a pilot, remove a result, reset a lost key.
-7. **Wider testing:** two separate PCs, and more than two players online.
-8. **Release rule:** each day's work is uploaded every night; a version is a release only once it passes all tests. AC4 0.5.40 and For Answer 0.5.28 have not passed all of them yet.
-9. **Known gaps:** traffic between players isn't encrypted, and there's no in-match cheat detection.
-10. **Server directory (decided 2026-12-15):** every matchmaking server registers with the project's master server, so players get an in-game list of servers without looking any address up. The list shows each server's ping from the player, so they can pick a server with a good connection for them and find matches there.
+4. **Anti-cheat:** stop players stealing wins, make same-IP matches unrated, give fewer points for replaying the same opponent, require unique names, and cross-check match length and AP.
+5. **Server admin tools:** ban a pilot, remove a result, reset a lost key.
+6. **Wider testing:** two separate PCs, and more than two players online.
+7. **Release rule:** each day's work is uploaded every night; a version is a release only once it passes all tests. AC4 0.5.40 and For Answer 0.5.28 have not passed all of them yet.
+8. **Known gaps:** traffic between players isn't encrypted, and there's no in-match cheat detection.
+9. **Server directory (decided 2026-12-15):** every matchmaking server registers with the project's master server, so players get an in-game list of servers without looking any address up. The list shows each server's ping from the player, so they can pick a server with a good connection for them and find matches there.
 
 Status of the list above on 2026-12-15: 1 is done (the server on the NAS over HTTPS since 2026-12-14). 2 was done, but those tests
-do not count (see below) and are owed again. 9: the match traffic is encrypted on branch `online-server-only`, which is not on main.
+do not count (see below) and are owed again. 8: the match traffic is encrypted on branch `online-server-only`, which is not on main.
+
+Armored Core 4 only:
+- **Open bug:** AC4 PAINT layer rows can ignore the mouse.
 
 ## Development order (decided 2026-12-16)
 
 This is the order the work is done in, for both ports: ![The development order](docs/roadmap_order.png). Every item below is also in "Planned
-and owed"; this section says when it is done. Parity work (Armored Core 4 and For Answer catching up with each other) is marked
+and owed", of this roadmap or the other game's; this section says when it is done. Parity work (Armored Core 4 and For Answer catching up with each other) is marked
 "parity".
 
 1. **Decisions:** the go for the security re-runs (held since 2026-12-15); the two PCs, who and when.
@@ -80,7 +82,7 @@ and owed"; this section says when it is done. Parity work (Armored Core 4 and Fo
 
 ## Planned and owed (checked 2026-12-15)
 
-Everything planned so far, in one place, in both ports' roadmaps. **All multiplayer testing before 2026-12-15 is invalid** (two copies
+Everything planned so far: what concerns both games is in both ports' roadmaps, what concerns one game only in that game's. **All multiplayer testing before 2026-12-15 is invalid** (two copies
 on one PC, by address or a local server: not as players play). A test counts only through the menus, as a player, against the real
 server (acmp.duckdns.org over HTTPS).
 
@@ -130,12 +132,6 @@ server (acmp.duckdns.org over HTTPS).
 - [ ] Decide where a server for everybody runs, and make its address the game's default (today there is none: a player has to
       type one)
 
-### Private matches (For Answer's PRIVATE setting; decided 2026-12-15)
-
-- [ ] A PRIVATE match is listed on the server like any other, marked with an icon (or similar) so players can tell it apart
-- [ ] Creating one makes a one-time password, shown to the creator, who gives it to the player or players they want; a joiner has
-      to type it to get in. (Until this is built, a PRIVATE room is not listed, and nobody can join it.)
-
 ### Documents
 
 - [ ] A flow chart of every menu in both games, once the multiplayer, security and anti-cheat work is done
@@ -145,13 +141,6 @@ server (acmp.duckdns.org over HTTPS).
 
 Both ports should offer the same things, wherever both games have them. Compared from the code on 2026-12-15 (branch
 `system-link-broadcast`, which holds all the latest work), not from older notes; nothing here was tested anew.
-
-For Answer behind Armored Core 4:
-- [ ] Mouse in the menus, the rest: the part's roll on APPLY DECAL, DESIGN's scroll bar and the tabs of the second DESIGN screen,
-      a mission's and AC TEST's pause menu, dragging sliders and scroll bars
-- [ ] SPLIT-SCREEN, the rest: player 2's schematic taken into a match, saving as player 2, PAINT for PLAYER 02, players 3 and 4
-- [ ] The menu test suite as wide as AC4's (AC4: 669 cases; For Answer's list ends with what it does not cover)
-- [ ] Checks still owed: the keyboard's keys in a mission, the release build past the mission menu
 
 Armored Core 4 behind For Answer:
 - [x] A setting to start straight at the title screen, with no logos and no opening movie (For Answer: `acfa_skip_intro`):
@@ -166,7 +155,7 @@ Both, so that the two stay alike from then on:
       game for that game's differences
 - [ ] Hide the F-key overlays; decide the default of the logo/intro skip for the release
 
-How to get there: the gaps above, For Answer's mouse and SPLIT-SCREEN first (the most player-visible), each closed with a test
+How to get there: the gaps in both ports' roadmaps, For Answer's mouse and SPLIT-SCREEN first (the most player-visible), each closed with a test
 in both games, as a player.
 
 **Version numbers once parity is reached (decided 2026-12-15):** today main has AC4 0.5.41 and For Answer 0.5.29 (the branches have
