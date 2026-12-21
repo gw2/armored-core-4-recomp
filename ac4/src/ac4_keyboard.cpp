@@ -380,7 +380,8 @@ void LogOverlayState(const Session& ses) {
 void LogOverlayFont() {
   static std::string s_told;
   if (g_drawn_game + g_drawn_other > 0) {
-    const std::string screen = g_overlay_state.substr(0, g_overlay_state.find(','));
+    std::string screen = g_overlay_state.substr(0, g_overlay_state.find(','));
+    if (g_overlay_state.find(", editing ") != std::string::npos) screen += g_overlay_state.find(" on the numpad") != std::string::npos ? "'s numpad" : "'s keyboard";
     if (screen != s_told && REXCVAR_GET(ac4_log_state))
       REXLOG_INFO("[ac4] overlay font: {}: {} texts in the game's font, {} in another", screen, g_drawn_game, g_drawn_other);
     s_told = screen;

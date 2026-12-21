@@ -28,7 +28,7 @@ Check 'every script of tools\ and tests\ parses' $true
 
 # --- nothing in the repository names a folder of the PC it is written on: another PC builds and tests from it as it is ---
 $tracked = @(& git -C $root -c core.quotepath=false ls-files)
-$own = '(?i)[a-z]:[\\/]+users[\\/]+(?!<|%|you\b|name\b)[a-z0-9._-]+|' + [regex]::Escape($env:COMPUTERNAME)
+$own = '(?i)[a-z]:[\\/]+users[\\/]+(?!<|%|\.\.\.|you\b|name\b)[a-z0-9._-]+|' + [regex]::Escape($env:COMPUTERNAME)
 $named = @($tracked | ForEach-Object { Get-Item -LiteralPath "$root\$_" -ErrorAction SilentlyContinue } | Where-Object { $_.Length -lt 2MB } | Select-String -Pattern $own | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
 Check 'no file of the repository names a folder of this PC' ($tracked.Count -gt 100 -and -not $named.Count) ($named -join ', ')
 $bats = @($tracked | Where-Object { $_ -match '\.(bat|cmake)$|CMakeLists\.txt$|CMakePresets\.json$|_manifest\.toml$' })
@@ -214,7 +214,7 @@ Check 'a crash of the game fails the run, also when the second try of its group 
 Check 'a failed group is tried again in the same game (Recover-Hub), never by starting it again' ($ms -match '(?s)running the group once more.*?Recover-Hub' -and $ms -notmatch '(?s)running the group once more\)"\s*\r?\n\s*\$retry = \$true\s*\r?\n\s*if \(-not \(Boot\)\)')
 Check 'a group that leaves the game lost goes back with B, not a new game' ($ms -match 'going back with B' -and $ms -notmatch 'starting the game over')
 $nav = Get-Content "$root\tools\nav.ps1" -Raw
-Check 'every copy Nav-Launch starts is placed at once, before its boot (Nav-PlaceOnce in Nav-Launch)' ($nav -match '(?s)function Nav-Launch\(.*?Start-Process @launch -PassThru.*?Nav-PlaceOnce \$game\.Id\s*\r?\n\}')
+Check 'every copy Nav-Launch starts is placed at once, before its boot (Nav-PlaceOnce in Nav-Launch)' ($nav -match '(?s)function Nav-Launch\(.*?Start-Process @launch -PassThru.*?Nav-PlaceOnce \$game\.Id \}[^\r\n]*\r?\n\}')
 $po = @(Select-String "$root\tools\*.ps1" -Pattern '\bNav-PlaceOnce\b' | Where-Object { $_.Line -notmatch '^\s*#|function Nav-PlaceOnce' })
 Check 'Nav-PlaceOnce is called once per launch: by Nav-Launch, and by the skip-intro test for the copy it starts itself' ($po.Count -eq 2 -and @($po | Where-Object { $_.Filename -eq 'nav.ps1' }).Count -eq 1 -and @($po | Where-Object { $_.Filename -eq 'skip_intro_test.ps1' }).Count -eq 1) (($po | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')
 Check 'the menu suite no longer moves the window after the boot (no Place-Window)' ($ms -notmatch 'Place-Window')
