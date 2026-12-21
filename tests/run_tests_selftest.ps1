@@ -37,15 +37,15 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (28: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, match-list, own-board, team-3, team-4, draw and server-hostile)' ($all.Count -eq 28) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 28)
+Check 'with no switch every test is listed (31: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, match-list, own-board, team-3, team-4, online-3, online-4, online-4of8, draw and server-hostile)' ($all.Count -eq 31) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 31)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'), @('-Online', 'online'),
                     @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-MatchList', 'match-list'), @('-OwnBoard', 'own-board'), @('-Draw', 'draw'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
     Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
 }
 $l = @(Run-List @('-TeamMatch'))
-Check '-TeamMatch plays SYSTEM LINK with three copies and with four' ($l.Count -eq 2 -and $l[0] -match '^team-3\s.*-Players 3$' -and $l[1] -match '^team-4\s.*-Players 4$') ($l -join ' | ')
+Check '-TeamMatch plays SYSTEM LINK with three copies and with four, and ONLINE with three, four, and four in a TEAM MATCH 8' ($l.Count -eq 5 -and @($l -match '-Online -Server acmp\.duckdns\.org|-Online -Rules 8 -Server acmp\.duckdns\.org').Count -eq 3 -and $l[0] -match '^team-3\s.*-Players 3$' -and $l[1] -match '^team-4\s.*-Players 4$') ($l -join ' | ')
 $l = @(Run-List @('-SkipIntro'))
 Check '-SkipIntro picks skipintro (the ON copy) and skipintro-off (the OFF copy) only' ($l.Count -eq 2 -and $l[0] -match '^skipintro\s.*-Part on' -and $l[1] -match '^skipintro-off\s.*-Part off') ($l -join ' | ')
 $l = @(Run-List @('-SameSave'))

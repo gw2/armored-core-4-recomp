@@ -21,7 +21,8 @@
 #     -MatchList  CUSTOM MATCH's list with the pad, the mouse and its wheel, and the keyboard: rows, REFRESH, BACK, JOIN (tests\ac4_match_list_test.ps1)
 #     -OwnBoard   the port's own leaderboard list (ac4_native_board = false): the rows with pad, wheel, mouse and keyboard, and a pilot's page
 #                 (tests\ac4_own_board_test.ps1)
-#     -TeamMatch  SYSTEM LINK on the test LAN with three copies, and with four, in a TEAM MATCH 4 (tests\ac4_team_match_test.ps1): all four window spots
+#     -TeamMatch  three copies, and four, in a TEAM MATCH 4, by SYSTEM LINK on the test LAN and ONLINE through the server; four in a TEAM MATCH 8 ONLINE
+#                 (tests\ac4_team_match_test.ps1): all four window spots
 #     -Draw       a match that ends in a draw, reported by both copies and counted by the server (tests\ac4_draw_test.ps1)
 #     -CleanBuild the port built from a clean folder by the README's steps, as a release, and played past the title menu (tests\ac4_clean_build_test.ps1).
 #                 Only when asked for, not with -All: it builds everything, on all processors, which would slow the game tests beside it
@@ -121,6 +122,9 @@ $tests = @(
     @{ Name = 'own-board'; Row = 'Multiplayer'; On = $OwnBoard; File = 'tests\ac4_own_board_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_own_board_test.ps1' } }
     @{ Name = 'team-3'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '3'); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '3') }; Skip = $noLan4 }
     @{ Name = 'team-4'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '4'); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '4') }; Skip = $noLan4 }
+    @{ Name = 'online-3'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '3', '-Online', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '3', '-Online') } }
+    @{ Name = 'online-4'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '4', '-Online', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '4', '-Online') } }
+    @{ Name = 'online-4of8'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '4', '-Online', '-Rules', '8', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '4', '-Online') } }
     @{ Name = 'draw'; Row = 'Multiplayer'; On = $Draw; File = 'tests\ac4_draw_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_draw_test.ps1' } }
     @{ Name = 'cleanbuild'; Row = 'Core'; On = $CleanBuild; Asked = $true; File = 'tests\ac4_clean_build_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_clean_build_test.ps1' } }
     @{ Name = 'lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }

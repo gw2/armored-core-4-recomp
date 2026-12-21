@@ -127,6 +127,8 @@ void SetGameplay(bool active, const char* why) {
 
 }  // namespace
 
+bool Ac4InGameplay() { return g_in_gameplay.load(); }
+
 // --- Field of view ---
 //
 // sub_82205200 is the camera's SetPerspective(camera, source, fov, ...): fov

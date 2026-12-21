@@ -53,7 +53,8 @@ REQUESTS_PER_IP_MINUTE = 240
 MAX_LISTINGS = 2000
 GAMES = ("ac4", "acfa")
 MAX_PLAYERS = 8
-MAX_ROOM_VISITORS = 64  # pilots a rematch room remembers
+MAX_ROOM_VISITORS = 64  # pilots a rematch room, or one whose host counts its players, remembers
+JOIN_TIME = 15          # seconds a pilot who joined may need until the host's game counts them
 # The most a report may say. AP: the head, core, arms and legs with the most of it, in the regulation where they have the most (Armored
 # Core 4: 1.60, For Answer: 1.10). Armored Core 4 reports matches of two only, with one life each; For Answer has matches with respawning.
 STATS = {"ac4": {"kills": 1, "deaths": 1, "seconds": 86400, "ap": 53660},
@@ -211,7 +212,7 @@ class Store:
                 name=plain(body.get("name", ""), 32), rules=plain(body.get("rules", ""), 32),
                 version=plain(body.get("version", ""), 16), max_players=whole(body.get("max_players"), 2, MAX_PLAYERS, 2),
                 players=1, participants={pid}, listed=time.time(), expires=time.time() + MATCH_TTL, closed=0, finished=0,
-                game=game, rematch=body.get("rematch") is True, relay=body.get("relay") is True, open=True, round=0, round_at=0)
+                counted=False, joined={}, game=game, rematch=body.get("rematch") is True, relay=body.get("relay") is True, open=True, round=0, round_at=0)
             return mid
 
     def host_match(self, mid, pid):
@@ -230,7 +231,14 @@ class Store:
             if v["closed"]:
                 raise ApiError(410, "listing closed")
             v["expires"] = time.time() + MATCH_TTL
-            v["players"] = whole(body.get("players"), 1, v["max_players"], v["players"])
+            told = whole(body.get("players"), 1, v["max_players"], None)
+            if told:                                                 # (the host counts who is in its lobby: older games do not)
+                v["players"], v["counted"] = told, True
+                if told == 1 and not v["rematch"]:                   # nobody else is there: who had joined has left, and has no part in the match
+                    gone = {p for p, at in v["joined"].items() if time.time() - at > JOIN_TIME}
+                    v["participants"] -= gone
+                    for p in gone:
+                        del v["joined"][p]
             if isinstance(body.get("open"), bool):
                 v["open"] = body["open"]
 
@@ -257,11 +265,16 @@ class Store:
             if v["closed"] and pid not in v["participants"]:
                 raise ApiError(410, "listing closed")
             # (pilots come and go in a rematch room, so who has been there says nothing about who is there now: its host counts them)
-            if len(v["participants"]) >= (MAX_ROOM_VISITORS if v["rematch"] else v["max_players"]) and pid not in v["participants"]:
+            full = len(v["participants"]) >= (MAX_ROOM_VISITORS if v["rematch"] or v["counted"] else v["max_players"])
+            if not v["rematch"] and v["counted"]:                        # (its host counts: who left has made room)
+                full = full or v["players"] >= v["max_players"]
+            if full and pid not in v["participants"]:
                 raise ApiError(409, "match is full")
             v["participants"].add(pid)
-            if not v["rematch"]:
-                v["players"] = max(v["players"], len(v["participants"]))  # a full match leaves the list
+            if pid != v["host_id"]:
+                v["joined"][pid] = time.time()
+            if not v["rematch"]:                                         # a full match leaves the list
+                v["players"] = min(v["players"] + 1, v["max_players"]) if v["counted"] else max(v["players"], len(v["participants"]))
 
     def report(self, mid, pid, outcome, body=None):
         if outcome not in ("win", "loss", "draw"):

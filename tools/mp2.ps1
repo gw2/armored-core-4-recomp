@@ -177,6 +177,8 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
             } else { Go $(if ($Online) { '1B77' } else { '1B79' }) @('1B81', '1B84') 30 }
             if ($Trust) { Go '1B84'; Answer-Trust; if (-not (Ac4-WaitFocus @('1B8A') 30)) { throw 'A: not in the lobby after TRUST' } }
             else { Go '1B84' @('1B8A') 30 }
+            # (the match goes on the server's list as its lobby comes up: the other copy finds it there a moment later)
+            if ($Online -and -not (Ac4-WaitLog 'matchmaking: listed as' 20)) { throw 'A: the match did not come on the server''s list' }
             "A: in the lobby"
             Nav-Shot 'mp2_a' | Out-Null
         } elseif (-not $NoEnter) {

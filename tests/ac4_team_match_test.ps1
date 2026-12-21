@@ -4,10 +4,16 @@
 # and the host presses START (with three the game asks "Not all members are present yet. Begin match with these members?": OK). Then they fight, to the
 # match's end, and every copy must tell the same match.
 #
-#   powershell -File tools\run_tests.ps1 -TeamMatch        (this file is run by it: once with three copies, once with four)
-#   ... -Players 3|4 -Count   prints how many results it gives, and runs nothing
-param([ValidateRange(3, 4)][int]$Players = 4, [switch]$Count, [int]$Worker = 0, [int]$CopyPid = 0)
-$Declared = 10
+# -Online: the same through ONLINE and the matchmaking server: the first copy's CREATE MATCH puts the match on the server's list as its lobby comes up, for as
+# many players as its RULES are for; the others choose it in CUSTOM MATCH. The server is asked too: how many places the match has there, that nobody
+# is offered it once it is full or begun, and that it is offered again when the host is back in the lobby.
+# -Rules 8: TEAM MATCH 8 (begun with four: this PC has room for four copies).
+#
+#   powershell -File tools\run_tests.ps1 -TeamMatch        (this file is run by it: SYSTEM LINK with three copies and with four; ONLINE with three, with
+#                                                           four, and with four in a TEAM MATCH 8)
+#   ... -Players 3|4 [-Online] -Count   prints how many results it gives, and runs nothing
+param([ValidateRange(3, 4)][int]$Players = 4, [switch]$Online, [ValidateSet(4, 8)][int]$Rules = 4, [string]$Server = 'acmp.duckdns.org', [switch]$Count, [int]$Worker = 0, [int]$CopyPid = 0)
+$Declared = if ($Online) { 14 } else { 10 }
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
@@ -36,6 +42,7 @@ if ($Worker) {   # --- one copy's way to the SYSTEM LINK page, all copies at the
         for ($i = 0; $i -lt 8 -and (Ac4-Focus) -ne '1B58'; $i++) { Nav-Keys 'space'; Start-Sleep -Milliseconds 2500 }   # the save, OK, OK
         if ((Ac4-Focus) -ne '1B58') { throw "MULTIPLAYER did not come up (highlight on $(Ac4-Focus))" }
         Start-Sleep -Seconds 1
+        if ($Online) { Go '1B58' @('1B6C', '1B6D'); Go '1B6D' @('1B7A', '1B76', '1B77'); "copy ${Worker}: at PLAYER MATCH"; exit 0 }
         Go '1B59' @('1B78', '1B79')
         "copy ${Worker}: at SYSTEM LINK"; exit 0
     } catch { "copy ${Worker}: $_"; exit 1 }
@@ -44,39 +51,63 @@ $script:results = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_pad.ps1"
 $all = 1..$Players; $id = @{}
+$tag = "p$Players$(if ($Online) { "_online_$Rules" })"
+# The match as the server's list has it now, for anybody who asks (as the hostile client's kept pilot, work\hostile_pilots.json): its line, or nothing.
+function On-List { $m = Select-String -LiteralPath (Log-Of 1) -Pattern 'matchmaking: listed as (\w+) on' | Select-Object -Last 1; if (-not $m) { return }
+    $key = (Get-Content "$root\work\hostile_pilots.json" -Raw | ConvertFrom-Json)."${Server}:443".HostileOne
+    Invoke-RestMethod -Uri "https://$Server/v1/matches?version=5" -Headers @{ 'X-Key' = $key } -TimeoutSec 15 | ForEach-Object { $_ } | Where-Object { $_.id -eq $m.Matches[0].Groups[1].Value } }
 $work = "$root\work\team"; New-Item -ItemType Directory -Force $work | Out-Null
 try {
     $slots = @(Nav-PadsStart $Players)
     foreach ($n in $all) {
         $dir = Nav-TestData -Copy "team$n"; Remove-Item (Log-Of $n) -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Force "$root\work\input_team$n" | Out-Null
-        $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList @('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
-            '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_skip_intro=true', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=10.250.0.$n",
-            "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_team$n" -replace '\\', '/')`"")
+        $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
+            '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_skip_intro=true', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=$(if ($Online) { "127.0.0.$n" } else { "10.250.0.$n" })",
+            "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_team$n" -replace '\\', '/')`"") + $(if ($Online) {
+            # (each copy its own pilot on the server, signed up once and kept: Team1 to Team4)
+            New-Item -ItemType Directory -Force "$env:USERPROFILE\ac4_team_online\$n" | Out-Null
+            '--ac4_online_ask=false', "--ac4_online_server=$Server", "--ac4_online_name=Team$n", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$n" }))
         $id[$n] = $p.Id
     }
     foreach ($n in $all) { Nav-Mute $id[$n]; $h = Nav-WindowOf $id[$n]; $at = Nav-Place ($n - 1); if ($at) { Nav-PlaceVisible $h $at[0] $at[1] | Out-Null } }
-    $run = @(foreach ($n in $all) { $w = Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput "$work\boot$n.txt" -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Players', $Players, '-Worker', $n, '-CopyPid', $id[$n]; $null = $w.Handle; $w })
+    $run = @(foreach ($n in $all) { $w = Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput "$work\boot$n.txt" -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Players', $Players, '-Worker', $n, '-CopyPid', $id[$n]) + $(if ($Online) { '-Online' })); $null = $w.Handle; $w })
     $run | Wait-Process -Timeout 150 -ErrorAction SilentlyContinue
     foreach ($n in $all) { Get-Content "$work\boot$n.txt" | ForEach-Object { "  $_" } }
-    Result "all $Players copies reach SYSTEM LINK" (-not @($run | Where-Object { -not $_.HasExited -or $_.ExitCode }).Count)
+    Result "all $Players copies reach $(if ($Online) { 'ONLINE, PLAYER MATCH' } else { 'SYSTEM LINK' })" (-not @($run | Where-Object { -not $_.HasExited -or $_.ExitCode }).Count)
     # --- the host: CREATE MATCH, RULES to TEAM MATCH 4, OK ---
     Use-Copy 1 $id[1]; $script:Ac4Log = Log-Of 1
-    Go '1B79' @('1B81', '1B84') 30
+    Go $(if ($Online) { '1B77' } else { '1B79' }) @('1B81', '1B84') 30
     "  CREATE MATCH: $(Get-Content (Log-Of 1) | Select-String 'buttons: ' | Select-Object -Last 1 | ForEach-Object { $_.Line -replace '^.*buttons: ', '' })"
-    $rules = ''
+    $chosen = ''
     foreach ($row in '1B81', '1B82', '1B83') {
         if (-not (Ac4-FocusTo $row 'down' 6)) { continue }
-        for ($i = 0; $i -lt 6 -and $rules -notmatch 'TEAM MATCH 4'; $i++) { Nav-Keys 'right'; Start-Sleep -Milliseconds 700; $rules = "$(Get-Content (Log-Of 1) | Select-String "state: value $row (.*)$" | Select-Object -Last 1 | ForEach-Object { $_.Matches[0].Groups[1].Value })"; "  row ${row}: '$rules'" }
-        if ($rules -match 'TEAM MATCH 4') { break }
+        for ($i = 0; $i -lt 6 -and $chosen -notmatch "TEAM MATCH $Rules"; $i++) { Nav-Keys 'right'; Start-Sleep -Milliseconds 700; $chosen = "$(Get-Content (Log-Of 1) | Select-String "state: value $row (.*)$" | Select-Object -Last 1 | ForEach-Object { $_.Matches[0].Groups[1].Value })"; "  row ${row}: '$chosen'" }
+        if ($chosen -match "TEAM MATCH $Rules") { break }
     }
-    Result 'the host sets RULES to TEAM MATCH 4' ($rules -match 'TEAM MATCH 4') "it says '$rules'"
+    Result "the host sets RULES to TEAM MATCH $Rules" ($chosen -match "TEAM MATCH $Rules") "it says '$chosen'"
     Go '1B84' @('1B8A') 30
+    if ($Online) {
+        $null = Ac4-WaitLog 'matchmaking: listed as' 20; $on = On-List
+        Result "the match is on the server's list for $Rules players" ($on -and $on.max_players -eq $Rules -and $on.players -eq 1) "the list has: $($on | ConvertTo-Json -Compress)"
+    }
     # --- the others enter, one after the other ---
     $in = @()
-    foreach ($n in $all | Select-Object -Skip 1) { Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n; try { Go '1B78' @('1B8A') 45; $in += $n; "  copy ${n}: in the lobby" } catch { "  $_" } }
+    foreach ($n in $all | Select-Object -Skip 1) { Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n; try {
+            if ($Online) {
+                Go '1B76'; if (-not (Ac4-WaitLog 'matchmaking: \d+ matches listed' 20)) { throw "copy ${n}: no list of matches" }
+                if (-not (Ac4-WaitLog 'overlay: match list, row 0' 10)) { throw "copy ${n}: the list did not come up" }
+                if ((Select-String -LiteralPath (Log-Of $n) -Pattern 'matchmaking: (\d+) matches listed' | Select-Object -Last 1).Matches[0].Groups[1].Value -ne '1') { throw "copy ${n}: other matches are on the server's list now" }
+                Start-Sleep -Milliseconds 600; Nav-Keys 'space'; if (-not (Ac4-WaitFocus @('1B8A') 45)) { throw "copy ${n}: not in the lobby (highlight on $(Ac4-Focus))" }
+            } else { Go '1B78' @('1B8A') 45 }
+            $in += $n; "  copy ${n}: in the lobby" } catch { "  $_" } }
     Start-Sleep -Seconds 2
     Result "all $($Players - 1) others find the match and are in its lobby" ($in.Count -eq $Players - 1) "in: $($in -join ', ')"
+    if ($Online) {
+        $on = On-List
+        if ($Players -lt $Rules) { Result "the list shows $Players of $Rules, and still offers the match" ($on -and $on.players -eq $Players) "the list has: $($on | ConvertTo-Json -Compress)" }
+        else { Result 'the match is full, and the list offers it to nobody' (-not $on) "the list has: $($on | ConvertTo-Json -Compress)" }
+    }
     # --- the map (PARABOLIC GROVE, 7 right of DESERT) and the time (3 MIN, one left of 5): each change asks for OK on every copy ---
     foreach ($c in @(@('1B90', 'right', 7), @('1B91', 'left', 1))) {
         Use-Copy 1 $id[1]; $script:Ac4Log = Log-Of 1
@@ -90,7 +121,7 @@ try {
     Use-Copy 1 $id[1]; $script:Ac4Log = Log-Of 1; Start-Sleep -Seconds 2
     "  the host's buttons: $(Get-Content (Log-Of 1) | Select-String 'buttons: ' | Select-Object -Last 1 | ForEach-Object { $_.Line -replace '^.*buttons: ', '' })"
     Nav-Keys 'space'
-    if ($Players -lt 4) {   # (the question starts on CANCEL, 2; OK is 1, left of it)
+    if ($Players -lt $Rules) {   # (the question starts on CANCEL, 2; OK is 1, left of it)
         $asks = Ac4-WaitFocus @('2') 10
         Result 'START with a player missing asks whether to begin without' $asks "highlight on $(Ac4-Focus)"
         Start-Sleep -Milliseconds 500; $null = Ac4-FocusTo '1' 'left' 4; Nav-Keys 'space'
@@ -105,8 +136,12 @@ try {
     do { $pilots = @(foreach ($n in $all) { $m = Select-String -LiteralPath (Log-Of $n) -Pattern $ap | Select-Object -Last 1; if ($m) { @($m.Matches[0].Groups[1].Value.Trim() -split ' ').Count } else { 0 } }); if (-not @($pilots | Where-Object { $_ -ne $Players }).Count) { break }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $end)
     Result 'the match starts on every copy' (-not @($all | Where-Object { -not (Select-String -LiteralPath (Log-Of $_) -Pattern 'picture: gameplay' -Quiet) }).Count) "highlight on the host: $(Ac4-Focus)"
     Result "and every copy has all $Players pilots in it" (-not @($pilots | Where-Object { $_ -ne $Players }).Count) "pilots seen by each copy: $($pilots -join ', ')"
+    if ($Online) {
+        $shut = Select-String -LiteralPath (Log-Of 1) -Pattern 'matchmaking: listing \w+ closed, the match begins: status 200' -Quiet
+        Result 'once the match has begun the list offers it to nobody' ($shut -and -not (On-List)) "told the server: $shut; the list has: $(On-List | ConvertTo-Json -Compress)"
+    }
     # --- to the end ---
-    $over = 'match over \(SYSTEM LINK, (\d+) players: nothing reported\): slot (\d+): (win|loss|draw), AP (\d+), (\d+) s'
+    $over = 'match over \((?:SYSTEM LINK|ONLINE), (\d+) players: nothing reported\): slot (\d+): (win|loss|draw), AP (\d+), (\d+) s'
     $end = (Get-Date).AddMinutes(5)
     while ((Get-Date) -lt $end -and @($all | Where-Object { -not (Select-String -LiteralPath (Log-Of $_) -Pattern $over -Quiet) }).Count -and @($all | Where-Object { Get-Process -Id $id[$_] -ErrorAction SilentlyContinue }).Count -eq $Players) { Start-Sleep -Seconds 1 }
     $res = @(foreach ($n in $all) { $m = Select-String -LiteralPath (Log-Of $n) -Pattern $over | Select-Object -Last 1; if ($m) { $g = $m.Matches[0].Groups; "  copy $($n): $($g[3].Value), slot $($g[2].Value), AP $($g[4].Value), $($g[5].Value) s" | Write-Host; [pscustomobject]@{ Players = [int]$g[1].Value; Slot = [int]$g[2].Value; Outcome = $g[3].Value; Ap = [int]$g[4].Value; Seconds = [int]$g[5].Value } } })
@@ -120,10 +155,16 @@ try {
         $l = @(Select-String -LiteralPath (Log-Of $n) -Pattern $ap | ForEach-Object { $v = @($_.Matches[0].Groups[1].Value.Trim() -split ' '); , @($at | ForEach-Object { [int]$v[$_] }) }); "  copy $n saw: $($l[0] -join ' ') -> $($l[-1] -join ' ')" | Write-Host
         [pscustomobject]@{ Hit = (@(0..($Players - 1) | Where-Object { $l[-1][$_] -lt $l[0][$_] }) -join ' '); Down = (@(0..($Players - 1) | Where-Object { $l[-1][$_] -le 0 }) -join ' ') } })
     Result 'pilots were hit, and every copy saw the same ones hit and destroyed' ($saw[0].Hit -and @($saw | ForEach-Object { "$($_.Hit)/$($_.Down)" } | Sort-Object -Unique).Count -eq 1) "$(($saw | ForEach-Object { "hit $($_.Hit), down $($_.Down)" }) -join ' | ')"
-    foreach ($n in $all) { Use-Copy $n $id[$n]; Nav-Shot "team\p${Players}_copy$n" | Out-Null }
+    foreach ($n in $all) { Use-Copy $n $id[$n]; Nav-Shot "team\${tag}_copy$n" | Out-Null }
+    if ($Online) {   # (the results: A goes on, on every copy, back to the lobby)
+        $again = $false; $end = (Get-Date).AddSeconds(90)
+        while (-not $again -and (Get-Date) -lt $end) { foreach ($n in $all) { Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n; if ((Ac4-Focus) -notin '1B8A', '1B9F', '1BA0') { Nav-Keys 'space' } }; Start-Sleep -Seconds 1; $again = Select-String -LiteralPath (Log-Of 1) -Pattern 'matchmaking: listing \w+ open again, in the lobby: status 200' -Quiet }
+        $on = On-List
+        Result 'back in the lobby after the match, the list is as it was before it' ($again -and [bool]$on -eq ($Players -lt $Rules)) "told the server: $again; the list has: $($on | ConvertTo-Json -Compress); highlight on the host: $(& { $script:Ac4Log = Log-Of 1; Ac4-Focus })"
+    }
     Result 'no copy closed or crashed' (@($all | Where-Object { Get-Process -Id $id[$_] -ErrorAction SilentlyContinue }).Count -eq $Players -and -not @($all | Where-Object { Select-String -LiteralPath (Log-Of $_) -Pattern '\[ac4\] crash:' -Quiet }).Count)
-} catch { "stopped: $_"; if ($id[1]) { foreach ($n in $all) { Use-Copy $n $id[$n]; Nav-Shot "team\p${Players}_stuck$n" | Out-Null } } } finally {
-    foreach ($n in $all) { if ($id[$n]) { Stop-Process -Id $id[$n] -Force -ErrorAction SilentlyContinue }; Copy-Item (Log-Of $n) "$work\p${Players}_copy$n.log" -ErrorAction SilentlyContinue }
+} catch { "stopped: $_"; if ($id[1]) { foreach ($n in $all) { Use-Copy $n $id[$n]; Nav-Shot "team\${tag}_stuck$n" | Out-Null } } } finally {
+    foreach ($n in $all) { if ($id[$n]) { Stop-Process -Id $id[$n] -Force -ErrorAction SilentlyContinue }; Copy-Item (Log-Of $n) "$work\${tag}_copy$n.log" -ErrorAction SilentlyContinue }
     Nav-PadsStop
 }
 if ($script:results -ne $Declared) { "this run gave $($script:results) results, but the script declares $Declared"; exit 1000 }
