@@ -111,6 +111,12 @@ if ($Online -and $Server) { $extraA += "--ac4_online_name=$(if ($SameSave) { 'He
 if ($DefaultA) { $extraA += "--user_data_root=$user/ac4_prof_a", "--log_file=$user/ac4_prof_a/a.log", '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', "--ac4_online_dir=$user/ac4_prof_a$same" }
 # Each copy has a virtual pad of its own and listens to no other controller (-Mouse: the old way, for tests of the mouse).
 . "$PSScriptRoot\ac4_pad.ps1"
+$extraA += Nav-GameArgs 1; $extraB += Nav-GameArgs 2   # (run_tests.ps1 -GameArgs)
+# (a copy on a test profile of its own: 60 frames a second and render scale 1, not what the profile's old settings file says. 2026-12-21: with its
+# 120 a second at scale 2 one copy took 60 to 70% of the graphics card. Not where the run names the option itself: the game takes none twice)
+$plain = @('--resolution_scale=1', '--video_mode_refresh_rate=60')
+function Plain-For([string[]]$given) { @($plain | Where-Object { $name = ($_ -split '=')[0]; -not @($given | Where-Object { $_ -like "$name=*" }).Count }) }
+$extraB += Plain-For (@($common) + @($extraB)); if ($DefaultA) { $extraA += Plain-For (@($common) + @($extraA)) }
 $slots = if ($Mouse) { @(-1, -1) } else { Nav-PadsStart 2 }
 $extraA += "--ac4_test_pad=$($slots[0])"; $extraB += "--ac4_test_pad=$($slots[1])"
 # (and a mouse and keyboard of its own, --ac4_test_input: the real ones are ignored; -Mouse drives these, never the person's pointer)

@@ -54,6 +54,7 @@
 #     -Only <regex>   of the tests picked, only those whose name matches
 #     -Mouse, -Keyboard   the menu suite's mouse tests / keyboard groups too (-WithMouse, -WithKeyboard; off unless asked for). They
 #                 use each copy's own mouse and keyboard: the real ones are never moved or pressed.
+#     -GameArgs '<options>'  options for every copy of the two-, three- and four-copy matches, as '--name=value --name=value'; a set for each copy with | between them (to compare graphics settings)
 #     -ServerName <name>  the matchmaking server for the online tests (default acmp.duckdns.org, over HTTPS)
 #     -ShowTotals each test's total, counted as a run counts it before it starts (tools\test_counts.ps1), and stop
 #     -List       what would run, and how, and stop          -NoWindow   no status window (the console only)
@@ -63,8 +64,9 @@
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
 param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Trade, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
       [switch]$Https, [switch]$Server, [switch]$BadData, [switch]$Hostile, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
-      [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
+      [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [string]$GameArgs = '', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
+$env:NAV_GAME_ARGS = $GameArgs   # (the queue hands NAV_ settings on to each test: tools\mp2.ps1, tests\ac4_team_match_test.ps1)
 $dir = if ($env:RUN_TESTS_DIR) { $env:RUN_TESTS_DIR } else { "$root\work\run_tests" }   # (RUN_TESTS_DIR: the self-tests' runs, beside a real one)
 New-Item -ItemType Directory -Force $dir | Out-Null
 

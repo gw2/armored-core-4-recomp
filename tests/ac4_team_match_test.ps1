@@ -66,7 +66,7 @@ try {
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_team$n" -replace '\\', '/')`"") + $(if ($Online) {
             # (each copy its own pilot on the server, signed up once and kept: Team1 to Team4)
             New-Item -ItemType Directory -Force "$env:USERPROFILE\ac4_team_online\$n" | Out-Null
-            "--ac4_online_name=Team$n", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$n" }))
+            "--ac4_online_name=Team$n", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$n" }) + @(Nav-GameArgs $n))   # (run_tests.ps1 -GameArgs)
         $id[$n] = $p.Id
     }
     foreach ($n in $all) { Nav-Mute $id[$n]; $h = Nav-WindowOf $id[$n]; $at = Nav-Place ($n - 1); if ($at) { Nav-PlaceVisible $h $at[0] $at[1] | Out-Null } }
