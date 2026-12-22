@@ -17,6 +17,7 @@
 #                backspace = B, q / e = LB / RB, k = Y, l = X, "wait:<s>")
 #                "kb:<keys>" presses keys of the copy's own keyboard ("kb:enter,wait:0.5,shift+up,lmb,type:abc"), "kbto:<key>,<id>" a key
 #                until that button has the highlight
+#                "input:<ops>" gives the copy's own mouse and keyboard lines of the test input, separated by "|" ("input:keydown Left Shift|rel 20 0")
 #     Toml       what must stand in the copy's own ac4.toml afterwards, e.g. @{ keybind_left_shoulder = '"Z"' }
 #     Log        text that must appear in the game's log after the steps     LogRx: the same as regular expressions
 #     NoLog      text that must NOT appear
@@ -261,6 +262,8 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
         LeaveTo = 'BC2'
         Cases = @(
             @{ Short = $true; Name = 'lists BRIGHTNESS MUSIC SOUND EFFECTS VOICE'; Steps = 'wait 100'; Shot = 'go_open'; Buttons = @('232F', '2331', '2332', '233D', '233E', '233F') }
+            @{ Name = 'the wheel, with the pointer on no row, moves down two rows, one for each notch'; Steps = 'hover 1180,60 600; pad:w,wait:0.8; pad:s,wait:0.8; wheel -2 1200'; Show = $true; LogRx = '(?s)state: menu focus (\w+) .*state: menu focus (?!\1)(\w+) .*state: menu focus (?!\1|\2)\w+ ' }
+            @{ Name = 'the wheel moves back up'; Steps = 'wheel 2 1200'; State = @{ focus = '232F' } }
             @{ Name = 'BRIGHTNESS: a hover lights the row'; Steps = 'hover 500,200 600'; Log = 'focus' }
             @{ Name = 'BRIGHTNESS: the left arrow lowers the bar'; Steps = 'go 420,200 900'; Settle = 500; LogRx = 'state: value 2332 x741' }
             @{ Name = 'BRIGHTNESS: the right arrow raises it back'; Steps = 'go 1074,200 900'; Settle = 500; LogRx = 'state: value 2332 x748' }
@@ -632,7 +635,25 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'a click on a tile opens SELECT / MOVE / LEVEL UP / LEVEL DOWN / REMOVE'; Steps = 'go 200,380 2500'; Buttons = @('2B0C', '2B0D', '2B0E', '2B0F', '2B10'); Shot = 'dc_menu' }
             @{ Name = 'the tile menu: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'B closes the tile menu'; Steps = 'pad:backspace,wait:2'; LogRx = 'state: tile menu hidden'; Shot = 'dc_menu_b' }
-            @{ Name = 'B leaves the image list for the parts'; Steps = 'pad:backspace,wait:2'; LogRx = 'state: menu focus 2AF8 '; Shot = 'dc_parts' }
+            @{ Name = 'the second layer: SELECT opens the images'; Steps = 'go 200,380 2500; go 514,261 3000'; LogRx = 'mouse menu: (pressed|click on) 2B0C'; Shot = 'dc_images'; Show = $true }
+            @{ Name = 'a click on the first image opens APPLY DECAL'; Steps = 'go 227,208 3500'; LogRx = @('state: APPLY DECAL is up', 'state: decal size \d+,\d+'); Shot = 'dc_apply' }
+            @{ Name = 'APPLY DECAL: the wheel makes the decal as small as it goes, and bigger again'; Steps = 'wheel -70 1200; wheel 10 1200'; LogRx = @('state: decal size 4,4', 'state: decal size 44,44') ; Shot = 'dc_small' }
+            @{ Name = 'APPLY DECAL: the wheel with Ctrl changes its width only'; Steps = 'input:keydown Left Ctrl|wait 80|wheel 3|wait 200|keyup Left Ctrl; wait 600'; LogRx = 'state: decal size 56,44' }
+            @{ Name = 'APPLY DECAL: the wheel with Alt changes its height only'; Steps = 'input:keydown Left Alt|wait 80|wheel 5|wait 200|keyup Left Alt; wait 600'; LogRx = 'state: decal size 56,64' }
+            @{ Name = 'APPLY DECAL: moving the mouse turns the AC'; Steps = ('input:focus|' + ((@('rel 30 0|wait 16') * 50) -join '|') + '; wait 500'); LogRx = 'state: decal view turned to'; NoLogRx = 'state: decal view moved to'; Shot = 'dc_turned' }
+            @{ Name = 'APPLY DECAL: moving the mouse with Shift moves the AC'; Steps = ('input:focus|keydown Left Shift|wait 80|' + ((@('rel 20 0|wait 16') * 25) -join '|') + '|wait 80|keyup Left Shift; wait 500'); LogRx = 'state: decal view moved to'; NoLogRx = 'state: decal view turned to'; Shot = 'dc_moved' }
+            @{ Name = 'APPLY DECAL: a right click goes back to the layers'; Steps = 'right 640,360 3000'; LogRx = 'state: APPLY DECAL is over'; Shot = 'dc_back'; Show = $true }
+            @{ Name = 'APPLY DECAL: a left click puts the decal on the AC, a right click takes it up again'; Steps = 'go 200,380 2500; go 514,261 3000; go 227,208 3500; go 640,360 1500; right 640,360 1500'; AllowMiss = $true; LogRx = '(?s)state: APPLY DECAL is up.*state: decal placed.*state: decal being placed'; NoLogRx = 'state: APPLY DECAL is over' }
+            @{ Name = 'APPLY DECAL: a second left click asks "Apply decal to the selected location?"'; Steps = 'go 640,360 1500; go 640,360 2000'; AllowMiss = $true; LogRx = 'state: decal placed'; Buttons = @('6', '7'); Shot = 'dc_ask' }
+            @{ Name = 'NO goes back to the decal on the AC'; Steps = 'go 731,382 2000'; LogRx = 'mouse menu: (pressed|click on) 7'; NoLogRx = 'state: APPLY DECAL is over'; TopOpen = $false }
+            @{ Name = 'YES puts it on the layer'; Steps = 'go 640,360 1500; go 640,360 2000; go 546,382 3500'; AllowMiss = $true; LogRx = @('state: APPLY DECAL is over', 'state: decal layers of part \d+: 0*10*\s'); Shot = 'dc_applied'; Show = $true }
+            @{ Name = 'a layer with a decal: MOVE opens APPLY DECAL, a right click leaves it'; Steps = 'go 200,380 2500; go 514,323 3500; right 640,360 3000'; LogRx = '(?s)state: APPLY DECAL is up.*state: APPLY DECAL is over'; Shot = 'dc_move' }
+            @{ Name = 'LEVEL UP moves the decal to the next layer up'; Steps = 'go 200,380 2500; go 514,385 2500'; LogRx = @('mouse menu: (pressed|click on) 2B0E', 'state: decal layers of part \d+: 0*10*\s'); Shot = 'dc_up'; Show = $true }
+            @{ Name = 'LEVEL DOWN moves it back down'; Steps = 'go 514,447 2500'; LogRx = @('mouse menu: (pressed|click on) 2B0F', 'state: decal layers of part \d+: 0*10*\s'); Shot = 'dc_down'; Show = $true }
+            @{ Name = 'REMOVE asks'; Steps = 'go 514,509 2500'; LogRx = 'mouse menu: (pressed|click on) 2B10'; Buttons = @('6', '7'); Shot = 'dc_rm' }
+            @{ Name = 'NO keeps the decal'; Steps = 'go 731,382 2000'; LogRx = 'mouse menu: (pressed|click on) 7'; NoLogRx = 'state: decal layers of part \d+: 0+\s' }
+            @{ Name = 'REMOVE, then YES takes it off the layer'; Steps = 'go 514,509 2500; go 546,382 2500'; LogRx = 'state: decal layers of part \d+: 0+\s'; Shot = 'dc_rm_yes' }
+            @{ Name = 'B leaves the image list for the parts'; Steps = 'pad:backspace,wait:1.5; pad:backspace,wait:2'; LogRx = 'state: menu focus 2AF8 '; Shot = 'dc_parts' }
             @{ Name = 'REMOVE ALL asks to remove every decal'; Steps = 'press 200,600 2500'; Buttons = @('6', '7'); Shot = 'dc_ra' }
             @{ Name = 'NO keeps them'; Steps = 'wait 600; press 731,382 1800'; ButtonsNot = @('6'); Shot = 'dc_ra_no' }
             @{ Name = 'B returns to the PAINT menu'; Steps = 'wait 100'; BackTo = '1F40' }
@@ -651,7 +672,10 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'DECAL opens, B returns'; Steps = 'press 200,240 2500'; ButtonsNot = @('1F40'); Shot = 'paint_decal'; BackTo = '1F40' }
             @{ Name = 'EMBLEM opens, B returns'; Steps = 'press 200,314 2500'; ButtonsNot = @('1F40'); Shot = 'paint_emblem'; BackTo = '1F40' }
             @{ Name = 'EDIT IMAGE opens, B returns'; Steps = 'press 200,388 2500'; ButtonsNot = @('1F40'); Shot = 'paint_edit'; BackTo = '1F40' }
-            @{ Name = 'FINISH asks to apply the changes; NO leaves PAINT for the ACSIS menu'; Steps = 'press 200,462 2500'; Buttons = @('6', '7', '2'); Shot = 'paint_finish'; BackTo = 'FA0' }
+            @{ Name = 'FINISH asks to apply the changes'; Steps = 'press 200,462 2500'; Buttons = @('6', '7', '2'); Shot = 'paint_finish' }
+            @{ Name = 'FINISH: CANCEL stays in PAINT'; Steps = 'go 825,382 2000'; LogRx = 'mouse menu: (pressed|click on) 2\b'; Buttons = @('1F40', '1F44'); ButtonsNot = @('6') }
+            @{ Name = 'FINISH: YES applies them and leaves PAINT for the ACSIS menu'; Steps = 'press 200,462 2500; go 453,382 3500'; LogRx = 'mouse menu: (pressed|click on) 6\b'; Buttons = @('FA0'); ButtonsNot = @('6', '1F40'); Shot = 'paint_yes' }
+            @{ Name = 'FINISH: NO leaves PAINT for the ACSIS menu too'; Steps = 'press 181,272 3500; press 200,462 2500; go 640,382 3500'; LogRx = 'mouse menu: (pressed|click on) 7\b'; Buttons = @('FA0'); ButtonsNot = @('6', '1F40'); Shot = 'paint_no' }
         )
     }
     @{
@@ -810,6 +834,20 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
         )
     }
     @{
+        Name = 'SCHEMATICS from the ACSIS menu: COPY'
+        Enter = 'press 1119,424 3500; press 181,484 3000'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'a click on a row opens its menu'; Steps = 'hover 600,295 600; go 600,295 2000'; Shot = 'sm_menu'; Show = $true; LogRx = 'mouse menu: click on list row 0' }
+            @{ Name = 'COPY opens its dialog'; Steps = 'pad:s,wait:0.8,space,wait:2.5'; Shot = 'sm_copy'; Show = $true; Buttons = @('1398', '1399', '139B', '139C') }
+            @{ Name = 'OK with the same name says that the name is identical'; Steps = 'padto:139B; pad:space,wait:2'; Shot = 'sm_same'; Show = $true; State = @{ top_vtable = '82047908' } }
+            @{ Name = 'a click where OK is closes the message, and does not bring it up again'; Steps = 'go 644,483 2000'; AllowMiss = $true; Shot = 'sm_click'; Show = $true; State = @{ top_vtable = '82045718' } }
+            @{ Name = 'a click on OK now brings the message up again'; Steps = 'go 644,483 2000'; State = @{ top_vtable = '82047908' } }
+            @{ Name = 'a right click closes the message only'; Steps = 'right 644,483 2000'; State = @{ top_vtable = '82045718' } }
+            @{ Name = 'CANCEL goes back to the schematics'; Steps = 'go 812,483 2000'; Log = 'mouse menu: pressed 139C' }
+        )
+    }
+    @{
         Name = 'SCHEMATICS list: Y and X'
         Enter = 'press 1119,262 3500'
         LeaveTo = 'BC2'
@@ -872,6 +910,8 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'MANUAL: hover MOBILITY focuses it'; Steps = 'hover 178,546 1800'; Shot = 'tune_h_MOBILITY'; LogRx = @('mouse menu: focus 434 at', 'mouse menu: focus 434 at \(178,546\)') }
             @{ Name = 'MANUAL: hover STEADINESS focuses it'; Steps = 'hover 178,606 1800'; Shot = 'tune_h_STEADINESS'; LogRx = @('mouse menu: focus 435 at', 'mouse menu: focus 435 at \(178,606\)') }
             @{ Name = 'MANUAL: hover CAPACITY focuses it'; Steps = 'hover 178,183 1800'; Shot = 'tune_h_CAPACITY'; LogRx = @('mouse menu: focus 42E at', 'mouse menu: focus 42E at \(178,183\)') }
+            @{ Name = 'MANUAL: the wheel, with the pointer on no row, moves down two rows, one for each notch'; Steps = 'hover 900,30 600; wheel -2 1200'; State = @{ garage_focus = '430' } }
+            @{ Name = 'MANUAL: the wheel moves back up'; Steps = 'wheel 2 1200'; State = @{ garage_focus = '42E' } }
             @{ Name = 'MANUAL: ATTACK opens its tuning panel'; Steps = 'press 178,245 2000'; Buttons = @('43B', '43C', '43D', '43E'); State = @{ garage_focus = '42F' }; Shot = 'tune_p_ATTACK' }
             @{ Name = 'ATTACK panel: B goes back to the rows'; Steps = 'wait 1500; pad:backspace,wait:2.5'; Buttons = @('42E', '435'); Shot = 'tune_pb_ATTACK' }
             @{ Name = 'MANUAL: ACQUISITION opens its tuning panel'; Steps = 'press 178,307 2000'; Buttons = @('43B', '43C', '43D', '43E'); State = @{ garage_focus = '430' }; Shot = 'tune_p_ACQUISITION' }
@@ -922,6 +962,8 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'hover row 4 (9A) focuses it and shows its part'; Steps = 'hover 190,369 1200'; Shot = 'stm_h4'; LogRx = @('mouse menu: focus 9A at', 'mouse menu: focus 9A at \(190,369\)') }
             @{ Name = 'hover REMOVE ALL (9B) focuses it'; Steps = 'hover 200,416 800'; LogRx = 'mouse menu: focus 9B at'; Shot = 'stm_h5' }
             @{ Name = 'hover >>TUNE (9C) focuses it'; Steps = 'hover 200,465 800'; LogRx = 'mouse menu: focus 9C at'; Shot = 'stm_h6' }
+            @{ Name = 'the wheel, with the pointer on no row, moves up two rows, one for each notch'; Steps = 'hover 900,30 600; wheel 2 1200'; LogRx = 'state: menu focus 9A ' }
+            @{ Name = 'the wheel moves back down'; Steps = 'wheel -2 1200'; LogRx = 'state: menu focus 9C ' }
             @{ Name = 'the slot selector: the right arrow (from a row) shows the next group'; Steps = 'go 289,177 1800'; Settle = 600; Shot = 'stm_g1'; LogRx = @('STABILIZER group selector arrow -> key 5813', 'garage_page=3 garage_focus=443 ') }
             @{ Name = 'the slot selector: the right arrow again renames the rows'; Steps = 'go 289,177 1800'; Settle = 600; Shot = 'stm_g2'; LogRx = @('STABILIZER group selector arrow -> key 5813', 'garage_page=3 garage_focus=445 ') }
             @{ Name = 'the slot selector: the left arrow steps back'; Steps = 'go 110,177 1800'; Settle = 600; LogRx = @('STABILIZER group selector left arrow -> key 5812', 'garage_page=3 garage_focus=443 '); AllowMiss = $true; Shot = 'stm_g3' }
@@ -996,7 +1038,7 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'ONLINE opens'; Steps = 'press 210,163 3000'; ButtonsNot = @('1B58'); Shot = 'mp_online' }
             @{ Name = 'ONLINE: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'ONLINE: RANKED MATCH needs Xbox Live and stays on the menu'; Steps = 'press 210,161 2500'; Shot = 'on_ranked'; Buttons = @('1B6C', '1B6F') }
-            @{ Name = 'ONLINE: TRADE says it is not available and stays on the menu'; Steps = 'hover 210,284 900; press 210,284 2500'; LogRx = 'online: 1B6E needs Xbox Live: not available'; Buttons = @('1B6C', '1B6E', '1B6F') }
+            @{ Name = 'ONLINE: TRADE brings up the connect form, and CANCEL goes back to the menu'; Steps = 'hover 210,284 900; press 210,284 2500; padovl:s,row 1 ; padovl:d,col 1; pad:space,wait:1.8'; LogRx = @('online: TRADE pressed', 'overlay: connect form, row \d col \d, server', 'overlay: closed \(cancelled\)'); NoLogRx = 'needs Xbox Live'; Buttons = @('1B6C', '1B6E', '1B6F') }
             @{ Name = 'the server is typed on CUSTOM MATCH''s form, and answers'; Steps = 'press 210,222 3500; press 210,259 3500; server:acmp.duckdns.org; wait 3000; padovl:backspace,^closed; wait 1500; pad:backspace,wait:2.5'; LogRx = @('overlay: connect form, row 0 col 0, server ''acmp\.duckdns\.org''', 'matchmaking: (\d+|No) matches listed'); Buttons = @('1B6C', '1B6D', '1B6E', '1B6F') }
             @{ Name = 'ONLINE: LEADERBOARDS opens the ranking'; Steps = 'press 210,346 4500'; Shot = 'on_board'; Log = 'LEADERBOARDS pressed'; NoLogRx = $stoodStill }
             @{ Name = 'the ranking: B leaves for the MULTIPLAYER menu'; Steps = 'pad:backspace,wait:2.5'; Buttons = @('1B58', '1B5B') }
@@ -1030,7 +1072,7 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
         Name = 'pad: LEADERBOARDS (leaves the mission menu: the suite starts the game over afterwards)'
         Enter = 'press 1118,605 3500; press 210,540 1500; press 545,382 6000; pad:enter,wait:3; wait 1500; press 642,585 3000; press 731,382 3000; press 210,163 3000'
         Cases = @(
-            @{ Name = 'TRADE says it is not available and stays on the ONLINE menu'; Steps = 'wait 1000; until:s,5,state: .*focus=1B6E\s*$; pad:space,wait:1.5'; LogRx = 'online: 1B6E needs Xbox Live: not available'; State = @{ focus = '1B6E' }; Buttons = @('1B6C', '1B6D', '1B6E', '1B6F') }
+            @{ Name = 'TRADE brings up the connect form, and B goes back to the ONLINE menu'; Steps = 'wait 1000; until:s,5,state: .*focus=1B6E\s*$; pad:space,wait:1.5; padovl:backspace,^closed; wait 1500'; LogRx = @('online: TRADE pressed', 'overlay: connect form, row \d col \d, server'); NoLogRx = 'needs Xbox Live'; State = @{ focus = '1B6E' }; Buttons = @('1B6C', '1B6D', '1B6E', '1B6F') }
             @{ Name = 'the server is typed on CUSTOM MATCH''s form, and answers'; Steps = 'press 210,222 3500; press 210,259 3500; server:acmp.duckdns.org; wait 3000; padovl:backspace,^closed; wait 1500; pad:backspace,wait:2.5'; LogRx = @('overlay: connect form, row 0 col 0, server ''acmp\.duckdns\.org''', 'matchmaking: (\d+|No) matches listed'); Buttons = @('1B6C', '1B6D', '1B6E', '1B6F') }
             @{ Name = 'LEADERBOARDS opens the server''s ranking, and the game does not stand still'; Steps = 'press 210,346 4500'; LogRx = $boardCame; NoLogRx = $stoodStill }
             @{ Name = 'down goes to the second pilot'; Steps = 'pad:s,wait:0.8'; LogRx = 'state: board row 1 of \d+' }
@@ -1242,6 +1284,17 @@ function PadIs([string]$buttons, [string]$rest = 'lt=0 rt=0 l=0,0 r=0,0') { "sta
         @{ Name = 'the question: Enter on NO leaves ASSEMBLY'; Steps = 'kb:enter,wait:3'; Buttons = @('FA0') }
         @{ Name = 'ACSIS: Backspace goes back to the mission menu'; Steps = 'kb:backspace,wait:3'; Buttons = @('BC2') }
         @{ Name = 'mission menu: Esc is START'; Steps = 'kb:esc,wait:2'; Log = (PadIs '0010') }
+    )
+}
+# (with INPUT DEVICE on the keyboard and MOUSE LOOK on, the mouse is a stick in a mission; APPLY DECAL has the mouse for itself there too)
+@{
+    Input = 'Keyboard'; Name = 'KEYBOARD: APPLY DECAL with the mouse'
+    Enter = "$kbOn; pad:backspace,wait:3; press 1119,424 3500; press 181,272 3500; press 200,240 2500; press 200,210 2500"
+    Cases = @(
+        @{ Name = 'a click on a layer, SELECT and a click on an image open APPLY DECAL'; Steps = 'go 200,380 2500; go 514,261 3000; go 227,208 3500'; LogRx = 'state: APPLY DECAL is up' }
+        @{ Name = 'APPLY DECAL: moving the mouse turns the AC'; Steps = ('input:focus|' + ((@('rel 30 0|wait 16') * 50) -join '|') + '; wait 500'); LogRx = 'state: decal view turned to'; NoLogRx = 'state: decal view moved to'; Shot = 'dc_turned' }
+        @{ Name = 'APPLY DECAL: moving the mouse with Shift moves the AC'; Steps = ('input:focus|keydown Left Shift|wait 80|' + ((@('rel 20 0|wait 16') * 25) -join '|') + '|wait 80|keyup Left Shift; wait 500'); LogRx = 'state: decal view moved to'; NoLogRx = 'state: decal view turned to'; Shot = 'dc_moved' }
+        @{ Name = 'APPLY DECAL: a right click goes back to the layers'; Steps = 'right 640,360 3000'; LogRx = 'state: APPLY DECAL is over' }
     )
 }
 # KEYBOARD CONFIGURATION: every group with its rows and standard keys as the screen shows them (ac4\src\ac4_keys_menu.cpp logs the whole

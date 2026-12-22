@@ -67,7 +67,7 @@ struct Ac4PilotStats {
   std::vector<Ac4PilotMatch> recent;
 };
 bool Ac4PilotRequest(Ac4PilotStats stats, const std::string& note, std::function<void(int)> done);
-bool Ac4MatchListRequest(std::vector<Ac4MatchEntry> matches, std::function<void(int)> done);
+bool Ac4MatchListRequest(std::vector<Ac4MatchEntry> matches, std::function<void(int)> done, bool trades = false);  // trades: TRADE's list (an entry for 0 players is a choice, not a room)
 
 // A server with a certificate of its own, which no authority knows: shows its fingerprint and asks whether to trust it.
 // `done(0)`: yes; anything else: no. False if a screen is already up.

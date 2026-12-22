@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include <rex/ppc.h>
 
@@ -17,3 +18,6 @@ void Ac4OnlineNetworkStopped();
 void Ac4OnlineTick(PPCContext& ctx, uint8_t* base);
 // A button press on a dialog (dialog, id), from the mouse code: true when ONLINE took it (the game must not press it).
 bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id);
+
+// The name of the pilot whose data is in use in the MULTIPLAYER menus, as a gamertag (at most 15 letters; empty: no name).
+std::string Ac4PilotName();

@@ -163,6 +163,7 @@ struct Session {
   std::string trust_server, trust_print;
   size_t rows() const { return is_board ? board.size() : matches.size(); }
   std::vector<Ac4MatchEntry> matches;
+  bool trades = false;  // (the list is TRADE's: its first row opens one's own)
   int list_sel = 0, list_top = 0, list_button = -1;  // list_button: 0 JOIN, 1 REFRESH, 2 BACK when the pad / keys are on the buttons (-1: on the rows)
   int list_pick = -1;
   std::function<void(int)> list_cb;
@@ -799,8 +800,9 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
       dl->AddRectFilledMultiColor(fa, fb, IM_COL32(44, 46, 52, 245), IM_COL32(44, 46, 52, 245), IM_COL32(18, 19, 22, 245), IM_COL32(18, 19, 22, 245));
       dl->AddRect(fa, fb, IM_COL32(170, 170, 175, 255), 0.0f, 0, 2.0f * sc);
       dl->AddRect(ImVec2(fa.x + 5 * sc, fa.y + 5 * sc), ImVec2(fb.x - 5 * sc, fb.y - 5 * sc), IM_COL32(90, 90, 95, 255), 0.0f, 0, 1.0f);
-      font.Draw(dl, 34.0f * sc, P(246, 152), white, ses.is_board ? "LEADERBOARDS" : "MATCH LIST");
-      const std::string count = ses.is_board ? std::to_string(ses.rows()) + (ses.rows() == 1 ? " pilot" : " pilots")
+      font.Draw(dl, 34.0f * sc, P(246, 152), white, ses.is_board ? "LEADERBOARDS" : ses.trades ? "TRADE" : "MATCH LIST");
+      const std::string count = ses.trades   ? std::to_string(ses.rows() - 1) + (ses.rows() == 2 ? " pilot waiting to trade" : " pilots waiting to trade")
+                                : ses.is_board ? std::to_string(ses.rows()) + (ses.rows() == 1 ? " pilot" : " pilots")
                                              : std::to_string(ses.rows()) + (ses.rows() == 1 ? " match on the server" : " matches on the server");
       font.Draw(dl, 19.0f * sc, P(ses.is_board ? 640 : 520, 164), grey, count.c_str());
       dl->AddLine(P(244, 196), P(1036, 196), grey, 1.0f);
@@ -834,7 +836,7 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         const Ac4MatchEntry& e = ses.matches[m];
         std::string who = e.host_name.empty() ? "-" : e.host_name;
         if (!e.name.empty()) who += "  " + e.name;
-        const std::string players = std::to_string(e.players) + " / " + std::to_string(e.max_players);
+        const std::string players = e.max_players == 0 ? std::string() : std::to_string(e.players) + " / " + std::to_string(e.max_players);
         const std::string where = e.address.empty() ? std::string() : e.address + ":" + std::to_string(e.port);
         font.Draw(dl, fs, ImVec2(rect.first.x + 16 * sc, ty), white, who.c_str());
         font.Draw(dl, fs, ImVec2(P(640, 0).x, ty), white, players.c_str());
@@ -848,12 +850,12 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         if (c == 0 && ses.is_board) continue;
         const auto rect = btn_rect(c);
         paint(rect, ses.list_button == c);
-        const char* label = c == 0 ? "JOIN" : c == 1 ? "REFRESH" : "BACK";
+        const char* label = c == 0 ? (ses.trades ? "CHOOSE" : "JOIN") : c == 1 ? "REFRESH" : "BACK";
         const float bs = 24.0f * sc;
         const ImVec2 ts = font.CalcTextSizeA(bs, 1e9f, 0.0f, label);
         font.Draw(dl, bs, ImVec2((rect.first.x + rect.second.x - ts.x) * 0.5f, (rect.first.y + rect.second.y - bs) * 0.5f), white, label);
       }
-      font.Draw(dl, 18.0f * sc, P(244, btn_y + 62), grey, ses.is_board ? "UP DOWN  CHOOSE     A  PILOT     X  REFRESH     B  BACK" : "UP DOWN  CHOOSE     A  JOIN     X  REFRESH     B  BACK");
+      font.Draw(dl, 18.0f * sc, P(244, btn_y + 62), grey, ses.is_board ? "UP DOWN  CHOOSE     A  PILOT     X  REFRESH     B  BACK" : ses.trades ? "UP DOWN  MOVE     A  CHOOSE     X  REFRESH     B  BACK" : "UP DOWN  CHOOSE     A  JOIN     X  REFRESH     B  BACK");
       return;
     }
     if (form) {
@@ -1150,7 +1152,7 @@ bool Ac4TrustRequest(const std::string& server, const std::string& fingerprint, 
   return true;
 }
 
-bool Ac4MatchListRequest(std::vector<Ac4MatchEntry> matches, std::function<void(int)> done) {
+bool Ac4MatchListRequest(std::vector<Ac4MatchEntry> matches, std::function<void(int)> done, bool trades) {
   if (!g_created.load()) return false;
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_session.active) return false;
@@ -1160,6 +1162,7 @@ bool Ac4MatchListRequest(std::vector<Ac4MatchEntry> matches, std::function<void(
   g_session.buffer_len = 64;
   g_session.is_list = true;
   g_session.matches = std::move(matches);
+  g_session.trades = trades;
   g_session.list_cb = std::move(done);
   g_pad_events.clear();
   g_held = 0xFFFF;

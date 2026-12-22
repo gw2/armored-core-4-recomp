@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include "ac4_online.h"
 #include "ac4_hooks.h"
 #include <cstdint>
 #include <cstring>
@@ -142,8 +143,15 @@ REX_HOOK_RAW(sub_8258AFD8) {
   LogAfter(ctx, "SigninState", user);
 }
 REX_HOOK_RAW(sub_8258AFD0) {
-  const uint32_t user = ctx.r3.u32;
+  const uint32_t user = ctx.r3.u32, buffer = ctx.r4.u32, length = ctx.r5.u32;
   __imp__sub_8258AFD0(ctx, base);
+  // (the SDK's profile has no gamertag: other players would all see the same one. It is the pilot's name instead)
+  if (const std::string name = Ac4PilotName(); user == 0 && !name.empty() && buffer && length) {
+    const uint32_t n = std::min<uint32_t>(uint32_t(name.size()), length - 1);
+    for (uint32_t i = 0; i < n; ++i) base[buffer + i] = uint8_t(name[i]);
+    base[buffer + n] = 0;
+    ctx.r3.u64 = 0;
+  }
   LogAfter(ctx, "GetName", user);
 }
 // The ID the other players know this copy by. The SDK gives every PC the same profile ID, and a lobby does not take the same ID twice

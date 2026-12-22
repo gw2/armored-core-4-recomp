@@ -8,7 +8,11 @@
 //   - The label and help texts come from the text table (ids 10110 and 10120): the text lookup (sub_8249C270) answers ours.
 //   - Pressing ONLINE (the "press the control with this id" call sub_824A4D68, which the pad's A ends in and the mouse code calls
 //     through Ac4OnlineButton) asks the match-select scene (sub_82329D48, scene + page) for the Xbox Live page: the game's own press
-//     would fail its Xbox Live checks. RANKED MATCH, TRADE and LEADERBOARDS need Xbox Live and do nothing.
+//     would fail its Xbox Live checks. RANKED MATCH needs Xbox Live and does nothing.
+//   - TRADE is the game's own trade screen between two pilots. With Xbox Live its host invited a friend; here the open trades are on the
+//     matchmaking server's list (under a version of their own, so they are never among the matches): the player joins one, or opens their own
+//     and waits for the other pilot in the trade screen. A trade's room is a system link session of the type TRADE, and the game takes who
+//     joins one to the trade screen by itself. In an ONLINE match's lobby the TRADE button is lit too: a trade with a pilot in the room.
 //   - QUICK MATCH and CUSTOM MATCH ask for the matchmaking server with the connect form, and join a match from its list; CREATE MATCH
 //     hosts and lists the match there. Nobody connects by address (tunnel.cpp refuses it). The Xbox Live buttons
 //     would start Xbox Live sessions, so the player's path to the working system link ones is taken for them: back to the MULTIPLAYER
@@ -108,6 +112,29 @@ REX_EXTERN(sub_821F6198);  // operator new(size, file, line)
 REX_EXTERN(__imp__sub_82329D48);  // the match-select scene: go to a page (scene, page)
 REX_EXTERN(__imp__sub_824A4D68);  // press the control with an id on a dialog (what A does on a button; the mouse calls it too)
 
+REX_EXTERN(__imp__sub_82325128);  // the lobby: its texts and which buttons are lit (page UI, Xbox Live, match settings, place settings)
+REX_EXTERN(sub_824A6FE0);  // a control of a dialog by its name (dialog, name)
+REX_EXTERN(sub_824A7B60);  // a control's look (control, 0 shown / 5 hidden)
+REX_EXTERN(sub_82324428);  // the match-select scene: go to another scene (scene, 2 = TRADE)
+REX_EXTERN(sub_824CB138);  // a trade's connection: 1 while there is no partner (connection)
+REX_EXTERN(sub_823DC118);  // how many schematics are saved (the schematics' store)
+REX_EXTERN(sub_82388C50);  // how many entries a list has (list)
+REX_EXTERN(__imp__sub_8234F6A0);  // the trade screen: a partner came (screen + 20)
+REX_EXTERN(__imp__sub_8234DF38);  // the trade screen: the Xbox guide's friends, to invite one (screen)
+REX_EXTERN(__imp__sub_824CB140);  // may what the partner made be shown? (connection)
+REX_EXTERN(__imp__sub_824CB1C8);  // may this player trade with the partner? (connection)
+REX_EXTERN(__imp__sub_824C3588);  // the lobby: may this player trade with that one? (session manager, player)
+REX_EXTERN(sub_824CB128);  // a trade's connection: 1 when it has no session manager
+REX_EXTERN(sub_824C18A0);  // (session manager, player): 1 when that player cannot be asked at all
+REX_EXTERN(sub_8235E5F8);  // closes the message with this tag
+REX_EXTERN(sub_82190138);  // a session event's kind
+REX_EXTERN(__imp__sub_8234FA20);  // the partner offers a schematic (screen + 20, schematic, slot)
+REX_EXTERN(__imp__sub_8234FA70);  // the partner offers an image (screen + 20, image, slot)
+REX_EXTERN(__imp__sub_8234FAE8);  // the partner cleared a slot (screen + 20, slot)
+REX_EXTERN(__imp__sub_8234EEA0);  // the partner pressed OK (screen + 20)
+REX_EXTERN(__imp__sub_8234E7C0);  // both pressed OK: what the partner offered is saved (screen)
+REX_EXTERN(__imp__sub_8234F0C0);  // the trade screen closes (screen, next scene)
+
 REXCVAR_DECLARE(bool, ac4_log_state);  // (the multiplayer tests: the result of a SYSTEM LINK match in the log)
 
 namespace {
@@ -185,10 +212,12 @@ std::string Trim(std::string s) {
 }
 
 
+std::atomic<bool> g_trade{false};    // the form and the list are TRADE's, and the room hosted is a trade
 std::atomic<bool> g_quick{false};    // the search is QUICK MATCH (the first match) and not CUSTOM MATCH (a list)
 std::atomic<bool> g_in_live{false};  // between pressing ONLINE and the SYSTEM LINK press that takes over (our own or the player's)
 
 // ---- the matchmaking server (server\ac4_server.py): HTTPS + JSON (server_http.h), on worker threads (never the game thread) ----
+constexpr const char* kTradeProtocol = "5-trade";  // (the trades are listed apart from the matches)
 constexpr const char* kProtocol = "5";  // matches are listed and found by this: both sides must run the same one (and speak the same tunnel_core.h)
 
 using HttpReply = server_http::Reply;
@@ -326,6 +355,7 @@ HttpReply HttpWithKey(const std::string& method, const std::string& server, cons
 
 void AskConnect(bool host, const std::string& error);
 void SearchRoom(const std::string& server, const std::string& token, const std::string& id, const std::string& match_key);
+void OpenTrade(const Ac4ConnectResult& c);
 
 // MATCHMAKING search: ask the server for open matches and connect to the first one.
 // The match this copy is in on the matchmaking server (hosting a listed match, or joined from the list): where the result goes.
@@ -356,11 +386,11 @@ void ReportResult(const std::string& outcome, uint32_t seconds, uint32_t ap, uin
 }
 
 void SearchServer(Ac4ConnectResult c) {
-  const bool quick = g_quick.load();
-  std::thread([c, quick]() {
+  const bool trade = g_trade.load(), quick = !trade && g_quick.load();
+  std::thread([c, quick, trade]() {
     const std::string server = ServerBase(c.server);
     std::string key, err;
-    const HttpReply r = HttpWithKey("GET", server, std::string("/v1/matches?version=") + kProtocol, "", &key, &err);
+    const HttpReply r = HttpWithKey("GET", server, std::string("/v1/matches?version=") + (trade ? kTradeProtocol : kProtocol), "", &key, &err);
     if (!key.empty()) {
       if (r.status != 200) err = server_http::Trouble(r);
     }
@@ -369,7 +399,7 @@ void SearchServer(Ac4ConnectResult c) {
     std::string token;
     if (err.empty()) {
       matches = ParseMatches(r.body, &ids, &keys);
-      if (matches.empty()) err = "No matches listed on the server. Host one, or try again later";
+      if (matches.empty() && !trade) err = "No matches listed on the server. Host one, or try again later";
     }
     if (err.empty()) {
       const HttpReply t = Http("POST", server, "/v1/relay", key, "{\"sealed\": 2}");
@@ -392,6 +422,21 @@ void SearchServer(Ac4ConnectResult c) {
     };
     if (quick) {  // QUICK MATCH: the first one
       join(0);
+      return;
+    }
+    if (trade) {  // TRADE: the open trades, after a row to open one's own
+      REXLOG_INFO("[ac4] online: matchmaking: {} trades listed", matches.size());
+      Ac4MatchEntry own;
+      own.host_name = "OPEN YOUR OWN TRADE";
+      own.max_players = 0;
+      matches.insert(matches.begin(), own);
+      if (!Ac4MatchListRequest(matches, [c, join](int pick) {
+            if (pick > 0) join(pick - 1);
+            else if (pick == 0) OpenTrade(c);
+            else if (pick == -2) SearchServer(c);
+            else AskConnect(false, "");
+          }, true))
+        REXLOG_INFO("[ac4] online: the trade list is busy");
       return;
     }
     // CUSTOM MATCH: the player chooses from the list (BACK: the form again; REFRESH: ask the server again)
@@ -497,18 +542,18 @@ std::optional<Ac4ConnectResult> g_to_list;        // hosting, and not on the ser
 
 // Hosting: list the match, for as many players as its RULES are for, and keep it alive (a heartbeat every 20 seconds) while this copy is hosting.
 // While it is played it is on the list for nobody.
-void ListOnServer(Ac4ConnectResult c, int places) {
+void ListOnServer(Ac4ConnectResult c, int places, bool trade) {
   const int gen = ++g_list_gen;
-  std::thread([c, gen, places]() {
+  std::thread([c, gen, places, trade]() {
     const std::string server = ServerBase(c.server);
     std::string key, err;
     const HttpReply r = HttpWithKey("POST", server, "/v1/matches",
-                                    "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + kProtocol + "\", \"max_players\": " + std::to_string(places) + ", \"relay\": true, \"sealed\": 2}", &key, &err);
+                                    "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + (trade ? kTradeProtocol : kProtocol) + "\", \"max_players\": " + std::to_string(places) + ", \"relay\": true, \"sealed\": 2}", &key, &err);
     if (key.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", err); return; }
     const std::string id = JsonValue(r.body, "id");
     if (r.status != 201 || id.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", server_http::Trouble(r)); return; }
-    REXLOG_INFO("[ac4] online: matchmaking: listed as {} on {}, for {} players", id, server, places);
-    SetReportTarget(server, key, id);
+    REXLOG_INFO("[ac4] online: matchmaking: listed as {} on {}, {} {} players", id, server, trade ? "a trade for" : "for", places);
+    SetReportTarget(server, key, trade ? "" : id);
     if (!tunnel::UseServer(server, JsonValue(r.body, "relay"), JsonValue(r.body, "room_key"))) REXLOG_WARN("[ac4] online: matchmaking: nobody can join through the server");
     int waited = 0;
     bool told_open = true, gone = false;  // (what the server takes a new listing for: open, one pilot)
@@ -520,7 +565,7 @@ void ListOnServer(Ac4ConnectResult c, int places) {
       if (gone || (++waited % 40 != 0 && open == told_open && pilots == told_pilots)) continue;
       const HttpReply kept = Http("PUT", server, "/v1/matches/" + id, key,
                                   "{\"players\": " + std::to_string(pilots) + ", \"open\": " + (open ? "true" : "false") + "}");
-      if (open != told_open) REXLOG_INFO("[ac4] online: matchmaking: listing {} {}: status {}", id, open ? "open again, in the lobby" : "closed, the match begins", kept.status);
+      if (open != told_open) REXLOG_INFO("[ac4] online: matchmaking: listing {} {}: status {}", id, open ? "open again" + std::string(trade ? "" : ", in the lobby") : trade ? "closed, the trade is not open" : "closed, the match begins", kept.status);
       if (pilots != told_pilots) REXLOG_INFO("[ac4] online: matchmaking: listing {} has {} of {} players: status {}", id, pilots, places, kept.status);
       told_open = open;  // (a server that does not answer is told again with the next heartbeat)
       told_pilots = pilots;
@@ -593,6 +638,21 @@ void Connected(const Ac4ConnectResult& r, bool host, bool asked) {
   WithServer(r.server, [r] { SearchServer(r); }, [](const std::string& why) { AskConnect(false, why); });
 }
 
+// TRADE, "open your own": as hosting a match, on the port of the last one, but the room is a trade.
+void OpenTrade(const Ac4ConnectResult& c) {
+  std::string error;
+  if (!OpenTunnel(c.port, &error)) {
+    AskConnect(false, error);
+    return;
+  }
+  g_hosting = true;
+  g_active = true;
+  g_pending = 6;
+  REXLOG_INFO("[ac4] online: opening a trade on port {}", c.port);
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_to_list = c;  // (on the list once the trade screen has its room: ListTheTrade)
+}
+
 void AskConnect(bool host, const std::string& error) {
   Ac4ConnectResult initial = LoadLast();
   if (!Ac4ConnectRequest(host, initial, error, [host](bool ok, const Ac4ConnectResult& r) { if (ok) Connected(r, host); }))
@@ -617,7 +677,7 @@ void StartHost() {
 
 // Guest copies of the texts (UTF-16, big-endian), made once.
 uint32_t GuestText(uint8_t* base, int which, const char16_t* text) {
-  static uint32_t addr[5] = {};
+  static uint32_t addr[6] = {};
   if (!addr[which]) {
     size_t n = 0;
     while (text[n]) ++n;
@@ -779,13 +839,13 @@ REX_HOOK_RAW(sub_8232ACA8) {
 // The text table lookup (table, id) -> UTF-16 string. The menus' texts are one table, the messages' another with ids of its own (10120
 // is "%s has left the session." there): only the menus' are ours.
 namespace {
-bool IsMenuTable(PPCContext& ctx, uint8_t* base, uint32_t table) {
+bool IsTextTable(PPCContext& ctx, uint8_t* base, uint32_t table, uint32_t which) {
   const Ac4KeepRegisters keep(ctx);
   sub_8236F8E8(ctx, base);  // the resources, with the tables in them
   if (!ctx.r3.u32) return false;
   sub_8235DF60(ctx, base);
   const uint32_t tables = ctx.r3.u32;
-  return tables && table && Load32(base, tables + 4) == Load32(base, table);
+  return tables && table && Load32(base, tables + which) == Load32(base, table);
 }
 }  // namespace
 
@@ -798,9 +858,11 @@ REX_HOOK_RAW(sub_8249C270) {
   if (id == kTextOnline) slot = 0, text = u"ONLINE";
   else if (id == kTextOnlineHelp) slot = 1, text = u"Connect to a match over the internet\nby typing the host's IP address";
   else if (id == 10323 && g_in_live.load()) slot = 4, text = u"Show the pilots' ranking from the matchmaking server.";
-  else if ((id == 10320 || id == 10322) && g_in_live.load()) slot = 3, text = u"Not available: this needs Xbox Live.";  // (RANKED MATCH, TRADE)
+  else if (id == 10320 && g_in_live.load()) slot = 3, text = u"Not available: this needs Xbox Live.";  // (RANKED MATCH)
   else if (id == kTextSystemLinkMatch && g_active.load()) slot = 2, text = u"ONLINE MATCH";
-  if (text && IsMenuTable(ctx, base, table)) ctx.r3.u32 = GuestText(base, slot, text);
+  // (the game asks to choose a friend, for the Xbox guide's list: here the trade is on the server's list, and somebody comes from there)
+  else if (id == 12125 && g_active.load() && g_trade.load()) slot = 5, text = u"Your trade is on the server's list.\nWaiting for a pilot to trade with...";
+  if (text && IsTextTable(ctx, base, table, id == 12125 ? 0 : 4)) ctx.r3.u32 = GuestText(base, slot, text);
 }
 
 // The match-select scene (scene object, page): remembered, and what the pages are called here (watched, the state word at +0x30D3C):
@@ -837,7 +899,7 @@ bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id) {
     return false;
   }
   const uint32_t page = Load32(base, scene + kPageWord);
-  // The Xbox Live menu: only PLAYER MATCH goes anywhere here (the others need Xbox Live).
+  // The Xbox Live menu: RANKED MATCH needs Xbox Live, PLAYER MATCH is the game's own page.
   if (g_in_live.load() && page == 1 && (id == kRankedId || id == kTradeId || id == kLeaderboardsId) && FindButton(base, dialog, id)) {
     if (id == kLeaderboardsId && REXCVAR_GET(ac4_native_board) && g_container.load()) {
       REXLOG_INFO("[ac4] online: LEADERBOARDS pressed: the game's own ranking scene");
@@ -865,6 +927,12 @@ bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id) {
       ShowBoard();
       return true;
     }
+    if (id == kTradeId) {
+      REXLOG_INFO("[ac4] online: TRADE pressed");
+      g_trade = true;
+      StartSearch();
+      return true;
+    }
     REXLOG_INFO("[ac4] online: {:X} needs Xbox Live: not available", id);
     return true;
   }
@@ -873,11 +941,13 @@ bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id) {
     if (id == kQuickId || id == kCustomId) {
       REXLOG_INFO("[ac4] online: {} MATCH pressed: asking for the address", id == kQuickId ? "QUICK" : "CUSTOM");
       g_quick = id == kQuickId;
+      g_trade = false;
       StartSearch();
       return true;
     }
     if (id == kCreateId) {
       REXLOG_INFO("[ac4] online: CREATE MATCH pressed");
+      g_trade = false;
       StartHost();
       return true;
     }
@@ -1169,21 +1239,78 @@ REX_HOOK_RAW(sub_8219D080) {
   __imp__sub_8219D080(ctx, base);
 }
 
+// The pilot's name, from the player's data of the match-select scene: a SYSTEM LINK lobby lists its pilots by it already, but the trade
+// screen, its questions and the messages about players who come and go use the gamertag, and there is no Xbox Live profile to have one.
+// (Ac4PilotName: at most 15 letters, as a gamertag; letters past 126 as '?'.)
+static std::mutex g_pilot_mutex;
+static std::string g_pilot;
+std::string Ac4PilotName() {
+  std::lock_guard<std::mutex> lock(g_pilot_mutex);
+  return g_pilot;
+}
+static void TakePilotName(const uint8_t* base, uint32_t scene) {
+  constexpr uint32_t kPlayerData = 0x21694, kPilotName = 0x2E4C, kGamertagLetters = 15;
+  const uint32_t player = Load32(base, scene + kPlayerData);
+  if (!player) return;
+  std::string name;
+  for (uint32_t i = 0; i < kGamertagLetters; ++i) {
+    const uint32_t c = (uint32_t(base[player + kPilotName + i * 2]) << 8) | base[player + kPilotName + i * 2 + 1];
+    if (!c) break;
+    name += c >= 32 && c < 127 ? char(c) : '?';
+  }
+  std::lock_guard<std::mutex> lock(g_pilot_mutex);
+  if (name != g_pilot) REXLOG_INFO("[ac4] pilot: {}", name.empty() ? "without a name" : "'" + name + "'");
+  g_pilot = name;
+}
+
 REX_HOOK_RAW(sub_82329D48) {
   g_native_board = false;
   g_scene = ctx.r3.u32;
+  TakePilotName(base, ctx.r3.u32);
   __imp__sub_82329D48(ctx, base);
+}
+
+static uint32_t TradeScreen(const uint8_t* base);
+
+// Who is in the lobby, by the game's own member list (eight places, a pilot's name at +0xC), which its MEMBER list shows. Said in the log when it
+// changes, for the tests.
+REX_EXTERN(sub_824C5200);  // a member list's place: is it empty (place)
+static void SayTheMembers(PPCContext& ctx, uint8_t* base, uint32_t scene) {
+  constexpr uint32_t kPlaces = 8, kPlaceSize = 0x1ECC, kName = 0xC, kNameLetters = 0x18;
+  static std::string said;
+  const uint32_t page = Load32(base, scene + kPageWord);
+  if (Ac4InGameplay() || (page != kLobbyPage && page != kReadyPage)) return;
+  std::string names;
+  const Ac4KeepRegisters keep(ctx);
+  for (uint32_t k = 0; k < kPlaces; ++k) {
+    const uint32_t place = scene + kMembers + k * kPlaceSize;
+    ctx.r3.u64 = place;
+    ctx.lr = 0;
+    sub_824C5200(ctx, base);
+    if (ctx.r3.u32 & 0xFF) continue;
+    std::string name;
+    for (uint32_t i = 0; i < kNameLetters; ++i) {
+      const uint32_t c = (uint32_t(base[place + kName + i * 2]) << 8) | base[place + kName + i * 2 + 1];
+      if (!c) break;
+      name += c >= 32 && c < 127 ? char(c) : '?';
+    }
+    names += (names.empty() ? "'" : ", '") + name + "'";
+  }
+  if (names == said) return;
+  said = names;
+  REXLOG_INFO("[ac4] lobby: members {}", names.empty() ? "none" : names);
 }
 
 // The hosted match's lobby is there: it goes on the server's list, for the players its RULES are for. Then whether others may still join.
 static void ListTheRoom(PPCContext& ctx, uint8_t* base, uint32_t scene) {
-  if (!g_active.load() || !g_hosting.load()) return;
+  if (!g_active.load() || !g_hosting.load() || g_trade.load()) return;
   if (Ac4InGameplay()) {  // (the menu's scene need not be there during a match)
     g_room_open = false;
     return;
   }
   const uint32_t page = Load32(base, scene + kPageWord);
   g_room_open = page == kLobbyPage || (page == kReadyPage && Load32(base, scene + kSystemLinkFlag) == 0);
+  if (TradeScreen(base)) g_room_open = false;  // (its host is trading with a pilot of the room: nobody would answer who joins)
   if (page != kLobbyPage && page != kReadyPage) return;
   {
     const Ac4KeepRegisters keep(ctx);
@@ -1200,14 +1327,219 @@ static void ListTheRoom(PPCContext& ctx, uint8_t* base, uint32_t scene) {
   }
   if (!r) return;
   const uint32_t rules = Load32(base, scene + kRulesWord);
-  ListOnServer(*r, rules == 1 ? 4 : rules == 2 ? 8 : 2);
+  ListOnServer(*r, rules == 1 ? 4 : rules == 2 ? 8 : 2, false);
 }
 
+// ---- TRADE ----
+// The trade screen (a child of the match-select container, +0x60). +0x24C: its connection, with the session in the second word; +0x270: 1 when
+// it opened its own room; +0x280: the schematics' store; +0x420: 1 while the screen is there; +0x424 and +0x7EF4: four slots each, the
+// partner's and the player's own (kind first: 0 schematic, 1 image, 2 empty); +0xFAD0: how it ended (2: traded, 0: still going).
+constexpr uint32_t kTradeChild = 0x60, kTradeLink = 0x24C, kTradeStore = 0x280, kTradeThere = 0x420, kTradeEnd = 0xFAD0, kTradeImages = 0x240;
+constexpr uint32_t kSlotSize = 0x1EB4, kTheirSlots = 0x424, kSlotName = 4;
+constexpr uint32_t kSessionPlayer = 0x68;  // of a session: this copy's place in it, once the session is up
+
+static uint32_t TradeScreen(const uint8_t* base) {
+  const uint32_t c = g_container.load(), t = c ? Load32(base, c + kTradeChild) : 0;
+  return t && Load32(base, t + kTradeThere) == 1 ? t : 0;
+}
+
+// The opened trade has its room: it goes on the server's list. Nobody else may join once a partner is there, or when the screen is closed.
+static void ListTheTrade(PPCContext& ctx, uint8_t* base) {
+  if (!g_active.load() || !g_hosting.load() || !g_trade.load()) return;
+  const uint32_t t = Ac4InGameplay() ? 0 : TradeScreen(base);
+  const uint32_t session = t ? Load32(base, t + kTradeLink + 4) : 0;
+  if (!session || !Load32(base, session + kSessionPlayer)) {
+    g_room_open = false;
+    return;
+  }
+  bool alone;
+  {
+    const Ac4KeepRegisters keep(ctx);
+    ctx.r3.u64 = t + kTradeLink;
+    ctx.lr = 0;
+    sub_824CB138(ctx, base);
+    alone = ctx.r3.u32 != 0;
+  }
+  g_room_open = alone;
+  g_room_pilots = alone ? 1 : 2;
+  std::optional<Ac4ConnectResult> r;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    r.swap(g_to_list);
+  }
+  if (r) ListOnServer(*r, 2, true);
+}
+
+// How many schematics and images this pilot has, for the log (the tests see by it that a trade was saved).
+static std::string Possessions(PPCContext& ctx, uint8_t* base, uint32_t t) {
+  const uint32_t store = Load32(base, t + kTradeStore), images = Load32(base, t + kTradeImages);
+  const Ac4KeepRegisters keep(ctx);
+  int schematics = -1, pictures = -1;
+  if (store) {
+    ctx.r3.u64 = store;
+    sub_823DC118(ctx, base);
+    schematics = ctx.r3.s32;
+  }
+  if (images) {
+    ctx.r3.u64 = Load32(base, images + 0x138);
+    sub_82388C50(ctx, base);
+    pictures = ctx.r3.s32;
+  }
+  return fmt::format("{} schematics, {} images", schematics, pictures);
+}
+static std::string GuestName(const uint8_t* base, uint32_t a) {
+  std::string out;
+  for (int i = 0; a && i < 48; ++i, a += 2) {
+    const uint32_t c = (uint32_t(base[a]) << 8) | base[a + 1];
+    if (!c) break;
+    out += c >= 32 && c < 127 ? char(c) : '?';
+  }
+  return out;
+}
+
+// Xbox Live's content sharing setting of the profile decides whether a player may trade ("Cannot trade due to content sharing privilege
+// settings."). No profile here has one, so over ONLINE the answer is yes, but for the game's own other reasons to say no.
+static bool Asked(PPCContext& ctx, uint8_t* base, void (*question)(PPCContext&, uint8_t*), uint64_t a, uint64_t b) {
+  const Ac4KeepRegisters keep(ctx);
+  ctx.r3.u64 = a;
+  ctx.r4.u64 = b;
+  question(ctx, base);
+  return ctx.r3.u32 != 0;
+}
+REX_HOOK_RAW(sub_824CB140) {
+  const uint64_t link = ctx.r3.u64;
+  __imp__sub_824CB140(ctx, base);
+  if (!ctx.r3.u32 && g_active.load() && !Asked(ctx, base, sub_824CB128, link, 0)) ctx.r3.u64 = 1;
+}
+REX_HOOK_RAW(sub_824CB1C8) {
+  const uint64_t link = ctx.r3.u64;
+  __imp__sub_824CB1C8(ctx, base);
+  if (!ctx.r3.u32 && g_active.load() && !Asked(ctx, base, sub_824CB128, link, 0)) ctx.r3.u64 = 1;
+}
+REX_HOOK_RAW(sub_824C3588) {
+  const uint64_t sessions = ctx.r3.u64, player = ctx.r4.u64;
+  __imp__sub_824C3588(ctx, base);
+  if (!ctx.r3.u32 && g_active.load() && !Asked(ctx, base, sub_824C18A0, sessions, player)) ctx.r3.u64 = 1;
+}
+
+// OK on "Select a player to trade with." opens the Xbox's friends list (sub_824CB288: XamShowFriendsUI) and then the trade screen itself, which
+// loads the player's schematics and images and takes the pad from then on. There is no friends list here: the partner comes from the
+// server's list. So OK only opens the screen, and a partner who comes before OK is pressed opens it too.
+REX_EXTERN(sub_8234F600);
+static void OpenTradeScreen(PPCContext& ctx, uint8_t* base, uint32_t t) {
+  constexpr uint32_t kLink = 0x24C, kOpening = 0x28, kStarted = 0x24, kListener = 20;
+  if (!Load32(base, t + kLink + kOpening)) return;
+  const Ac4KeepRegisters keep(ctx);
+  ctx.r3.u64 = t + kListener;
+  sub_8234F600(ctx, base);
+  Store32(base, t + kLink + kOpening, 0);
+  Store32(base, t + kLink + kStarted, 0);
+}
+REX_HOOK_RAW(sub_8234DF38) {
+  if (!g_active.load()) {
+    __imp__sub_8234DF38(ctx, base);
+    return;
+  }
+  REXLOG_INFO("[ac4] trade: waiting for a partner from the server's list");
+  OpenTradeScreen(ctx, base, ctx.r3.u32);
+}
+// (the trade's own session events, for the log)
+REX_EXTERN(__imp__sub_824CC2A0);
+REX_HOOK_RAW(sub_824CC2A0) {
+  const uint32_t link = ctx.r3.u32;
+  const uint64_t event = ctx.r4.u64;
+  uint32_t kind;
+  {
+    const Ac4KeepRegisters keep(ctx);
+    ctx.r3.u64 = event;
+    sub_82190138(ctx, base);
+    kind = ctx.r3.u32;
+  }
+  REXLOG_INFO("[ac4] trade: session event {} (own session {}, opening {})", kind, Load32(base, link + 0x20), Load32(base, link + 0x28));
+  __imp__sub_824CC2A0(ctx, base);
+}
+REX_EXTERN(__imp__sub_8234F600);
+REX_HOOK_RAW(sub_8234F600) {
+  REXLOG_INFO("[ac4] trade: connected");
+  __imp__sub_8234F600(ctx, base);
+}
+REX_HOOK_RAW(sub_8234F6A0) {
+  constexpr uint32_t kWaitingMessage = 0x6A4;
+  const uint32_t t = ctx.r3.u32 - 20;
+  if (g_active.load()) OpenTradeScreen(ctx, base, t);
+  __imp__sub_8234F6A0(ctx, base);
+  if (g_active.load()) {  // (nobody has to press OK on "waiting" any more)
+    const Ac4KeepRegisters keep(ctx);
+    ctx.r3.u64 = kWaitingMessage;
+    sub_8235E5F8(ctx, base);
+  }
+  REXLOG_INFO("[ac4] trade: a partner came ({})", Possessions(ctx, base, t));
+}
+REX_HOOK_RAW(sub_8234FA20) {
+  const uint32_t design = ctx.r4.u32, slot = ctx.r5.u32;
+  __imp__sub_8234FA20(ctx, base);
+  REXLOG_INFO("[ac4] trade: the partner offers a schematic in slot {}: {}", slot, GuestName(base, design));
+}
+REX_HOOK_RAW(sub_8234FA70) {
+  const uint32_t slot = ctx.r5.u32;
+  __imp__sub_8234FA70(ctx, base);
+  REXLOG_INFO("[ac4] trade: the partner offers an image in slot {}", slot);
+}
+REX_HOOK_RAW(sub_8234FAE8) {
+  const uint32_t slot = ctx.r4.u32;
+  __imp__sub_8234FAE8(ctx, base);
+  REXLOG_INFO("[ac4] trade: the partner cleared slot {}", slot);
+}
+REX_HOOK_RAW(sub_8234EEA0) {
+  REXLOG_INFO("[ac4] trade: the partner pressed OK");
+  __imp__sub_8234EEA0(ctx, base);
+}
+REX_HOOK_RAW(sub_8234E7C0) {
+  const uint32_t t = ctx.r3.u32;
+  const std::string before = Possessions(ctx, base, t);
+  __imp__sub_8234E7C0(ctx, base);
+  for (uint32_t i = 0; i < 4; ++i) {
+    const uint32_t slot = t + kTheirSlots + i * kSlotSize, kind = Load32(base, slot);
+    if (kind < 2) REXLOG_INFO("[ac4] trade: received {}{}", kind == 0 ? "the schematic " : "an image", kind == 0 ? GuestName(base, slot + kSlotName) : "");
+  }
+  REXLOG_INFO("[ac4] trade: saved: had {}, now {}", before, Possessions(ctx, base, t));
+}
+REX_HOOK_RAW(sub_8234F0C0) {
+  const uint32_t t = ctx.r3.u32;
+  REXLOG_INFO("[ac4] trade: the trade screen closes (how it ended: {})", Load32(base, t + kTradeEnd));
+  __imp__sub_8234F0C0(ctx, base);
+  if (g_trade.load()) g_hosting = false;  // (its listing goes; a trade from a match's lobby leaves the match's)
+}
+
+// The lobby's buttons: the game lights TRADE with Xbox Live only (r4), so in an ONLINE lobby it is lit here. Client's and host's dialogs.
+REX_HOOK_RAW(sub_82325128) {
+  const uint32_t ui = ctx.r3.u32, settings = ctx.r5.u32;
+  __imp__sub_82325128(ctx, base);
+  if (!REXCVAR_GET(ac4_online) || !g_active.load() || !Load32(base, settings)) return;
+  constexpr uint32_t kLobbyDialogs[] = {0x450, 0x454}, kTrade = 0x8202B708, kTradeDark = 0x8202B710;
+  const Ac4KeepRegisters keep(ctx);
+  for (const uint32_t at : kLobbyDialogs) {
+    const uint32_t dialog = Load32(base, ui + at);
+    if (!dialog) continue;
+    ctx.r3.u64 = dialog; ctx.r4.u64 = kTrade;
+    sub_824A6FE0(ctx, base);
+    if (const uint32_t button = ctx.r3.u32) base[button + 0x14] |= 0x20;  // (can be chosen)
+    ctx.r3.u64 = dialog; ctx.r4.u64 = kTradeDark;
+    sub_824A6FE0(ctx, base);
+    if (!ctx.r3.u32) continue;
+    ctx.r4.u64 = 0;
+    sub_824A7B60(ctx, base);
+  }
+}
+
+REX_EXTERN(sub_82327EC8);  // the match-select scene: end the network (scene)
 // Called from the pad read on the game thread: carries out what a press asked for once the screen is ready.
 void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
   const uint32_t scene = g_scene.load();
   if (!scene) return;
   ListTheRoom(ctx, base, scene);
+  SayTheMembers(ctx, base, scene);
+  ListTheTrade(ctx, base);
   static uint32_t last_page = 0xFFFFFFFF, last_flag = 0xFFFFFFFF;
   const uint32_t page = Load32(base, scene + kPageWord), flag = Load32(base, scene + kSystemLinkFlag);
   if (page != last_page || flag != last_flag) {
@@ -1273,7 +1605,27 @@ void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
       REXLOG_INFO("[ac4] board: page asked for");
     }
   }
-  if (pending == 0 || Ac4KeyboardActive() || !top) return;
+  // Back on the ONLINE menu after a trade, the game still has the trade's network running (Xbox Live's would stay on there), and SYSTEM LINK would not
+  // start it again for the next match or trade: it is ended the game's own way, which leads to the MULTIPLAYER menu, and the player put back here.
+  constexpr uint32_t kNetwork = 0xFD48;  // the scene's network: its first word is 0 while it does not run
+  static bool ending_network = false;
+  if (!top) return;
+  if (ending_network) {
+    if (Load32(base, scene + kNetwork) || !FindButton(base, top, kLiveButtonId) || Ac4MouseMenuPromptUp(base)) return;
+    ending_network = false;
+    REXLOG_INFO("[ac4] online: the trade's network has ended");
+    g_pending = 2;
+    return;
+  }
+  if (pending == 0 && page == 1 && g_active.load() && Load32(base, scene + kNetwork) && FindButton(base, top, kTradeId) && !Ac4MouseMenuPromptUp(base)) {
+    ending_network = true;
+    REXLOG_INFO("[ac4] online: ending the trade's network");
+    ctx.r3.u64 = scene;
+    ctx.lr = 0;
+    sub_82327EC8(ctx, base);
+    return;
+  }
+  if (pending == 0 || Ac4KeyboardActive()) return;
   static int step = 0, wait = 0;
   static uint32_t root = 0;
   if (pending == 5) {  // the game's own ranking scene: the container makes its ranking child the active scene
@@ -1299,13 +1651,15 @@ void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
     ctx.r3.u64 = scene;
     ctx.r4.u64 = 1;
     ctx.lr = 0;
+    g_in_live = true;
     __imp__sub_82329D48(ctx, base);
     REXLOG_INFO("[ac4] online: went to the Xbox Live menu");
     return;
   }
   // 3 = search, 4 = host: the game's own Xbox Live buttons would start Xbox Live sessions, so the player's path to the working ones is
   // taken for them: back to the MULTIPLAYER menu (the scene asked for page 0), SYSTEM LINK pressed, and then ENTER MATCH or CREATE MATCH.
-  if (pending == 3 || pending == 4) {
+  // 6 = open a trade: the same path, and from the SYSTEM LINK menu the scene is asked for the trade screen, which opens its room itself.
+  if (pending == 3 || pending == 4 || pending == 6) {
     if (step == 0) {
       Store32(base, scene + kSystemLinkFlag, 0);
       ctx.r3.u64 = scene;
@@ -1336,6 +1690,19 @@ void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
     static int logged = 0;
     if (logged++ % 60 == 0) REXLOG_INFO("[ac4] online: waiting for the SYSTEM LINK menu (dialog {:08X}, top {:08X}, root {:08X})", match_dialog, top, root);
     if (!match_dialog || !FindButton(base, match_dialog, kCreateMatchId)) return;
+    if (pending == 6) {
+      constexpr uint32_t kHostingWord = 0x30CF8, kMatchTypeWord = 0x30D0C, kPlayerMatch = 1, kTradeScene = 2;
+      step = 0;
+      g_pending = 0;
+      Store32(base, scene + kHostingWord, 0);
+      Store32(base, scene + kMatchTypeWord, kPlayerMatch);  // (what the game goes back to after the trade: this menu)
+      ctx.r3.u64 = scene;
+      ctx.r4.u64 = kTradeScene;
+      ctx.lr = 0;
+      sub_82324428(ctx, base);
+      REXLOG_INFO("[ac4] online: went to the trade screen");
+      return;
+    }
     const uint32_t id = pending == 3 ? kEnterMatchId : kCreateMatchId;
     step = 0;
     g_pending = 0;

@@ -12,6 +12,17 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch ac4-small-gaps)
+
+- TRADE works over ONLINE. From the ONLINE menu it lists the open trades on the matchmaking server: join one or open your own. In a match's lobby the
+  TRADE button works too, with a pilot in the room. The trade is the game's own screen, encrypted as a match is; no port has to be forwarded.
+- PAINT's APPLY DECAL works with the mouse, with every INPUT DEVICE: moving the mouse turns the AC (with Shift it moves it), the wheel changes the decal's
+  size, a left click puts it on, a right click goes back.
+- Fixed: the layer rows of PAINT's image editor ignored the mouse at times: the mouse code could take a list that was gone.
+- Fixed: with a message up over another menu, the mouse could work on the menu under it.
+- New test: `-Trade` (two pilots trade schematics through the server, from the menu and from a match's lobby). `-Lan` and `-Online` check that each
+  lobby names both pilots. The menu suite reads DECAL's layers (MOVE, LEVEL UP / DOWN, REMOVE) and the wheel on the tune, STABILIZER and GAME OPTIONS rows.
+
 ## Not released yet (branch native-board-pilot-page)
 
 - LEADERBOARDS, the game's own ranking: the mouse works in it. The wheel scrolls the list, and the pointer chooses a pilot. (Until now the wheel and the

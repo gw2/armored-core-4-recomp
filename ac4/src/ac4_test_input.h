@@ -8,4 +8,5 @@ namespace rex::ui { class Window; }
 // its mouse and keys from that folder only. Call on the UI thread once the window exists; run_in_ui_thread hands a function to
 // the UI thread (the app context's CallInUIThread).
 bool Ac4TestInputOn();  // (the test input is on: this copy's mouse and keyboard are the test's)
+bool Ac4KeyHeld(int vk);  // (Shift, Ctrl or Alt by its Windows key code: held now? The test's keys with the test input)
 void Ac4TestInputStart(rex::ui::Window* window, std::function<void(std::function<void()>)> run_in_ui_thread);
