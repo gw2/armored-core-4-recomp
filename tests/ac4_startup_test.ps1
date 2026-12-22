@@ -13,7 +13,7 @@
 #   powershell -File tools\run_tests.ps1 -Startup        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([switch]$Count)
-$Declared = 33
+$Declared = 35
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $env:NAV_COPY) { $env:NAV_COPY = 'startup' }
@@ -67,6 +67,11 @@ try {
     # (settings_list.txt: every setting as the game has it, written because this very file asks for it)
     $now = "$(Get-Content "$mine\settings_list.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match '\| game_data_root \|' })"
     Result 'start 1: and the settings in it are used' ($now -match [regex]::Escape("| now $($link -replace '\\', '/') |")) "the game has: $now"
+    # (the two graphics settings the game adds to a file that does not name them, ac4_app.h)
+    $graphics = @('clear_memory_page_state', 'd3d12_submit_on_primary_buffer_end')
+    $list = @(Get-Content "$mine\settings_list.txt" -ErrorAction SilentlyContinue)
+    $now = @($graphics | Where-Object { $toml -match "(?m)^$_ = false\s*$" -and @($list -match "\| $_ \|.*\| now false \|").Count })
+    Result 'start 1: the two graphics settings that waste the card are added to it, off, and the game has them off' ($now.Count -eq 2) "right: $($now -join ', '); the game has: $($list -match ($graphics -join '|') -join ' / ')"
     $asked = At $l 'Downloading the complete archive'; $loaded = At $l 'game loaded the regulation file'; $ended = At $l 'Could not download regulations'; $title = At $l 'title: scene state 0\b'
     Result 'start 1: a network that never answers does not hold up the start: the game loads the disc''s regulations while the download waits' ($asked -ge 0 -and $loaded -gt $asked -and $ended -gt $loaded) "asked line $asked, loaded $loaded, given up $ended"
     $took = if ($asked -ge 0 -and $ended -ge 0) { ((Time-Of $l[$ended - 1]) - (Time-Of $l[$asked])).TotalSeconds } else { -1 }
@@ -79,6 +84,8 @@ try {
     Stop-Process -Id $stall.Id -Force; $stall = $null
 
     # --- 2: the real network ---
+    # (one of them turned on again by the player: it stays on)
+    [IO.File]::WriteAllText("$mine\ac4.toml", ($toml -replace '(?m)^clear_memory_page_state = false', 'clear_memory_page_state = true'))
     $l = Start-Copy @('title: scene state 0\b', 'regulations: now loading from|Could not download regulations', 'downloaded and installed the mapping list|could not download the mapping list') @('--ac4_regulations_timeout=60') 100
     Set-Content "$work\start2.log" $l
     $bin = "$mine\regulations\regulation.bin"
@@ -86,6 +93,9 @@ try {
     Result 'start 2: and swapped in while the game runs' ((At $l 'regulations: now loading from .*swapped in while running') -ge 0)
     Result 'start 2: the controller list is downloaded into the player''s folder' ((At $l 'controllers: downloaded and installed the mapping list') -ge 0 -and (Test-Path "$mine\gamecontrollerdb.txt")) "$($l | Where-Object { $_ -match 'controllers: .*list' } | Select-Object -Last 1)"
     Result 'start 2: nothing to repair in ac4.toml a second time' ((At $l 'settings: rewrote') -lt 0)
+    $toml = [IO.File]::ReadAllText("$mine\ac4.toml"); $now = "$(Get-Content "$mine\settings_list.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match '\| clear_memory_page_state \|' })"
+    Result 'start 2: a graphics setting the player turned on again stays on' ($toml -match '(?m)^clear_memory_page_state = true\s*$' -and @([regex]::Matches($toml, 'clear_memory_page_state')).Count -eq 1 -and $now -match '\| now true \|') "the game has: $now"
+    [IO.File]::WriteAllText("$mine\ac4.toml", ($toml -replace '(?m)^clear_memory_page_state = true', 'clear_memory_page_state = false'))
 
     # --- 3: everything is there ---
     $l = Start-Copy @('title: scene state 0\b') @() 60

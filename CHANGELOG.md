@@ -12,6 +12,13 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch graphics-speed)
+
+- Less work for the graphics card: two settings of the graphics toolkit are off now, `clear_memory_page_state` (it sent everything to the card again on
+  every frame) and `d3d12_submit_on_primary_buffer_end` (it sent the work in many small pieces). The game adds them to `ac4.toml` once, if the file does
+  not name them; a player can turn them on again there.
+- Test: `-Startup` checks that both are added and used, and that a player's own value stays.
+
 ## Not released yet (branch ac4-small-gaps)
 
 - TRADE works over ONLINE. From the ONLINE menu it lists the open trades on the matchmaking server: join one or open your own. In a match's lobby the

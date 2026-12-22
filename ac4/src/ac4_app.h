@@ -276,6 +276,17 @@ class Ac4App : public rex::ReXApp {
     // them right before the SDK loads it. (Logging isn't up yet, so the
     // outcome is reported in OnPostInitLogging.)
     config_repaired_ = Ac4RepairConfigPaths(paths.config_path);
+
+    // Two graphics settings whose SDK defaults waste the graphics card's time. They belong to the graphics plugin and are read when the
+    // graphics start, before any of this application's later hooks run, so they are written to the settings file, once, if it does not
+    // name them. The player can change them there. Measured 2026-12-22, four copies on one card, card time per frame and copy:
+    //
+    // clear_memory_page_state = false: with the SDK's default everything the game sent to the card counts as old at the end of every
+    // frame and is sent again (3.3 ms with it, 2.4 without).
+    //
+    // d3d12_submit_on_primary_buffer_end = false: with the default the work goes to the card in many small pieces (3.6 ms, 3.0 without).
+    Ac4AddConfigDefaults(paths.config_path,
+                         {{"clear_memory_page_state", "false"}, {"d3d12_submit_on_primary_buffer_end", "false"}});
     settings_file_ = paths.config_path;
 
     if (paths.game_data_root.empty()) {
