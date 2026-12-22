@@ -22,7 +22,10 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   `ac4_online_directory`; anybody can run a server, and any server can keep a list.
 - The server: the ranked queue, the two leaderboards, the statistics, PRIVATE rooms with a password (For Answer), and the list of servers
   (`server/ac4_directory.py`; settings in [server/README.md](server/README.md)).
-- Tests: `tools\run_tests.ps1 -Ranked` (`tests\ac4_ranked_test.ps1`): RANKED MATCH with two and with four copies.
+- Fixed: a host whose UDP port was taken went on another one, but then answered nobody.
+- Server, fixed: a pilot with a space in their name had no page and no statistics (`/v1/pilots/Heero%20Yuy`: the address was not decoded).
+- Tests: `tools\run_tests.ps1 -Ranked` (`tests\ac4_ranked_test.ps1`): RANKED MATCH with two and with four copies. 2026-12-21 and 22, through
+  acmp.duckdns.org over HTTPS: all 22 multiplayer tests, the MULTIPLAYER and LEADERBOARDS menu groups, and the server's own tests passed.
 
 ## Not released yet (branch ac4-small-gaps)
 

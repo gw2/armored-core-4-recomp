@@ -146,7 +146,8 @@ class BadData(unittest.TestCase):
             self.assertEqual(now["battles"] - was["battles"], counted)
 
     def test_impossible_statistics(self):
-        """More shots than a match has: refused. Names of parts and of a schematic that no game sends: left out of the statistics."""
+        """More shots than a match has: refused. Names of parts and of a schematic that no game sends: left out of the statistics, or in them with
+        no quotes, brackets or backslashes (a player types a schematic's name: one odd letter does not lose it)."""
         mid, start = self.match("acfa", rematch=True), self.used(self.a, "acfa")
         for shots in (100001, 2 ** 31, 10 ** 9):
             self.assertEqual(self.report(mid, self.a, "win", shots=shots)[0], 400, shots)
@@ -154,7 +155,10 @@ class BadData(unittest.TestCase):
         for parts, schematic in [(names, n) for n in names] + [("RIFLE", "x" * 33), (5, 5), ({"a": 1}, ["x"])]:
             self.assertEqual(self.report(mid, self.a, "win", parts=parts, schematic=schematic)[0], 200, (parts, schematic))
             self.assertEqual(self.report(mid, self.b, "loss")[1], {"status": "counted"}, (parts, schematic))
-        self.assertEqual(self.used(self.a, "acfa"), start)
+        shots, parts, schematics = self.used(self.a, "acfa")
+        self.assertEqual((shots, start), (0, (0, [], [])))
+        self.assertEqual({p["name"] for p in parts}, {"P", "ab", "b"})          # (of "[P]", "a\\b" and "<b>")
+        self.assertEqual({p["name"] for p in schematics}, {"P", "ab", "b"})
 
     def test_ranked_that_is_none(self):
         """A queue nobody can be in, a ticket nobody has, or somebody else's: refused; and an unranked match is on no leaderboard."""
