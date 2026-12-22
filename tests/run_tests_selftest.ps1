@@ -37,8 +37,8 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (35: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, match-list, controller, board, own-board, team-3, team-4, online-3, online-4, online-4of8, quick, draw, trade and server-hostile)' ($all.Count -eq 35) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 35)
+Check 'with no switch every test is listed (37: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, match-list, controller, board, own-board, team-3, team-4, online-3, online-4, online-4of8, quick, draw, trade, ranked, ranked-4 and server-hostile)' ($all.Count -eq 37) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 37)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'),
                     @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-Draw', 'draw'), @('-Trade', 'trade'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
@@ -110,7 +110,7 @@ Check 'and is not part of -All' ($l.Count -eq 4 -and -not @($l | Where-Object { 
 $l = @(Run-List @('-Hostile'))
 Check '-Hostile plays the hostile client against acmp.duckdns.org' ($l.Count -eq 1 -and $l[0] -match '^server-hostile\s.*tests\\https\\hostile\.py acmp\.duckdns\.org$') ($l -join ' | ')
 Check 'its total is counted without running it' ((@(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Hostile -ShowTotals) -join '') -match '^server-hostile\s+\d+$')
-Check 'and it is put in the queue as the last test, the only one' ((Get-Content $rt -Raw) -match '-Last:\(\[bool\]\$t\.Last\)' -and @(Select-String $rt -Pattern 'Last = \$true').Count -eq 1 -and (Get-Content $rt -Raw) -match "Name = 'server-hostile';[^\r\n]*Last = \`$true")
+Check 'and it is put in the queue as a last test, alone; so is match-list (it needs all the matches the server lists for one address), and no other' ((Get-Content $rt -Raw) -match '-Last:\(\[bool\]\$t\.Last\)' -and @(Select-String $rt -Pattern 'Last = \$true').Count -eq 2 -and (Get-Content $rt -Raw) -match "Name = 'match-list';[^\r\n]*Last = \`$true" -and (Get-Content $rt -Raw) -match "Name = 'server-hostile';[^\r\n]*Last = \`$true")
 $l = @(Run-List @('-Menus'))
 Check 'the menu suite runs without the mouse by default' ($l[0] -match 'menu_suite\.ps1\s*$') ($l -join ' | ')
 $l = @(Run-List @('-Menus', '-Mouse'))

@@ -374,7 +374,7 @@ void AskConnect(bool host, const std::string& error);
 void AskRanked(const std::string& error);
 void SearchRoom(const std::string& server, const std::string& token, const std::string& id, const std::string& match_key,
                 const std::function<void(const std::string&)>& failed);
-void OpenTrade(const Ac4ConnectResult& c);
+void OpenTrade(Ac4ConnectResult c);
 
 // The match this copy is in on the matchmaking server (hosting a listed match, or joined from the list): where the results go. A room
 // stays for several matches; a ranked match is played once.
@@ -713,10 +713,15 @@ void ListOnServer(Ac4ConnectResult c, int places, bool trade, std::string ticket
 
 // ONLINE's connection: everything the game sends goes through one UDP port (tunnel.h). The game's own ports are 5001 to 5003, 5020
 // and 6001; its host answers a search with a broadcast.
+const tunnel::Game kTunnelGame{{'A', 'C', 'T', '4'}, {5001, 5002, 5003, 5020, 6001}, true};
 bool OpenTunnel(int port, bool host, std::string* error) {
-  static const tunnel::Game game{{'A', 'C', 'T', '4'}, {5001, 5002, 5003, 5020, 6001}, true};
   tunnel::NeverDirect(!REXCVAR_GET(ac4_online_direct));
-  return tunnel::Open(game, uint16_t(port), host, REXCVAR_GET(ac4_online_bind), error);
+  return tunnel::Open(kTunnelGame, uint16_t(port), host, REXCVAR_GET(ac4_online_bind), error);
+}
+// To host what the form says. c->port becomes the port it is hosted on (another one if the player's is taken, tunnel::OpenHost).
+bool OpenHost(Ac4ConnectResult* c, std::string* error) {
+  tunnel::NeverDirect(!REXCVAR_GET(ac4_online_direct));
+  return tunnel::OpenHost(kTunnelGame, &c->port, !c->server.empty(), REXCVAR_GET(ac4_online_bind), error);
 }
 
 void Connected(const Ac4ConnectResult& r, bool host, bool asked = false);
@@ -756,17 +761,18 @@ void Connected(const Ac4ConnectResult& r, bool host, bool asked) {
       return;
     }
     std::string error;
-    if (!OpenTunnel(r.port, true, &error)) {
+    Ac4ConnectResult at = r;
+    if (!OpenHost(&at, &error)) {
       AskConnect(true, error);
       return;
     }
     g_hosting = true;
     g_active = true;
     g_pending = 4;
-    REXLOG_INFO("[ac4] online: hosting on port {}", r.port);
+    REXLOG_INFO("[ac4] online: hosting on port {}", at.port);
     std::lock_guard<std::mutex> lock(g_mutex);
     g_ticket.clear();
-    g_to_list = r;  // (on the list once its lobby is there, with RULES chosen: ListTheRoom)
+    g_to_list = at;  // (on the list once its lobby is there, with RULES chosen: ListTheRoom)
     return;
   }
   Ac4ConnectResult keep = LoadLast();  // (a search changes the server; the host's port stays)
@@ -777,9 +783,9 @@ void Connected(const Ac4ConnectResult& r, bool host, bool asked) {
 }
 
 // TRADE, "open your own": as hosting a match, on the port of the last one, but the room is a trade.
-void OpenTrade(const Ac4ConnectResult& c) {
+void OpenTrade(Ac4ConnectResult c) {
   std::string error;
-  if (!OpenTunnel(c.port, true, &error)) {
+  if (!OpenHost(&c, &error)) {
     AskConnect(false, error);
     return;
   }
@@ -865,8 +871,9 @@ void EnterRanked(const Ac4ConnectResult& form, const RankedMatch& found) {
     }).detach();
     return;
   }
-  std::string error;  // (everybody comes through the server, so any port does; the player's own first, as for other rooms)
-  if (!OpenTunnel(form.port, true, &error) && !OpenTunnel(0, true, &error)) {
+  std::string error;
+  Ac4ConnectResult at = form;
+  if (!OpenHost(&at, &error)) {
     AskRanked(error);
     return;
   }
@@ -876,7 +883,7 @@ void EnterRanked(const Ac4ConnectResult& form, const RankedMatch& found) {
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_ticket = found.ticket;
-    g_to_list = form;
+    g_to_list = at;
   }
   g_pending = 4;
 }
