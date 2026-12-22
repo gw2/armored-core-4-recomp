@@ -1,7 +1,7 @@
 FROM python:3.13-slim
 RUN useradd --system --create-home --uid 10001 ac4 && mkdir /data /https && chown ac4 /data /https
 WORKDIR /app
-COPY ac4_server.py ac4_relay.py https_keeper.py ./
+COPY ac4_server.py ac4_relay.py ac4_directory.py https_keeper.py ./
 USER ac4
 ENV AC4_DB=/data/leaderboard.db AC4_PORT=8080 PYTHONUNBUFFERED=1
 VOLUME /data

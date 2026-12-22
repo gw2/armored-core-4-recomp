@@ -27,6 +27,7 @@
 #                 (tests\ac4_own_board_test.ps1)
 #     -TeamMatch  three copies, and four, in a TEAM MATCH 4, by SYSTEM LINK on the test LAN and ONLINE through the server; four in a TEAM MATCH 8 ONLINE
 #                 (tests\ac4_team_match_test.ps1): all four window spots
+#     -Ranked     RANKED MATCH through the server, 1 VS 1 and 4 PILOTS, to its leaderboard and the pilots' statistics (tests\ac4_ranked_test.ps1)
 #     -Trade      ONLINE's TRADE through the server: two copies trade schematics, from the menu and from a match's lobby (tests\ac4_trade_test.ps1)
 #     -Draw       a match that ends in a draw, reported by both copies and counted by the server (tests\ac4_draw_test.ps1)
 #     -CleanBuild the port built from a clean folder by the README's steps, as a release, and played past the title menu (tests\ac4_clean_build_test.ps1).
@@ -61,7 +62,7 @@
 #
 # Every game copy these tests start listens to a private controller of its own (tools\pads.ps1, --ac4_test_pad; Windows has none), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
-param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Trade, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
+param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Ranked, [switch]$Trade, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
       [switch]$Https, [switch]$Server, [switch]$BadData, [switch]$Hostile, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
@@ -124,7 +125,8 @@ $tests = @(
     @{ Name = 'startup'; Row = 'Core'; On = $Startup; File = 'tests\ac4_startup_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_startup_test.ps1' } }
     @{ Name = 'display'; Row = 'Core'; On = $Display; File = 'tests\ac4_display_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_display_test.ps1' } }
     @{ Name = 'online'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
-    @{ Name = 'match-list'; Row = 'Multiplayer'; On = $MatchList; File = 'tests\ac4_match_list_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_match_list_test.ps1' } }
+    # (Last: alone: its three matches are all the server lists for one address, so another match's room beside it would be refused, or its own)
+    @{ Name = 'match-list'; Row = 'Multiplayer'; On = $MatchList; Last = $true; File = 'tests\ac4_match_list_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_match_list_test.ps1' } }
     @{ Name = 'controller'; Row = 'Other'; On = $Controller; File = 'tests\ac4_controller_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_controller_test.ps1' } }
     @{ Name = 'board'; Row = 'Multiplayer'; On = $Board; File = 'tests\ac4_own_board_test.ps1'; Args = @('-Native', '-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_own_board_test.ps1' @('-Native') } }
     @{ Name = 'own-board'; Row = 'Multiplayer'; On = $OwnBoard; File = 'tests\ac4_own_board_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_own_board_test.ps1' } }
@@ -137,7 +139,9 @@ $tests = @(
     @{ Name = 'trade'; Row = 'Multiplayer'; On = $Trade; File = 'tests\ac4_trade_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_trade_test.ps1' } }
     @{ Name = 'draw'; Row = 'Multiplayer'; On = $Draw; File = 'tests\ac4_draw_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_draw_test.ps1' } }
     @{ Name = 'cleanbuild'; Row = 'Core'; On = $CleanBuild; Asked = $true; File = 'tests\ac4_clean_build_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_clean_build_test.ps1' } }
-    @{ Name = 'lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
+    @{ Name = 'ranked'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_test.ps1'; Args = @('-Kind', 'duel', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_test.ps1' @('-Kind', 'duel') } }
+    @{ Name = 'ranked-4'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_test.ps1'; Args = @('-Kind', 'four', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_test.ps1' @('-Kind', 'four') } }
+    @{ Name = 'lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight', '-Result', '-Again'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
        Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there (tools\test_lan.ps1 adds it)' } } }
     @{ Name = 'security-strangers'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'strangers', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'strangers') } }
     @{ Name = 'security-damage'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'damage', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'damage') } }
@@ -157,7 +161,7 @@ $tests = @(
     # (Last: after everything else in the queue, and alone: it uses up what the server gives this PC's address)
     @{ Name = 'server-hostile'; Row = 'Server'; On = $Hostile; Last = $true; File = 'tests\https\hostile.py'; Args = @($ServerName); Key = 'server'; Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tests\https\hostile.py' @('--count') } }
 )
-$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Startup -or $Display -or $MatchList -or $Controller -or $Board -or $OwnBoard -or $TeamMatch -or $Trade -or $Draw -or $CleanBuild -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server -or $BadData -or $Hostile
+$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Startup -or $Display -or $MatchList -or $Controller -or $Board -or $OwnBoard -or $TeamMatch -or $Ranked -or $Trade -or $Draw -or $CleanBuild -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server -or $BadData -or $Hostile
 $run = @($tests | Where-Object { ($_.On -or (-not $_.Asked -and ($All -or -not $picked))) -and (-not $Only -or $_.Name -match $Only) })
 # --- the menu suite: Short or Full (tools\menu_scope.ps1) ---
 # The menu code and the menu test files: a branch that changes any of them (vs main) plays the Full suite.
@@ -232,6 +236,11 @@ function Write-Status([string]$now, [string[]]$copies = @()) {   # ($copies: wha
     for ($i = 0; $i -lt 10; $i++) { try { Set-Content "$status.new" $lines -Encoding UTF8 -ErrorAction Stop; Move-Item "$status.new" $status -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 50 } }
 }
 Write-Status 'starting'
+# (LEADERBOARDS is tested on a ranking longer than its screen: ten pilots are put on it, once)
+if (-not $env:RUN_TESTS_DIR -and @($run | Where-Object { $_.Name -in 'menus', 'board', 'own-board' }).Count) {
+    $said = @(& python -I "$root\tests\https\board_pilots.py" $ServerName 2>&1); "pilots for LEADERBOARDS: $($said[-1])"
+    if ($LASTEXITCODE) { throw "the pilots for the tests of LEADERBOARDS could not be put on ${ServerName}: $($said -join ' ')" }
+}
 # (one window per status file: a window an earlier run left open, still counting down or following a stopped run, is closed first)
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'run_tests_status\.ps1' -and $_.CommandLine.Contains("-StatusFile `"$status`"") } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 if (-not $NoWindow) { Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\run_tests_status.ps1`"", '-StatusFile', "`"$status`"", '-Title', "`"Armored Core 4 tests`"", '-Suite', "`"$PSScriptRoot\menu_suite.ps1`"", '-SuiteArgs', "`"$(if ($script:menuScope) { $script:suitePick -join "`t" })`"", '-Row', '0', '-Game', 'ac4', '-RunPid', "$PID" | Out-Null }

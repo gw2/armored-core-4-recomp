@@ -8,7 +8,10 @@
 //   - The label and help texts come from the text table (ids 10110 and 10120): the text lookup (sub_8249C270) answers ours.
 //   - Pressing ONLINE (the "press the control with this id" call sub_824A4D68, which the pad's A ends in and the mouse code calls
 //     through Ac4OnlineButton) asks the match-select scene (sub_82329D48, scene + page) for the Xbox Live page: the game's own press
-//     would fail its Xbox Live checks. RANKED MATCH needs Xbox Live and does nothing.
+//     would fail its Xbox Live checks.
+//   - RANKED MATCH asks the server for opponents (1 VS 1, or 4 or 8 pilots). Of the pilots it puts together one hosts: its room is made with
+//     the RULES for that many (CREATE MATCH's page and its OK, for the player), and the others enter it like a match from the list. Only
+//     these results count for the two leaderboards.
 //   - TRADE is the game's own trade screen between two pilots. With Xbox Live its host invited a friend; here the open trades are on the
 //     matchmaking server's list (under a version of their own, so they are never among the matches): the player joins one, or opens their own
 //     and waits for the other pilot in the trade screen. A trade's room is a system link session of the type TRADE, and the game takes who
@@ -28,6 +31,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cstdint>
@@ -36,6 +40,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -64,6 +69,7 @@ REXCVAR_DEFINE_BOOL(ac4_native_board, true, "AC4", "LEADERBOARDS shows the game'
 REXCVAR_DEFINE_INT32(ac4_debug_page, -1, "AC4", "Testing: once the MULTIPLAYER menu is up, ask the game's match-select scene for this page (1 = the Xbox Live submenu); -1: off");
 REXCVAR_DEFINE_INT32(ac4_online_port, 0, "AC4", "ONLINE: the port the form starts with / testing: used when ac4_online_ask is false (0: 5003)");
 REXCVAR_DEFINE_STRING(ac4_online_server, "", "AC4", "ONLINE: the matchmaking server the form starts with (a name or an IP address, asked over HTTPS; :port if it is not 443; #fingerprint for a server with a certificate of its own); testing: with ac4_online_ask=false it is used at once");
+REXCVAR_DEFINE_STRING(ac4_online_directory, "acmp.duckdns.org", "AC4", "ONLINE: where SERVER LIST comes from: the server that keeps the list of matchmaking servers (empty: no list)");
 REXCVAR_DEFINE_STRING(ac4_online_name, "Pilot", "AC4", "ONLINE: the name the matchmaking server knows this player by");
 REXCVAR_DEFINE_STRING(ac4_online_dir, "", "AC4", "Testing: keep online.txt and online_key.txt in this folder instead of next to the saves (two copies on one PC)");
 REXCVAR_DEFINE_BOOL(ac4_online_direct, true, "AC4",
@@ -74,8 +80,14 @@ REXCVAR_DEFINE_BOOL(ac4_online_ask, true, "AC4", "ONLINE: ask for the server wit
 
 REX_EXTERN(__imp__sub_8235F0F0);
 REX_EXTERN(__imp__sub_8232ACA8);  // a versus match ended: fills the result screen (match scene, results, match data)
+REX_EXTERN(__imp__sub_822720A0);  // the display: the AC on show (every frame)
+REX_EXTERN(__imp__sub_823C5DF8);  // the display: one of its weapons
+REX_EXTERN(sub_823D25B0);  // an AC: empty
+REX_EXTERN(sub_823D4680);  // an AC: put together from a record's
+REX_EXTERN(sub_823D1E18);  // an AC's parts: the place of a kind of part
 REX_EXTERN(sub_824C5268);  // a member list: how many are in it (list)
 REX_EXTERN(sub_82324998);  // this copy's slot in the match (the match scene's session)
+REX_EXTERN(sub_82327AB8);  // CREATE MATCH's OK (the match-select scene): makes the room with the conditions on the page
 REX_EXTERN(__imp__sub_8249C270);
 REX_EXTERN(sub_8236F8E8);  // the menu resources (singleton getter)
 REX_EXTERN(sub_8235DF60);  // their text tables: messages, menus, ...
@@ -146,6 +158,8 @@ std::atomic<bool> g_active{false};       // the ONLINE button started this SYSTE
 std::atomic<bool> g_hosting{false};      // it was CREATE MATCH
 std::mutex g_native_rows_mutex;
 std::vector<Ac4BoardRow> g_native_rows;  // the server's ranking, fetched before the scene opens
+std::atomic<bool> g_native_multi{false}; // it is the one of the matches of more than two pilots
+std::atomic<uint32_t> g_container{0};    // MatchSelectScene: holds the match-select page scene and the game's ranking scene
 std::atomic<int> g_pending{0};           // 1: press the SYSTEM LINK button
 std::atomic<bool> g_pressing{false};     // the press in flight is ours
 std::mutex g_mutex;
@@ -212,6 +226,10 @@ std::string Trim(std::string s) {
 }
 
 
+std::atomic<bool> g_ranked{false};   // the match this copy hosts or enters is one the server made (RANKED MATCH)
+std::atomic<int> g_ranked_pilots{2}; // for how many
+std::atomic<int> g_notice{0};        // to be said once the player is in the lobby (1: the ranked match is over; 2: the others are gone)
+std::string g_ticket;                // hosting a ranked match: this copy's ticket for it (g_mutex)
 std::atomic<bool> g_trade{false};    // the form and the list are TRADE's, and the room hosted is a trade
 std::atomic<bool> g_quick{false};    // the search is QUICK MATCH (the first match) and not CUSTOM MATCH (a list)
 std::atomic<bool> g_in_live{false};  // between pressing ONLINE and the SYSTEM LINK press that takes over (our own or the player's)
@@ -242,27 +260,26 @@ std::string JsonValue(const std::string& j, const std::string& key) {
 }
 
 // The matches in the server's JSON array (objects of plain strings and numbers: the server strips everything else from them).
-// keys: the key the server gave this player for each (what the match is sealed with, tunnel_core.h).
-std::vector<Ac4MatchEntry> ParseMatches(const std::string& j, std::vector<std::string>* ids, std::vector<std::string>* keys) {
-  std::vector<Ac4MatchEntry> out;
+// key: what the match is sealed with, which the server gave this player (tunnel_core.h).
+struct ListedMatch {
+  std::string id, key, host_name;
+  int players = 0, max_players = 0;
+};
+std::vector<ListedMatch> ParseMatches(const std::string& j) {
+  std::vector<ListedMatch> out;
   size_t i = 0;
   while ((i = j.find('{', i)) != std::string::npos && out.size() < 50) {
     const size_t e = j.find('}', i);
     if (e == std::string::npos) break;
     const std::string o = j.substr(i, e - i + 1);
     i = e + 1;
-    Ac4MatchEntry m;
-    m.address = JsonValue(o, "host");
-    m.port = std::atoi(JsonValue(o, "port").c_str());
+    ListedMatch m;
+    m.id = JsonValue(o, "id");
+    m.key = JsonValue(o, "key");
     m.host_name = JsonValue(o, "host_name");
-    m.name = JsonValue(o, "name");
     m.players = std::atoi(JsonValue(o, "players").c_str());
     m.max_players = std::atoi(JsonValue(o, "max_players").c_str());
-    const std::string id = JsonValue(o, "id");
-    if (id.empty()) continue;  // (the address is not shown: the server brings the players together)
-    out.push_back(m);
-    if (ids) ids->push_back(id);
-    if (keys) keys->push_back(JsonValue(o, "key"));
+    if (!m.id.empty()) out.push_back(std::move(m));
   }
   return out;
 }
@@ -354,11 +371,13 @@ HttpReply HttpWithKey(const std::string& method, const std::string& server, cons
 }
 
 void AskConnect(bool host, const std::string& error);
-void SearchRoom(const std::string& server, const std::string& token, const std::string& id, const std::string& match_key);
-void OpenTrade(const Ac4ConnectResult& c);
+void AskRanked(const std::string& error);
+void SearchRoom(const std::string& server, const std::string& token, const std::string& id, const std::string& match_key,
+                const std::function<void(const std::string&)>& failed);
+void OpenTrade(Ac4ConnectResult c);
 
-// MATCHMAKING search: ask the server for open matches and connect to the first one.
-// The match this copy is in on the matchmaking server (hosting a listed match, or joined from the list): where the result goes.
+// The match this copy is in on the matchmaking server (hosting a listed match, or joined from the list): where the results go. A room
+// stays for several matches; a ranked match is played once.
 struct ReportTarget {
   std::mutex m;
   std::string server, key, id;
@@ -368,23 +387,49 @@ void SetReportTarget(const std::string& server, const std::string& key, const st
   g_report.server = server; g_report.key = key; g_report.id = id;
 }
 
-// Sends this copy's result ("win", "loss" or "draw") for its match, once.
-void ReportResult(const std::string& outcome, uint32_t seconds, uint32_t ap, uint32_t kills, uint32_t deaths) {
+// This copy's own result ("win", "loss" or "draw"), and what it flew.
+struct MatchResult {
+  std::string outcome, schematic;
+  uint32_t seconds = 0, ap = 0, kills = 0, deaths = 0, players = 2, shots = 0;
+  std::vector<std::string> parts;
+};
+void ReportResult(const MatchResult& mine) {
   std::string server, key, id;
   {
     std::lock_guard<std::mutex> lock(g_report.m);
     server = g_report.server; key = g_report.key; id = g_report.id;
-    g_report.id.clear();
+    if (g_ranked.load()) g_report.id.clear();
   }
-  if (id.empty()) { REXLOG_INFO("[ac4] online: result {}: not a listed match, nothing reported", outcome); return; }
-  std::thread([server, key, id, outcome, seconds, ap, kills, deaths]() {
-    const HttpReply r = Http("POST", server, "/v1/matches/" + id + "/result", key,
-                         "{\"outcome\": \"" + outcome + "\", \"seconds\": " + std::to_string(seconds) + ", \"ap\": " + std::to_string(ap) +
-                         ", \"kills\": " + std::to_string(kills) + ", \"deaths\": " + std::to_string(deaths) + "}");
+  if (id.empty()) { REXLOG_INFO("[ac4] online: result {}: not a listed match, nothing reported", mine.outcome); return; }
+  // (names: letters the server takes, and nothing that would end the text)
+  auto quoted = [](const std::string& text) {
+    std::string out = "\"";
+    for (char c : text.substr(0, 32)) out.push_back(c >= 32 && c < 127 && c != '"' && c != '\\' ? c : '?');
+    return out + "\"";
+  };
+  std::string body = "{\"outcome\": \"" + mine.outcome + "\", \"seconds\": " + std::to_string(mine.seconds) + ", \"ap\": " + std::to_string(mine.ap) +
+                     ", \"kills\": " + std::to_string(mine.kills) + ", \"deaths\": " + std::to_string(mine.deaths) + ", \"players\": " +
+                     std::to_string(mine.players) + ", \"shots\": " + std::to_string(std::min<uint32_t>(mine.shots, 100000));
+  if (!mine.schematic.empty()) body += ", \"schematic\": " + quoted(mine.schematic);
+  body += ", \"parts\": [";
+  for (size_t i = 0; i < mine.parts.size() && i < 40; ++i) body += (i ? ", " : "") + quoted(mine.parts[i]);
+  body += "]}";
+  std::thread([server, key, id, outcome = mine.outcome, body]() {
+    const HttpReply r = Http("POST", server, "/v1/matches/" + id + "/result", key, body);
     REXLOG_INFO("[ac4] online: result {} reported for match {}: status {} {}", outcome, id, r.status, r.body);
   }).detach();
 }
 
+// This copy's way to the server's rooms (its token), or *error.
+std::string RelayToken(const std::string& server, const std::string& key, std::string* error) {
+  const HttpReply t = Http("POST", server, "/v1/relay", key, "{\"sealed\": 2}");
+  const std::string token = JsonValue(t.body, "token");
+  if (t.status == 200 && !token.empty()) return token;
+  *error = t.status == 404 ? "The server is too old for this version of the game" : server_http::Trouble(t);
+  return "";
+}
+
+// MATCHMAKING search: asks the server for open matches; QUICK MATCH joins the first, CUSTOM MATCH shows them.
 void SearchServer(Ac4ConnectResult c) {
   const bool trade = g_trade.load(), quick = !trade && g_quick.load();
   std::thread([c, quick, trade]() {
@@ -394,59 +439,121 @@ void SearchServer(Ac4ConnectResult c) {
     if (!key.empty()) {
       if (r.status != 200) err = server_http::Trouble(r);
     }
-    std::vector<std::string> ids, keys;
-    std::vector<Ac4MatchEntry> matches;
+    std::vector<ListedMatch> matches;
     std::string token;
     if (err.empty()) {
-      matches = ParseMatches(r.body, &ids, &keys);
+      matches = ParseMatches(r.body);
       if (matches.empty() && !trade) err = "No matches listed on the server. Host one, or try again later";
     }
-    if (err.empty()) {
-      const HttpReply t = Http("POST", server, "/v1/relay", key, "{\"sealed\": 2}");
-      token = JsonValue(t.body, "token");
-      if (t.status != 200 || token.empty()) err = t.status == 404 ? "The server is too old for this version of the game" : server_http::Trouble(t);
-    }
+    if (err.empty()) token = RelayToken(server, key, &err);
     if (!err.empty()) {
       REXLOG_INFO("[ac4] online: matchmaking: {}", err);
       AskConnect(false, err);
       return;
     }
-    // Join one of them (the match's id, its address and port).
-    auto join = [server, key, token, ids, keys](int pick) {
-      REXLOG_INFO("[ac4] online: matchmaking: match {}", ids[pick]);
-      SetReportTarget(server, key, ids[pick]);
-      std::thread([server, key, token, id = ids[pick], match_key = keys[pick]]() {
-        Http("POST", server, "/v1/matches/" + id + "/join", key, "");  // (so the result can be reported later)
-        SearchRoom(server, token, id, match_key);
+    // Join one of them (the match's id and key).
+    auto join = [server, key, token](const ListedMatch& match) {
+      REXLOG_INFO("[ac4] online: matchmaking: match {}", match.id);
+      SetReportTarget(server, key, match.id);
+      std::thread([server, key, token, match]() {
+        Http("POST", server, "/v1/matches/" + match.id + "/join", key, "");  // (so the result can be reported later)
+        SearchRoom(server, token, match.id, match.key, [](const std::string& why) { AskConnect(false, why); });
       }).detach();
     };
     if (quick) {  // QUICK MATCH: the first one
-      join(0);
+      join(matches[0]);
       return;
     }
     if (trade) {  // TRADE: the open trades, after a row to open one's own
       REXLOG_INFO("[ac4] online: matchmaking: {} trades listed", matches.size());
-      Ac4MatchEntry own;
-      own.host_name = "OPEN YOUR OWN TRADE";
-      own.max_players = 0;
-      matches.insert(matches.begin(), own);
-      if (!Ac4MatchListRequest(matches, [c, join](int pick) {
-            if (pick > 0) join(pick - 1);
+      Ac4ListScreen screen;
+      screen.title = "TRADE";
+      screen.about = std::to_string(matches.size()) + (matches.size() == 1 ? " pilot waiting to trade" : " pilots waiting to trade");
+      screen.rows.push_back({"OPEN YOUR OWN TRADE", "", ""});
+      for (const ListedMatch& m : matches)
+        screen.rows.push_back({m.host_name.empty() ? "-" : m.host_name, "", std::to_string(m.players) + " / " + std::to_string(m.max_players)});
+      if (!Ac4ListRequest(std::move(screen), [c, join, matches](int pick) {
+            if (pick > 0 && pick <= int(matches.size())) join(matches[size_t(pick) - 1]);
             else if (pick == 0) OpenTrade(c);
             else if (pick == -2) SearchServer(c);
             else AskConnect(false, "");
-          }, true))
+          }))
         REXLOG_INFO("[ac4] online: the trade list is busy");
       return;
     }
     // CUSTOM MATCH: the player chooses from the list (BACK: the form again; REFRESH: ask the server again)
     REXLOG_INFO("[ac4] online: matchmaking: {} matches listed", matches.size());
-    if (!Ac4MatchListRequest(matches, [c, join](int pick) {
-          if (pick >= 0) join(pick);
+    Ac4ListScreen screen;
+    screen.title = "MATCH LIST";
+    for (const ListedMatch& m : matches)
+      screen.rows.push_back({m.host_name.empty() ? "-" : m.host_name, "", std::to_string(m.players) + " / " + std::to_string(m.max_players)});
+    if (!Ac4ListRequest(std::move(screen), [c, join, matches](int pick) {
+          if (pick >= 0 && pick < int(matches.size())) join(matches[size_t(pick)]);
           else if (pick == -2) SearchServer(c);
           else AskConnect(false, "");
         }))
       REXLOG_INFO("[ac4] online: the match list is busy");
+  }).detach();
+}
+
+// SERVER LIST: the servers the keeper of the list knows, each asked how far away it is, the nearest first. The one chosen is the
+// player's server from then on; `again` brings back the form it was asked from.
+struct ListedServer {
+  std::string name, address;
+  int ping = -1;
+};
+std::string AskForServers(std::vector<ListedServer>* out) {
+  const std::string from = REXCVAR_GET(ac4_online_directory);
+  if (from.empty()) return "No server list is set in the settings file";
+  const HttpReply r = Http("GET", ServerBase(from), "/v1/servers", "", "");
+  if (r.status == 404) return "The server at " + from + " keeps no list of servers";
+  if (r.status != 200) return server_http::Trouble(r);
+  for (size_t i = 0; (i = r.body.find('{', i)) != std::string::npos && out->size() < 500;) {
+    const size_t e = r.body.find('}', i);
+    if (e == std::string::npos) break;
+    const std::string o = r.body.substr(i, e - i + 1);
+    i = e + 1;
+    ListedServer one{JsonValue(o, "name"), JsonValue(o, "address")};
+    if (one.address.empty()) continue;
+    if (const std::string print = JsonValue(o, "fingerprint"); !print.empty()) one.address += "#" + print;
+    out->push_back(std::move(one));
+  }
+  std::vector<std::thread> asking;
+  constexpr size_t kAtOnce = 32;
+  std::atomic<size_t> next{0};
+  for (size_t i = 0; i < std::min(kAtOnce, out->size()); ++i)
+    asking.emplace_back([&] {
+      for (size_t n; (n = next++) < out->size();) (*out)[n].ping = server_http::Ping(server_http::Base((*out)[n].address));
+    });
+  for (std::thread& t : asking) t.join();
+  std::stable_sort(out->begin(), out->end(), [](const ListedServer& a, const ListedServer& b) { return unsigned(a.ping) < unsigned(b.ping); });
+  REXLOG_INFO("[ac4] online: {} servers on the list of {}", out->size(), from);
+  return "";
+}
+void ChooseServer(std::function<void()> again) {
+  std::thread([again] {
+    std::vector<ListedServer> servers;
+    const std::string error = AskForServers(&servers);
+    if (!error.empty()) REXLOG_INFO("[ac4] online: server list: {}", error);
+    Ac4ListScreen screen;
+    screen.title = "SERVER LIST";
+    screen.about = "nearest first";
+    screen.nothing = error.empty() ? "No servers are listed. REFRESH to look again." : error + ".";
+    for (const ListedServer& one : servers)
+      screen.rows.push_back({one.name, one.address.substr(0, one.address.find('#')), one.ping < 0 ? "no answer" : std::to_string(one.ping) + " ms"});
+    const bool up = Ac4ListRequest(std::move(screen), [servers, again](int pick) {
+      if (pick == -2) {
+        ChooseServer(again);
+        return;
+      }
+      if (pick >= 0 && pick < int(servers.size())) {
+        Ac4ConnectResult keep = LoadLast();
+        keep.server = servers[size_t(pick)].address;
+        SaveLast(keep);
+      }
+      again();
+    });
+    if (!up) REXLOG_INFO("[ac4] online: the server list is busy");
   }).detach();
 }
 
@@ -470,13 +577,15 @@ std::vector<Ac4BoardRow> ParseBoard(const std::string& j) {
   return out;
 }
 
-// LEADERBOARDS: the server's ranking, on the list screen (REFRESH asks again, BACK returns to the menu).
-void ShowBoard(int select = 0);
+// LEADERBOARDS: one of the server's two rankings (1 VS 1, or the matches of more than two pilots), on the list screen (REFRESH asks again,
+// BACK returns to the menu).
+void ShowBoard(int select, bool multi);
+std::string BoardPath(bool multi, int limit) { return "/v1/leaderboard?game=ac4&limit=" + std::to_string(limit) + "&board=" + (multi ? "multi" : "duel"); }
 
 // A pilot's page: the server's totals and recent matches for the name (BACK returns to the board on the same row; over the game's own
 // ranking, row -1, the page just closes: that board is still there).
-void ShowPilot(std::string name, int row, int rank) {
-  std::thread([name, row, rank]() {
+void ShowPilot(std::string name, int row, int rank, bool multi) {
+  std::thread([name, row, rank, multi]() {
     std::string server = REXCVAR_GET(ac4_online_server);
     if (server.empty()) server = LoadLast().server;
     Ac4PilotStats ps;
@@ -485,7 +594,7 @@ void ShowPilot(std::string name, int row, int rank) {
     std::string note;
     std::string enc;  // (pilot names are letters, digits, space . _ -: only the space needs encoding)
     for (char c : name) enc += c == ' ' ? std::string("%20") : std::string(1, c);
-    const HttpReply r = Http("GET", ServerBase(server), "/v1/pilots/" + enc + "?limit=4", "", "");
+    const HttpReply r = Http("GET", ServerBase(server), "/v1/pilots/" + enc + "?limit=4&game=ac4", "", "");
     if (r.status != 200) note = server_http::Trouble(r) + ".";
     else {
       const size_t at = r.body.find("\"recent\"");
@@ -494,6 +603,25 @@ void ShowPilot(std::string name, int row, int rank) {
       Ac4BoardRow& t = ps.total;
       t.rating = num("rating"); t.battles = num("battles"); t.wins = num("wins"); t.losses = num("losses"); t.draws = num("draws");
       t.kills = num("kills"); t.deaths = num("deaths"); t.seconds = num("seconds"); t.best_ap = num("best_ap");
+      ps.rating_multi = num("rating_multi");
+      if (const HttpReply st = Http("GET", ServerBase(server), "/v1/pilots/" + enc + "/statistics?game=ac4", "", ""); st.status == 200) {
+        const size_t parts = st.body.find("\"parts\""), schematics = st.body.find("\"schematics\"");
+        ps.shots = std::atoi(JsonValue(st.body, "shots").c_str());
+        ps.average_ap = std::atoi(JsonValue(st.body, "average_ap").c_str());
+        auto used = [&](size_t from, size_t to, std::vector<Ac4Used>* out) {
+          for (size_t i = from; (i = st.body.find('{', i)) < to && out->size() < 5;) {
+            const size_t e = st.body.find('}', i);
+            if (e == std::string::npos) break;
+            const std::string o = st.body.substr(i, e - i + 1);
+            i = e + 1;
+            out->push_back({JsonValue(o, "name"), std::atoi(JsonValue(o, "count").c_str())});
+          }
+        };
+        if (parts != std::string::npos && schematics != std::string::npos) {
+          used(parts, schematics, &ps.parts);
+          used(schematics, st.body.size(), &ps.schematics);
+        }
+      }
       for (size_t i = 0; (i = tail.find('{', i)) != std::string::npos && ps.recent.size() < 4;) {
         const size_t e = tail.find('}', i);
         if (e == std::string::npos) break;
@@ -510,26 +638,26 @@ void ShowPilot(std::string name, int row, int rank) {
     for (const Ac4PilotMatch& m : ps.recent) recent += (recent.empty() ? " (" : " ") + m.outcome;
     REXLOG_INFO("[ac4] online: pilot {}: rating {}, {} won, {} lost, {} drawn; {} recent matches{}{}{}", name, ps.total.rating, ps.total.wins, ps.total.losses,
                 ps.total.draws, ps.recent.size(), recent.empty() ? "" : recent + ")", note.empty() ? "" : ": ", note);
-    if (!Ac4PilotRequest(ps, note, [row](int) { if (row >= 0) ShowBoard(row); })) REXLOG_INFO("[ac4] online: the pilot screen is busy");
+    if (!Ac4PilotRequest(ps, note, [row, multi](int) { if (row >= 0) ShowBoard(row, multi); })) REXLOG_INFO("[ac4] online: the pilot screen is busy");
   }).detach();
 }
 
-void ShowBoard(int select) {
-  std::thread([select]() {
+void ShowBoard(int select, bool multi) {
+  std::thread([select, multi]() {
     std::string server = REXCVAR_GET(ac4_online_server);
     if (server.empty()) server = LoadLast().server;
     std::vector<Ac4BoardRow> rows;
     std::string note;
     if (Trim(server).empty()) note = "No server set. Enter one under CUSTOM MATCH first.";
     else {
-      const HttpReply r = Http("GET", ServerBase(server), "/v1/leaderboard?limit=50", "", "");
+      const HttpReply r = Http("GET", ServerBase(server), BoardPath(multi, 50), "", "");
       if (r.status != 200) note = server_http::Trouble(r) + ". REFRESH to try again.";
       else rows = ParseBoard(r.body);
     }
     REXLOG_INFO("[ac4] online: leaderboards: {} rows{}{}", rows.size(), note.empty() ? "" : ": ", note);
-    if (!Ac4BoardRequest(rows, note, [rows](int pick) {
-          if (pick == -2) ShowBoard();
-          else if (pick >= 0 && pick < int(rows.size())) ShowPilot(rows[pick].name, pick, rows[pick].rank);
+    if (!Ac4BoardRequest(rows, note, [rows, multi](int pick) {
+          if (pick == -2) ShowBoard(0, multi);
+          else if (pick >= 0 && pick < int(rows.size())) ShowPilot(rows[pick].name, pick, rows[pick].rank, multi);
         }, select))
       REXLOG_INFO("[ac4] online: the leaderboards screen is busy");
   }).detach();
@@ -542,16 +670,22 @@ std::optional<Ac4ConnectResult> g_to_list;        // hosting, and not on the ser
 
 // Hosting: list the match, for as many players as its RULES are for, and keep it alive (a heartbeat every 20 seconds) while this copy is hosting.
 // While it is played it is on the list for nobody.
-void ListOnServer(Ac4ConnectResult c, int places, bool trade) {
+// ticket: of a ranked match (the server knows who plays in it, and nobody else sees it).
+void ListOnServer(Ac4ConnectResult c, int places, bool trade, std::string ticket) {
   const int gen = ++g_list_gen;
-  std::thread([c, gen, places, trade]() {
+  std::thread([c, gen, places, trade, ticket]() {
     const std::string server = ServerBase(c.server);
     std::string key, err;
     const HttpReply r = HttpWithKey("POST", server, "/v1/matches",
-                                    "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + (trade ? kTradeProtocol : kProtocol) + "\", \"max_players\": " + std::to_string(places) + ", \"relay\": true, \"sealed\": 2}", &key, &err);
+                                    "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + (trade ? kTradeProtocol : kProtocol) + "\", \"max_players\": " + std::to_string(places) +
+                                        (trade ? std::string() : ticket.empty() ? std::string(", \"rematch\": true") : ", \"ranked\": \"" + ticket + "\"") + ", \"relay\": true, \"sealed\": 2}", &key, &err);
     if (key.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", err); return; }
     const std::string id = JsonValue(r.body, "id");
-    if (r.status != 201 || id.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", server_http::Trouble(r)); return; }
+    if (r.status != 201 || id.empty()) {
+      REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", server_http::Trouble(r));
+      if (!ticket.empty()) g_notice = 2;  // (the others waited too long, or are gone)
+      return;
+    }
     REXLOG_INFO("[ac4] online: matchmaking: listed as {} on {}, {} {} players", id, server, trade ? "a trade for" : "for", places);
     SetReportTarget(server, key, trade ? "" : id);
     if (!tunnel::UseServer(server, JsonValue(r.body, "relay"), JsonValue(r.body, "room_key"))) REXLOG_WARN("[ac4] online: matchmaking: nobody can join through the server");
@@ -569,8 +703,9 @@ void ListOnServer(Ac4ConnectResult c, int places, bool trade) {
       if (pilots != told_pilots) REXLOG_INFO("[ac4] online: matchmaking: listing {} has {} of {} players: status {}", id, pilots, places, kept.status);
       told_open = open;  // (a server that does not answer is told again with the next heartbeat)
       told_pilots = pilots;
-      gone = kept.status == 401 || kept.status == 404 || kept.status == 410;  // (a 1 VS 1 with its result reported: the server has closed it)
+      gone = kept.status == 401 || kept.status == 404 || kept.status == 410;  // (a ranked match with a result reported: the server has closed it)
     }
+    if (gone && !ticket.empty()) return;
     Http("DELETE", server, "/v1/matches/" + id, key, "");
     REXLOG_INFO("[ac4] online: matchmaking: listing {} removed", id);
   }).detach();
@@ -578,18 +713,24 @@ void ListOnServer(Ac4ConnectResult c, int places, bool trade) {
 
 // ONLINE's connection: everything the game sends goes through one UDP port (tunnel.h). The game's own ports are 5001 to 5003, 5020
 // and 6001; its host answers a search with a broadcast.
-bool OpenTunnel(int port, std::string* error) {
-  static const tunnel::Game game{{'A', 'C', 'T', '4'}, {5001, 5002, 5003, 5020, 6001}, true};
+const tunnel::Game kTunnelGame{{'A', 'C', 'T', '4'}, {5001, 5002, 5003, 5020, 6001}, true};
+bool OpenTunnel(int port, bool host, std::string* error) {
   tunnel::NeverDirect(!REXCVAR_GET(ac4_online_direct));
-  return tunnel::Open(game, uint16_t(port), REXCVAR_GET(ac4_online_bind), error);
+  return tunnel::Open(kTunnelGame, uint16_t(port), host, REXCVAR_GET(ac4_online_bind), error);
+}
+// To host what the form says. c->port becomes the port it is hosted on (another one if the player's is taken, tunnel::OpenHost).
+bool OpenHost(Ac4ConnectResult* c, std::string* error) {
+  tunnel::NeverDirect(!REXCVAR_GET(ac4_online_direct));
+  return tunnel::OpenHost(kTunnelGame, &c->port, !c->server.empty(), REXCVAR_GET(ac4_online_bind), error);
 }
 
 void Connected(const Ac4ConnectResult& r, bool host, bool asked = false);
 
 // Searches for a match on the server's list, which brings this copy and its host together (neither has to forward a port). On a worker thread.
-void SearchRoom(const std::string& server, const std::string& token, const std::string& id, const std::string& match_key) {
+void SearchRoom(const std::string& server, const std::string& token, const std::string& id, const std::string& match_key,
+                const std::function<void(const std::string&)>& failed) {
   std::string error;
-  if (OpenTunnel(0, &error) && !tunnel::UseServer(server, token)) error = "The server could not be used to reach the match";
+  if (OpenTunnel(0, false, &error) && !tunnel::UseServer(server, token)) error = "The server could not be used to reach the match";
   if (error.empty() && match_key.size() != 64) error = "The server gave no key for this match: it may be older than this game";
   if (error.empty()) {
     tunnel::SetRooms({id}, {match_key}, 4000);
@@ -598,7 +739,7 @@ void SearchRoom(const std::string& server, const std::string& token, const std::
   if (!error.empty()) {
     REXLOG_INFO("[ac4] online: matchmaking: {}", error);
     tunnel::Close();
-    AskConnect(false, error);
+    failed(error);
     return;
   }
   REXLOG_INFO("[ac4] online: searching through the server for match {}", id);
@@ -609,6 +750,7 @@ void SearchRoom(const std::string& server, const std::string& token, const std::
 
 // The form was accepted. Every match goes through the server: a host lists its room there, a search asks it for the list.
 void Connected(const Ac4ConnectResult& r, bool host, bool asked) {
+  g_ranked = false;
   if (host) {
     Ac4ConnectResult keep = LoadLast();  // (hosting changes the port and the server)
     keep.port = r.port;
@@ -619,16 +761,18 @@ void Connected(const Ac4ConnectResult& r, bool host, bool asked) {
       return;
     }
     std::string error;
-    if (!OpenTunnel(r.port, &error)) {
+    Ac4ConnectResult at = r;
+    if (!OpenHost(&at, &error)) {
       AskConnect(true, error);
       return;
     }
     g_hosting = true;
     g_active = true;
     g_pending = 4;
-    REXLOG_INFO("[ac4] online: hosting on port {}", r.port);
+    REXLOG_INFO("[ac4] online: hosting on port {}", at.port);
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_to_list = r;  // (on the list once its lobby is there, with RULES chosen: ListTheRoom)
+    g_ticket.clear();
+    g_to_list = at;  // (on the list once its lobby is there, with RULES chosen: ListTheRoom)
     return;
   }
   Ac4ConnectResult keep = LoadLast();  // (a search changes the server; the host's port stays)
@@ -639,9 +783,9 @@ void Connected(const Ac4ConnectResult& r, bool host, bool asked) {
 }
 
 // TRADE, "open your own": as hosting a match, on the port of the last one, but the room is a trade.
-void OpenTrade(const Ac4ConnectResult& c) {
+void OpenTrade(Ac4ConnectResult c) {
   std::string error;
-  if (!OpenTunnel(c.port, &error)) {
+  if (!OpenHost(&c, &error)) {
     AskConnect(false, error);
     return;
   }
@@ -655,8 +799,195 @@ void OpenTrade(const Ac4ConnectResult& c) {
 
 void AskConnect(bool host, const std::string& error) {
   Ac4ConnectResult initial = LoadLast();
-  if (!Ac4ConnectRequest(host, initial, error, [host](bool ok, const Ac4ConnectResult& r) { if (ok) Connected(r, host); }))
+  if (!Ac4ConnectRequest(host, initial, error, [host](bool ok, const Ac4ConnectResult& r) {
+        if (ok && r.list) ChooseServer([host] { AskConnect(host, ""); });
+        else if (ok) Connected(r, host);
+      }))
     REXLOG_INFO("[ac4] online: the connect form is busy");
+}
+
+// RANKED MATCH: waits on the server until it has put this pilot together with others for a match of so many (server\ac4_server.py), or
+// until `stop`. Then this copy either hosts the match, with its ticket, or has the match's id and key. Returns what went wrong, or "".
+struct RankedMatch {
+  bool host = false;
+  std::string server, player_key, ticket, id, key;
+};
+std::string FindOpponents(const std::string& server, int pilots, const std::function<bool()>& stop, RankedMatch* out) {
+  constexpr int kAskEvery = 6, kMostSilent = 5;  // (in half seconds; how many questions in a row may go unanswered)
+  std::string ticket, key, error;
+  for (int silent = 0;;) {
+    if (ticket.empty()) {
+      const HttpReply r = HttpWithKey("POST", server, "/v1/ranked", std::string("{\"game\": \"ac4\", \"version\": \"") + kProtocol +
+                                          "\", \"size\": " + std::to_string(pilots) + ", \"sealed\": 2}", &key, &error);
+      if (key.empty()) return error;
+      if (r.status == 404) return "The server is too old for RANKED MATCH";
+      ticket = JsonValue(r.body, "ticket");
+      if (r.status != 201 || ticket.empty()) return server_http::Trouble(r);
+      REXLOG_INFO("[ac4] online: ranked: waiting for a match of {} on {}", pilots, server);
+    }
+    const HttpReply r = Http("GET", server, "/v1/ranked/" + ticket, key, "");
+    if (r.status == 404) {  // (the server was started again, or heard nothing of this copy for too long: in the queue again)
+      ticket.clear();
+    } else if (r.status != 200) {
+      if (++silent > kMostSilent) return server_http::Trouble(r);
+    } else {
+      silent = 0;
+      const std::string state = JsonValue(r.body, "state");
+      if (!stop() && (state == "host" || state == "join")) {
+        *out = {state == "host", server, key, ticket, JsonValue(r.body, "id"), JsonValue(r.body, "key")};
+        REXLOG_INFO("[ac4] online: ranked: opponents found: this copy {}", out->host ? "hosts the match" : "joins match " + out->id);
+        return "";
+      }
+    }
+    for (int i = 0; i < kAskEvery; ++i) {
+      if (stop()) {
+        if (!ticket.empty()) Http("DELETE", server, "/v1/ranked/" + ticket, key, "");
+        REXLOG_INFO("[ac4] online: ranked: no longer waiting");
+        return "";
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    }
+  }
+}
+
+// The opponents are there: into the match, as its host or like a match from the list.
+void EnterRanked(const Ac4ConnectResult& form, const RankedMatch& found) {
+  g_ranked_pilots = form.pilots;
+  g_notice = 0;
+  if (!found.host) {
+    std::thread([found] {
+      std::string error;
+      const std::string token = RelayToken(found.server, found.player_key, &error);
+      if (!error.empty()) {
+        AskRanked(error);
+        return;
+      }
+      SetReportTarget(found.server, found.player_key, found.id);
+      g_ranked = true;
+      SearchRoom(found.server, token, found.id, found.key, [](const std::string& why) {
+        g_ranked = false;
+        AskRanked(why);
+      });
+    }).detach();
+    return;
+  }
+  std::string error;
+  Ac4ConnectResult at = form;
+  if (!OpenHost(&at, &error)) {
+    AskRanked(error);
+    return;
+  }
+  g_ranked = true;
+  g_hosting = true;
+  g_active = true;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_ticket = found.ticket;
+    g_to_list = at;
+  }
+  g_pending = 4;
+}
+
+// The form was answered: a message until the server has found opponents.
+void Ranked(const Ac4ConnectResult& form) {
+  struct Wait {
+    std::mutex mutex;
+    bool cancelled = false;
+    std::string error;
+    RankedMatch found;
+  };
+  const auto wait = std::make_shared<Wait>();
+  const auto cancelled = [wait] {
+    std::lock_guard<std::mutex> lock(wait->mutex);
+    return wait->cancelled;
+  };
+  const bool up = Ac4WaitRequest("RANKED MATCH", form.pilots == 2 ? "Looking for an opponent..." : "Looking for opponents...", [wait, form](int pick) {
+    RankedMatch found;
+    std::string error;
+    {
+      std::lock_guard<std::mutex> lock(wait->mutex);
+      if (pick != 0) {
+        wait->cancelled = true;
+        return;
+      }
+      found = wait->found;
+      error = wait->error;
+    }
+    if (error.empty()) EnterRanked(form, found);
+    else AskRanked(error);
+  });
+  if (!up) {
+    REXLOG_INFO("[ac4] online: ranked: another screen is up");
+    return;
+  }
+  std::thread([wait, form, cancelled] {
+    RankedMatch found;
+    const std::string error = FindOpponents(ServerBase(form.server), form.pilots, cancelled, &found);
+    if (!error.empty()) REXLOG_INFO("[ac4] online: ranked: {}", error);
+    {
+      std::lock_guard<std::mutex> lock(wait->mutex);
+      wait->error = error;
+      wait->found = found;
+    }
+    Ac4WaitDone();
+  }).detach();
+}
+void AskRanked(const std::string& error) {
+  static std::atomic<int> s_pilots{2};  // (the last choice, for the next time)
+  Ac4ConnectResult form = LoadLast();
+  form.pilots = s_pilots;
+  const bool up = Ac4ConnectRequest(false, form, error, [](bool accepted, const Ac4ConnectResult& answer) {
+    if (!accepted) return;
+    s_pilots = answer.pilots;
+    if (answer.list) {
+      ChooseServer([] { AskRanked(""); });
+      return;
+    }
+    Ac4ConnectResult keep = LoadLast();
+    keep.server = answer.server;
+    SaveLast(keep);
+    WithServer(answer.server, [answer] { Ranked(answer); }, [](const std::string& why) { AskRanked(why); });
+  });
+  if (!up) REXLOG_INFO("[ac4] online: the ranked form is busy");
+}
+
+// LEADERBOARDS: which of the two.
+void OpenBoard(bool multi) {
+  if (!REXCVAR_GET(ac4_native_board) || !g_container.load()) {
+    ShowBoard(0, multi);
+    return;
+  }
+  // Fetch the ranking first, off the game thread; the scene opens from it (a server that does not answer shows our own list with the note).
+  std::thread([multi]() {
+    std::string server = REXCVAR_GET(ac4_online_server);
+    if (server.empty()) server = LoadLast().server;
+    if (!Trim(server).empty()) {
+      const HttpReply r = Http("GET", ServerBase(server), BoardPath(multi, 100), "", "");
+      if (r.status == 200) {
+        std::vector<Ac4BoardRow> rows = ParseBoard(r.body);
+        REXLOG_INFO("[ac4] online: the ranking: {} rows from {}", rows.size(), ServerBase(server));
+        { std::lock_guard<std::mutex> lk(g_native_rows_mutex); g_native_rows = std::move(rows); }
+        g_native_multi = multi;
+        g_pending = 5;
+        return;
+      }
+    }
+    REXLOG_INFO("[ac4] online: the ranking did not load: our own list instead");
+    ShowBoard(0, multi);
+  }).detach();
+}
+void ChooseBoard() {
+  Ac4ListScreen screen;
+  screen.title = "LEADERBOARDS";
+  screen.about = "ranked matches only";
+  screen.refresh = false;
+  screen.rows = {{"1 VS 1", "matches of 2 pilots", ""}, {"MORE THAN 2 PILOTS", "matches of 3 to 8", ""}};
+  const bool up = Ac4ListRequest(std::move(screen), [](int pick) {
+    if (pick < 0) return;
+    REXLOG_INFO("[ac4] online: leaderboards: {}", pick == 0 ? "1 VS 1" : "more than 2 pilots");
+    OpenBoard(pick == 1);
+  });
+  if (!up) REXLOG_INFO("[ac4] online: the leaderboards are busy");
 }
 
 void StartSearch() {
@@ -719,6 +1050,8 @@ uint32_t DialogWithButton(const uint8_t* base, uint32_t id, uint32_t not_this) {
 bool Ac4OnlineActive() { return g_active.load(); }
 void Ac4OnlineNetworkStopped() {
   if (!g_active.exchange(false)) return;
+  g_ranked = false;
+  SetReportTarget("", "", "");
   REXLOG_INFO("[ac4] online: left");
   tunnel::Close();
 }
@@ -740,8 +1073,58 @@ namespace {
 constexpr uint32_t kResultSlots = 4, kResultSize = 20, kResultTime = 0xA4;
 constexpr uint32_t kSceneSession = 0x44;
 
+// SHOTS: the game's display is given each weapon of the AC on show every frame (sub_822720A0: the AC; sub_823C5DF8: a weapon, its place at
+// +0x49, its rounds left at +0x10 and the most it holds at +0x18). A round less is a round fired. After its own AC is down the display can
+// show another pilot's, which does not count; nor does a weapon that takes the place of one thrown away. Counted from the first frame of a
+// match (g_shots.playing: Ac4OnlineTick ends it in the menus).
+struct ShotsFired {
+  struct Weapon {
+    bool known = false;
+    int32_t left = 0, most = 0;
+  };
+  std::array<Weapon, 32> weapons{};
+  uint32_t on_show = 0, own = 0, fired = 0;
+  bool playing = false;
+};
+ShotsFired g_shots;
+
+// PARTS and SCHEMATIC: the match has a record for each pilot (sub_82352F70 reads it): the AC's name at +0x40 and the AC at +0xA0, from which
+// the game puts one together. Each kind of part then has its place in it (sub_823D1E18).
+void WhatWasFlown(PPCContext& ctx, uint8_t* base, uint32_t match, uint32_t pilot, MatchResult* out) {
+  constexpr uint32_t kPilots = 0x228, kPilotSize = 0x1EB4, kAcName = 0x40, kNoAc = 0x80, kAc = 0xA0;
+  constexpr uint32_t kKinds = 0x87CA8B9C, kKindCount = 0x27, kParts = 0x20, kPartName = 0x10;
+  const uint32_t record = match + kPilots + pilot * kPilotSize;
+  if (base[record + kNoAc]) return;
+  for (uint32_t i = 0; i < 23; ++i) {
+    const uint32_t c = (uint32_t(base[record + kAcName + 2 * i]) << 8) | base[record + kAcName + 2 * i + 1];
+    if (!c) break;
+    out->schematic.push_back(c >= 32 && c < 127 ? char(c) : '?');
+  }
+  static uint32_t ac = 0;
+  if (!ac) ac = REX_KERNEL_MEMORY()->SystemHeapAlloc(0x800);
+  const Ac4KeepRegisters keep(ctx);
+  ctx.r3.u64 = ac;
+  sub_823D25B0(ctx, base);
+  ctx = keep.saved;
+  ctx.r3.u64 = ac;
+  ctx.r4.u64 = record + kAc;
+  sub_823D4680(ctx, base);
+  for (uint32_t i = 0; i < kKindCount; ++i) {
+    ctx = keep.saved;
+    ctx.r3.u64 = ac + kParts;
+    ctx.r4.u64 = base[kKinds + i];
+    sub_823D1E18(ctx, base);
+    const uint32_t part = ctx.r3.u32 ? Load32(base, ctx.r3.u32) : 0;  // (0: nothing there)
+    if (!part) continue;
+    std::string name;
+    for (uint32_t c = part + kPartName; name.size() < 32 && base[c]; ++c) name.push_back(base[c] >= 32 && base[c] < 127 ? char(base[c]) : '?');
+    if (!name.empty() && std::find(out->parts.begin(), out->parts.end(), name) == out->parts.end()) out->parts.push_back(name);  // (two of a kind: once)
+  }
+  ctx = keep.saved;
+}
+
 // (online: false: a SYSTEM LINK or split-screen match, only logged, with ac4_log_state: the multiplayer tests read its result too)
-void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t results, bool online) {
+void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t results, uint32_t match, bool online) {
   const uint32_t players = Load32(base, results);
   if (!online && (players < 2 || players > 8)) {
     REXLOG_INFO("[ac4] match over (SYSTEM LINK or split screen: nothing reported)");
@@ -769,20 +1152,29 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
     REXLOG_INFO("[ac4] online: match over without a result (code {}): nothing reported", code);
     return;
   }
-  const int32_t ap = std::clamp(int32_t(Load32(base, mine + 4)), 0, 999999);
-  if (players != 2) {  // (a match of more: only 1 VS 1 is reported to the server. This copy's own result, for the tests)
-    REXLOG_INFO("[ac4] match over ({}, {} players: nothing reported): slot {}: {}, AP {}, {} s", online ? "ONLINE" : "SYSTEM LINK", players, slot, kOutcomes[code], ap,
-                int(std::clamp(std::bit_cast<float>(Load32(base, results + kResultTime)), 0.0f, 86400.0f)));
-    return;
-  }
-  const int32_t other_ap = int32_t(Load32(base, results + kResultSlots + (1 - slot) * kResultSize + 4));
-  const uint32_t kills = other_ap <= 0 && ap > 0 ? 1 : 0;
   const float time = std::bit_cast<float>(Load32(base, results + kResultTime));
-  const uint32_t seconds = time > 0.0f ? uint32_t(std::min(time, 86400.0f)) : 0;
+  MatchResult result;
+  result.outcome = kOutcomes[code];
+  result.players = players;
+  result.ap = uint32_t(std::clamp(int32_t(Load32(base, mine + 4)), 0, 999999));
+  result.seconds = time > 0.0f ? uint32_t(std::min(time, 86400.0f)) : 0;
+  result.deaths = result.ap == 0 ? 1 : 0;
+  if (players == 2) {
+    const int32_t other_ap = int32_t(Load32(base, results + kResultSlots + (1 - slot) * kResultSize + 4));
+    result.kills = other_ap <= 0 && result.ap > 0 ? 1 : 0;
+  } else {
+    result.kills = uint32_t(std::clamp(int32_t(Load32(base, mine + 16)), 0, int32_t(players) - 1));
+  }
+  result.shots = g_shots.fired;
+  WhatWasFlown(ctx, base, match, slot, &result);
+  std::string parts;
+  for (const std::string& one : result.parts) parts += (parts.empty() ? "" : ", ") + one;
   REXLOG_INFO("[ac4] {}: slot {} of {}: {}, AP {}, {} destroyed, {} s", online ? "online: match over" : "match over (SYSTEM LINK or split screen: nothing reported)",
-              slot, players, kOutcomes[code], ap, kills, seconds);
+              slot, players, result.outcome, result.ap, result.kills, result.seconds);
+  REXLOG_INFO("[ac4] match over: flown '{}', {} shots, {} parts: {}", result.schematic, result.shots, result.parts.size(), parts);
   if (!online) return;
-  ReportResult(kOutcomes[code], seconds, uint32_t(ap), kills, ap == 0 ? 1 : 0);
+  ReportResult(result);
+  if (g_ranked.load()) g_notice = 1;
 }
 }  // namespace
 
@@ -831,9 +1223,35 @@ REX_HOOK_RAW(sub_824BED28) {
 }
 
 REX_HOOK_RAW(sub_8232ACA8) {
-  if (const bool online = REXCVAR_GET(ac4_online) && g_active.load(); online || REXCVAR_GET(ac4_log_state)) ReportGameResult(ctx, base, ctx.r3.u32, ctx.r4.u32, online);
+  if (const bool online = REXCVAR_GET(ac4_online) && g_active.load(); online || REXCVAR_GET(ac4_log_state)) ReportGameResult(ctx, base, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, online);
   else REXLOG_INFO("[ac4] match over (SYSTEM LINK or split screen: nothing reported)");  // (what the tests wait for)
   __imp__sub_8232ACA8(ctx, base);
+}
+
+REX_HOOK_RAW(sub_822720A0) {
+  g_shots.on_show = ctx.r3.u32;
+  __imp__sub_822720A0(ctx, base);
+}
+REX_HOOK_RAW(sub_823C5DF8) {
+  const uint32_t weapon = ctx.r4.u32;
+  if (!g_shots.playing) {
+    const uint32_t on_show = g_shots.on_show;
+    g_shots = {};
+    g_shots.on_show = g_shots.own = on_show;
+    g_shots.playing = true;
+  }
+  if (g_shots.own == g_shots.on_show) {
+    ShotsFired::Weapon& w = g_shots.weapons[base[weapon + 0x49] & 31];
+    const int32_t left = int32_t(Load32(base, weapon + 0x10)), most = int32_t(Load32(base, weapon + 0x18));
+    if (w.known && w.most == most && left < w.left) {
+      g_shots.fired += uint32_t(w.left - left);
+      if (REXCVAR_GET(ac4_log_state))
+        REXLOG_INFO("[ac4] state: shot {} (weapon {}: {} left, before {}; of {}, {} and {})", g_shots.fired, base[weapon + 0x49], left, w.left, most,
+                    Load32(base, weapon + 0x14), Load32(base, weapon + 0x1C));
+    }
+    w = {true, left, most};
+  }
+  __imp__sub_823C5DF8(ctx, base);
 }
 
 // The text table lookup (table, id) -> UTF-16 string. The menus' texts are one table, the messages' another with ids of its own (10120
@@ -858,7 +1276,7 @@ REX_HOOK_RAW(sub_8249C270) {
   if (id == kTextOnline) slot = 0, text = u"ONLINE";
   else if (id == kTextOnlineHelp) slot = 1, text = u"Connect to a match over the internet\nby typing the host's IP address";
   else if (id == 10323 && g_in_live.load()) slot = 4, text = u"Show the pilots' ranking from the matchmaking server.";
-  else if (id == 10320 && g_in_live.load()) slot = 3, text = u"Not available: this needs Xbox Live.";  // (RANKED MATCH)
+  else if (id == 10320 && g_in_live.load()) slot = 3, text = u"The server finds opponents of about your rating.\nThe result counts for the leaderboards.";  // (RANKED MATCH)
   else if (id == kTextSystemLinkMatch && g_active.load()) slot = 2, text = u"ONLINE MATCH";
   // (the game asks to choose a friend, for the Xbox guide's list: here the trade is on the server's list, and somebody comes from there)
   else if (id == 12125 && g_active.load() && g_trade.load()) slot = 5, text = u"Your trade is on the server's list.\nWaiting for a pilot to trade with...";
@@ -869,11 +1287,11 @@ REX_HOOK_RAW(sub_8249C270) {
 // 0 = the MULTIPLAYER menu, 1 = the Xbox Live menu, 2 = the second menu: PLAYER MATCH (QUICK / CUSTOM / CREATE MATCH) with the scene's
 // flag at +0x1B0 clear, SYSTEM LINK (ENTER / CREATE MATCH) with it set.
 std::atomic<uint32_t> g_scene{0};
-std::atomic<uint32_t> g_container{0};  // MatchSelectScene: holds the match-select page scene and the game's ranking scene
 constexpr uint32_t kPageWord = 0x30D3C, kSystemLinkFlag = 0x1B0;
 // 8 = the lobby, 9 = the lobby after READY (the host's START; the word at +0x1B0 becomes 1 as the match begins). The match's RULES: 0 = 1 VS 1,
 // 1 = TEAM MATCH 4, 2 = TEAM MATCH 8, set by OK of CREATE MATCH; the lobby cannot change them. (Watched, 2026-12-21.)
 constexpr uint32_t kLobbyPage = 8, kReadyPage = 9, kRulesWord = 0x30D14;
+constexpr uint32_t kCreatePage = 6, kPageRules = 0x30D48;  // (CREATE MATCH: the conditions on the page are at +0x30D40; its OK copies them to +0x30D0C)
 constexpr uint32_t kMembers = 0x21698;  // the lobby's member list, eight places (sub_824C5268 counts who is in it)
 constexpr uint32_t kRankedId = 0x1B6C, kTradeId = 0x1B6E, kLeaderboardsId = 0x1B6F;      // the Xbox Live menu (PLAYER MATCH is 0x1B6D)
 constexpr uint32_t kQuickId = 0x1B7A, kCustomId = 0x1B76, kCreateId = 0x1B77;           // PLAYER MATCH
@@ -899,32 +1317,17 @@ bool Ac4OnlineButton(uint8_t* base, uint32_t dialog, uint32_t id) {
     return false;
   }
   const uint32_t page = Load32(base, scene + kPageWord);
-  // The Xbox Live menu: RANKED MATCH needs Xbox Live, PLAYER MATCH is the game's own page.
+  // The Xbox Live menu: RANKED MATCH, TRADE and LEADERBOARDS go through the server, PLAYER MATCH is the game's own page (its buttons are taken over below).
   if (g_in_live.load() && page == 1 && (id == kRankedId || id == kTradeId || id == kLeaderboardsId) && FindButton(base, dialog, id)) {
-    if (id == kLeaderboardsId && REXCVAR_GET(ac4_native_board) && g_container.load()) {
-      REXLOG_INFO("[ac4] online: LEADERBOARDS pressed: the game's own ranking scene");
-      // Fetch the ranking first, off the game thread; the scene opens from it (a server that does not answer shows our own list with the note).
-      std::thread([]() {
-        std::string server = REXCVAR_GET(ac4_online_server);
-        if (server.empty()) server = LoadLast().server;
-        if (!Trim(server).empty()) {
-          const HttpReply r = Http("GET", ServerBase(server), "/v1/leaderboard?limit=100", "", "");
-          if (r.status == 200) {
-            std::vector<Ac4BoardRow> rows = ParseBoard(r.body);
-            REXLOG_INFO("[ac4] online: the ranking: {} rows from {}", rows.size(), ServerBase(server));
-            { std::lock_guard<std::mutex> lk(g_native_rows_mutex); g_native_rows = std::move(rows); }
-            g_pending = 5;
-            return;
-          }
-        }
-        REXLOG_INFO("[ac4] online: the ranking did not load: our own list instead");
-        ShowBoard();
-      }).detach();
-      return true;
-    }
     if (id == kLeaderboardsId) {
       REXLOG_INFO("[ac4] online: LEADERBOARDS pressed");
-      ShowBoard();
+      ChooseBoard();
+      return true;
+    }
+    if (id == kRankedId) {
+      REXLOG_INFO("[ac4] online: RANKED MATCH pressed");
+      g_trade = false;
+      AskRanked("");
       return true;
     }
     if (id == kTradeId) {
@@ -1113,7 +1516,7 @@ REX_HOOK_RAW(sub_82386490) {
     }
     if (!name.empty()) {
       REXLOG_INFO("[ac4] online: the ranking: row {} chosen, rank {}, {}", row, rank, name);
-      ShowPilot(name, -1, rank);
+      ShowPilot(name, -1, rank, g_native_multi.load());
       ctx.r3.u64 = 1;
       return;
     }
@@ -1327,7 +1730,30 @@ static void ListTheRoom(PPCContext& ctx, uint8_t* base, uint32_t scene) {
   }
   if (!r) return;
   const uint32_t rules = Load32(base, scene + kRulesWord);
-  ListOnServer(*r, rules == 1 ? 4 : rules == 2 ? 8 : 2, false);
+  std::string ticket;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    ticket.swap(g_ticket);
+  }
+  ListOnServer(*r, rules == 1 ? 4 : rules == 2 ? 8 : 2, false, ticket);
+}
+
+// What a ranked match has to say to its player, once they are in the lobby.
+static void SayNotice(uint8_t* base, uint32_t scene) {
+  if (!g_notice.load() || Ac4InGameplay() || Ac4KeyboardActive()) return;
+  if (!g_active.load()) {  // (they have left)
+    g_notice = 0;
+    return;
+  }
+  if (Load32(base, scene + kPageWord) != kLobbyPage || Load32(base, scene + kSystemLinkFlag) != 0) return;
+  const int what = g_notice.exchange(0);
+  Ac4ListScreen screen;
+  screen.title = "RANKED MATCH";
+  screen.refresh = false;
+  screen.nothing = what == 1 ? "This match is over. For the next one, leave the lobby and choose RANKED MATCH again."
+                             : "Your opponents are gone. Leave the lobby and choose RANKED MATCH again.";
+  REXLOG_INFO("[ac4] online: ranked: {}", screen.nothing);
+  if (!Ac4ListRequest(std::move(screen), [](int) {})) g_notice = what;
 }
 
 // ---- TRADE ----
@@ -1367,7 +1793,7 @@ static void ListTheTrade(PPCContext& ctx, uint8_t* base) {
     std::lock_guard<std::mutex> lock(g_mutex);
     r.swap(g_to_list);
   }
-  if (r) ListOnServer(*r, 2, true);
+  if (r) ListOnServer(*r, 2, true, "");
 }
 
 // How many schematics and images this pilot has, for the log (the tests see by it that a trade was saved).
@@ -1535,9 +1961,11 @@ REX_HOOK_RAW(sub_82325128) {
 REX_EXTERN(sub_82327EC8);  // the match-select scene: end the network (scene)
 // Called from the pad read on the game thread: carries out what a press asked for once the screen is ready.
 void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
+  if (!Ac4InGameplay()) g_shots.playing = false;
   const uint32_t scene = g_scene.load();
   if (!scene) return;
   ListTheRoom(ctx, base, scene);
+  SayNotice(base, scene);
   SayTheMembers(ctx, base, scene);
   ListTheTrade(ctx, base);
   static uint32_t last_page = 0xFFFFFFFF, last_flag = 0xFFFFFFFF;
@@ -1656,6 +2084,23 @@ void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
     REXLOG_INFO("[ac4] online: went to the Xbox Live menu");
     return;
   }
+  if (pending == 7) {  // hosting a ranked match: CREATE MATCH's page is up, gets the RULES for its pilots, and OK
+    if (page != kCreatePage || flag != 0) {
+      constexpr int kPatience = 1800;  // (about half a minute)
+      if (++wait < kPatience) return;
+      REXLOG_WARN("[ac4] online: ranked: CREATE MATCH's page did not come up (page {}, flag {})", page, flag);
+      g_pending = 0;
+      return;
+    }
+    g_pending = 0;
+    const int pilots = g_ranked_pilots.load();
+    Store32(base, scene + kPageRules, pilots == 8 ? 2 : pilots == 4 ? 1 : 0);
+    ctx.r3.u64 = scene;
+    ctx.lr = 0;
+    sub_82327AB8(ctx, base);
+    REXLOG_INFO("[ac4] online: ranked: the room for {} is being made", pilots);
+    return;
+  }
   // 3 = search, 4 = host: the game's own Xbox Live buttons would start Xbox Live sessions, so the player's path to the working ones is
   // taken for them: back to the MULTIPLAYER menu (the scene asked for page 0), SYSTEM LINK pressed, and then ENTER MATCH or CREATE MATCH.
   // 6 = open a trade: the same path, and from the SYSTEM LINK menu the scene is asked for the trade screen, which opens its room itself.
@@ -1705,7 +2150,8 @@ void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
     }
     const uint32_t id = pending == 3 ? kEnterMatchId : kCreateMatchId;
     step = 0;
-    g_pending = 0;
+    wait = 0;
+    g_pending = pending == 4 && g_ranked.load() ? 7 : 0;
     g_pressing = true;
     ctx.r3.u64 = match_dialog;
     ctx.r4.u64 = id;

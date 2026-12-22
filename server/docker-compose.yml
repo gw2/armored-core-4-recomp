@@ -12,6 +12,14 @@ services:
       - "${AC4_HTTPS_PORT:-443}:8080/udp"
     environment:
       AC4_TRUST_PROXY: "1"
+      # The list of servers in the games (README: "The list of servers"):
+      AC4_HTTPS: ${AC4_HTTPS:-}
+      AC4_HTTPS_PORT: ${AC4_HTTPS_PORT:-443}
+      AC4_DUCKDNS_NAME: ${AC4_DUCKDNS_NAME:-}
+      AC4_ADDRESS: ${AC4_ADDRESS:-}
+      AC4_SERVER_NAME: ${AC4_SERVER_NAME:-}
+      AC4_DIRECTORY: ${AC4_DIRECTORY:-}
+      AC4_KEEP_LIST: ${AC4_KEEP_LIST:-}
     volumes:
       - ac4-data:/data
     read_only: true

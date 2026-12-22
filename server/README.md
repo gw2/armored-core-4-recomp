@@ -53,6 +53,21 @@ certificate has a new fingerprint, and every player has to type that behind the 
 The server itself is not reachable from outside the containers: everything goes through Caddy, which tells it each player's
 address (`AC4_TRUST_PROXY=1`).
 
+## The list of servers
+
+The games show a list of servers, with the ping to each, so that players find yours without being told its address. One server keeps
+that list; yours registers there by itself once a minute, and is off the list three minutes after it stops. The list only takes servers
+that answer at their address over HTTPS, so yours has to be reachable from the internet. A self-signed one is listed with its fingerprint.
+
+| In `.env` | Default | What it does |
+|---|---|---|
+| `AC4_SERVER_NAME` | the address | The name players see: up to 32 letters, digits, spaces and `. _ -` |
+| `AC4_DIRECTORY` | `acmp.duckdns.org` | The server that keeps the list. `none`: this server stays off it, and only who knows its address finds it |
+| `AC4_ADDRESS` | the DuckDNS name, or the address it registers from | The address players type, if it is another (`name` or `name:port`) |
+| `AC4_KEEP_LIST` | off | `1`: this server keeps a list itself, for games and servers that are pointed at it |
+
+`docker compose logs ac4-server` says whether it is listed.
+
 ## Running it without Docker
 
 Python 3.10 or later, [Caddy](https://caddyserver.com/) 2.11 or later and, for a self-signed certificate, openssl. Three programs, each in a
@@ -116,8 +131,12 @@ The server protects itself and its players with a few fixed limits:
 - The match list is only shown to registered players, and without the hosts' addresses. Players who search for rooms are told each
   host's address by the server, to connect directly, and the host theirs: whoever plays directly with somebody sees their IP address.
   Players who join one room never see each other's.
+- Only RANKED MATCH counts for the leaderboards: one for matches of two pilots, one for larger ones. The server puts its players together
+  by rating, and nobody can choose an opponent, see the match in the list or join it. Every match counts in the pilots' statistics.
+- A private room is in the list, but its host's game gets a password for it from the server, made for that room alone, and only who
+  types it gets in. One address may try 6 passwords a minute.
 - A result is refused if it claims a longer battle than the time since the
-  match was listed, more than 99 kills or deaths, or more than 99999 AP, and a
+  match was listed, more kills, deaths or AP than the game allows, or more than 100000 shots, and a
   round whose pilots report more kills than deaths between them is not
   counted.
 - A result counts when the players' reports agree. Two players who agree to

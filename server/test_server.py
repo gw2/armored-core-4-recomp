@@ -1,12 +1,12 @@
 """Tests for ac4_server.py: python -I server/test_server.py (starts a server on a free port)."""
 import http.client, json, os, socket, sqlite3, sys, tempfile, threading, time, unittest, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(__file__))
-import ac4_server
+import ac4_directory, ac4_server
 
 
 def sealed(method, path, body):
     """What a game that seals its matches sends (older games are refused: test_an_old_game_is_told_to_update)."""
-    if method == "POST" and path in ("/v1/matches", "/v1/relay") and isinstance(body, dict) and "sealed" not in body:
+    if method == "POST" and path in ("/v1/matches", "/v1/relay", "/v1/ranked") and isinstance(body, dict) and "sealed" not in body:
         return dict(body, sealed=2)
     return body
 
@@ -138,10 +138,8 @@ class ServerTest(unittest.TestCase):
 
     def test_results_counted_only_when_both_agree(self):
         ha, ka = self.player("Alpha"); hb, kb = self.player("Bravo"); _, kc = self.player("Outsider")
-        _, m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)
-        mid = m["id"]
+        mid, _ = self.ranked([ka, kb])
         self.assertEqual(call(self.base, "POST", f"/v1/matches/{mid}/result", {"outcome": "win"}, kc)[0], 404)   # not in the match
-        self.assertEqual(call(self.base, "POST", f"/v1/matches/{mid}/join", None, kb)[0], 200)
         self.assertEqual(call(self.base, "GET", "/v1/leaderboard")[1], [])
         c, r = call(self.base, "POST", f"/v1/matches/{mid}/result", {"outcome": "win"}, ka)
         self.assertEqual(r["status"], "waiting for the other player")
@@ -155,9 +153,8 @@ class ServerTest(unittest.TestCase):
 
     def test_statistics_and_draws(self):
         _, ka = self.player("Alpha"); _, kb = self.player("Bravo")
-        for round_, (oa, ob) in enumerate([("win", "loss"), ("draw", "draw")]):
-            m = call(self.base, "POST", "/v1/matches", {"port": 5003 + round_}, ka)[1]["id"]
-            call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+        for oa, ob in (("win", "loss"), ("draw", "draw")):
+            m, _ = self.ranked([ka, kb])
             self.store.matches[m]["listed"] -= 300                                    # (long enough ago for the match to have been played)
             call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": oa, "kills": 1, "deaths": 0, "seconds": 90, "ap": 12000}, ka)
             r = call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": ob, "kills": 0, "deaths": 1, "seconds": 90, "ap": "x"}, kb)[1]
@@ -166,6 +163,18 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((a["name"], a["battles"], a["wins"], a["draws"], a["kills"], a["seconds"], a["best_ap"]), ("Alpha", 2, 1, 1, 2, 180, 12000))
         self.assertEqual((b["name"], b["battles"], b["losses"], b["draws"], b["deaths"], b["best_ap"]), ("Bravo", 2, 1, 1, 2, 0))
         self.assertEqual(a["rating"], 1012)   # the draw changed nothing
+
+    def test_a_name_with_a_space_has_its_page(self):
+        _, ka = self.player("Heero Yuy"); _, kb = self.player("Bravo")
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
+        call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+        self.store.matches[m]["listed"] -= 300
+        call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": "win", "kills": 1, "shots": 12}, ka)
+        call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": "loss", "deaths": 1}, kb)
+        c, p = call(self.base, "GET", "/v1/pilots/Heero%20Yuy?limit=4")
+        self.assertEqual((c, p.get("name"), p.get("wins")), (200, "Heero Yuy", 1))
+        c, p = call(self.base, "GET", "/v1/pilots/Heero%20Yuy/statistics")
+        self.assertEqual((c, p.get("name"), p.get("shots")), (200, "Heero Yuy", 12))
 
     def test_pilot_profile_and_history(self):
         _, ka = self.player("Alpha"); _, kb = self.player("Bravo")
@@ -201,12 +210,12 @@ class ServerTest(unittest.TestCase):
     def test_games_are_apart(self):
         _, ka = self.player("Alpha"); _, kb = self.player("Bravo")
         four = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
-        answer = call(self.base, "POST", "/v1/matches", {"port": 5004, "game": "acfa"}, ka)[1]["id"]
+        open_ = call(self.base, "POST", "/v1/matches", {"port": 5004, "game": "acfa"}, ka)[1]["id"]
         self.assertEqual([m["id"] for m in self.listed()[1]], [four])      # (no game named: Armored Core 4)
-        self.assertEqual([m["id"] for m in self.listed("?game=acfa")[1]], [answer])
+        self.assertEqual([m["id"] for m in self.listed("?game=acfa")[1]], [open_])
         self.assertEqual(self.listed("?game=other")[0], 400)
         self.assertEqual(call(self.base, "POST", "/v1/matches", {"port": 5003, "game": "other"}, ka)[0], 400)
-        call(self.base, "POST", f"/v1/matches/{answer}/join", None, kb)
+        answer, _ = self.ranked([ka, kb], game="acfa")
         self.result(answer, ka, "win"); self.assertEqual(self.result(answer, kb, "loss"), "counted")
         self.assertEqual(call(self.base, "GET", "/v1/leaderboard")[1], [])
         self.assertEqual([b["name"] for b in call(self.base, "GET", "/v1/leaderboard?game=acfa")[1]], ["Alpha", "Bravo"])
@@ -234,8 +243,9 @@ class ServerTest(unittest.TestCase):
         self.result(m, ka, "win"); self.store.matches[m]["round_at"] -= 1000
         self.assertEqual(self.result(m, kb, "loss"), "waiting for the other player")
         self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/join", None, kc)[0], 200)   # somebody else may take the place
-        board = {b["name"]: (b["wins"], b["losses"], b["draws"]) for b in call(self.base, "GET", "/v1/leaderboard?game=acfa")[1]}
-        self.assertEqual(board, {"Alpha": (1, 1, 1), "Bravo": (1, 1, 1)})
+        for name in ("Alpha", "Bravo"):
+            p = call(self.base, "GET", "/v1/pilots/%s?game=acfa" % name)[1]
+            self.assertEqual((p["wins"], p["losses"], p["draws"]), (1, 1, 1))
 
     def test_more_than_two_pilots(self):
         keys = {n: self.player(n)[1] for n in ("A", "B", "C", "D")}
@@ -245,15 +255,14 @@ class ServerTest(unittest.TestCase):
         def round_(**outcomes):
             return [self.result(m, keys[n], o, players=len(outcomes)) for n, o in outcomes.items()][-1]
         self.assertEqual(round_(A="win", B="win", C="loss", D="loss"), "counted")
-        ratings = lambda: {b["name"]: b["rating"] for b in call(self.base, "GET", "/v1/leaderboard?game=acfa")[1]}
-        self.assertEqual(ratings(), {"A": 1012, "B": 1012, "C": 988, "D": 988})
+        self.assertEqual((self.board(game="acfa"), self.board("multi", "acfa")), ({}, {}))       # (not ranked)
         self.assertEqual(call(self.base, "GET", "/v1/pilots/A?game=acfa")[1]["recent"][0]["opponent"], "C +1")
         self.assertEqual(round_(A="win", B="loss", C="loss"), "counted")
-        self.assertEqual(sum(ratings().values()), 4000)
+        self.assertEqual(call(self.base, "GET", "/v1/pilots/A?game=acfa")[1]["wins"], 2)
         self.assertEqual(round_(A="win", B="draw", C="loss"), "disagreement: not counted")
         self.assertEqual(round_(A="loss", B="loss", C="loss"), "disagreement: not counted")
 
-    def test_old_database_keeps_its_ranking(self):
+    def test_old_database_keeps_its_totals(self):
         path = os.path.join(self.tmp.name, "old.db")
         db = sqlite3.connect(path)
         db.executescript("""
@@ -269,7 +278,9 @@ class ServerTest(unittest.TestCase):
         db.commit(); db.close()
         for _ in range(2):                                                 # (the second start finds it already upgraded)
             store = ac4_server.Store(path)
-            self.assertEqual([(b["name"], b["rating"], b["best_ap"]) for b in store.leaderboard(10, "ac4")], [("Alpha", 1012, 45670)])
+            self.assertEqual(store.leaderboard(10, "ac4"), [])             # (only ranked matches count there, and there were none)
+            p = store.profile("Alpha", 5, "ac4")
+            self.assertEqual((p["wins"], p["rating"], p["best_ap"]), (1, 1000, 45670))
             self.assertEqual(store.profile("Alpha", 5, "ac4")["recent"][0]["opponent"], "Bravo")
             self.assertEqual(store.leaderboard(10, "acfa"), [])
             store.db.close()
@@ -419,14 +430,166 @@ class ServerTest(unittest.TestCase):
         """Each game's own limits: the most counts, one more does not."""
         for game, kills, ap in (("ac4", 1, 53660), ("acfa", 99, 59178)):
             _, ka = self.player("Alpha " + game); _, kb = self.player("Bravo " + game)
-            m = call(self.base, "POST", "/v1/matches", {"port": 5003, "game": game}, ka)[1]["id"]
-            call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+            m, _ = self.ranked([ka, kb], game=game)
             for lie in ({"kills": kills + 1}, {"deaths": kills + 1}, {"ap": ap + 1}):
                 self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/result", dict(lie, outcome="win"), ka)[0], 400, (game, lie))
             self.result(m, ka, "win", kills=kills, ap=ap)
             self.assertEqual(self.result(m, kb, "loss", deaths=kills), "counted")
             top = call(self.base, "GET", "/v1/leaderboard?game=" + game)[1][0]
             self.assertEqual((top["kills"], top["best_ap"]), (kills, ap))
+
+    # -- ranked matches --
+    def ranked(self, keys, size=2, **more):
+        """Puts players together through the queue; returns (match id, their keys, the host's first)."""
+        tickets = [(k, call(self.base, "POST", "/v1/ranked", dict(more, size=size), k)[1]["ticket"]) for k in keys]
+        ask = lambda: {k: call(self.base, "GET", "/v1/ranked/" + t, None, k)[1] for k, t in tickets}
+        ask()
+        states = ask()
+        host, = [(k, t) for k, t in tickets if states[k]["state"] == "host"]
+        self.assertEqual(sum(1 for s in states.values() if s["state"] == "wait"), size - 1)      # (the host has not listed it yet)
+        c, m = call(self.base, "POST", "/v1/matches", dict(more, port=5003, relay=True, ranked=host[1]), host[0])
+        self.assertEqual(c, 201)
+        for k, s in ask().items():
+            if k != host[0]:
+                self.assertEqual((s["state"], s["id"], len(s["key"])), ("join", m["id"], 64))
+                self.assertEqual(call(self.base, "POST", "/v1/matches/%s/join" % m["id"], None, k)[0], 200)
+        return m["id"], [host[0]] + [k for k in keys if k != host[0]]
+
+    def board(self, board="duel", game="ac4"):
+        return {b["name"]: b["rating"] for b in call(self.base, "GET", "/v1/leaderboard?board=%s&game=%s" % (board, game))[1]}
+
+    def test_only_ranked_matches_are_on_the_leaderboard(self):
+        ka, kb, kc = (self.player(n)[1] for n in ("Alpha", "Bravo", "Charlie"))
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
+        call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+        self.result(m, ka, "win")
+        self.assertEqual(self.result(m, kb, "loss"), "counted")
+        self.assertEqual(self.board(), {})
+        self.assertEqual(call(self.base, "GET", "/v1/pilots/Alpha")[1]["wins"], 1)
+        m, _ = self.ranked([ka, kb])
+        self.assertEqual(self.listed()[1], [])                                                   # nobody else sees it or gets in
+        self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/join", None, kc)[0], 403)
+        self.assertEqual(self.result(m, ka, "win"), "waiting for the other player")
+        self.assertEqual(self.result(m, kb, "loss"), "counted")
+        self.assertEqual(self.result(m, kb, "loss"), "already counted")
+        self.assertEqual((self.board(), self.board("multi")), ({"Alpha": 1012, "Bravo": 988}, {}))
+        self.assertEqual(call(self.base, "GET", "/v1/leaderboard?board=x")[0], 400)
+
+    def test_ranked_matches_of_more_have_their_own_leaderboard(self):
+        names = ("A", "B", "C", "D")
+        keys = [self.player(n)[1] for n in names]
+        m, _ = self.ranked(keys, 4, game="acfa")
+        for k, o in zip(keys, ("win", "win", "loss", "loss")):
+            status = self.result(m, k, o)
+        self.assertEqual(status, "counted")
+        self.assertEqual((self.board(game="acfa"), self.board("multi", "acfa")), ({}, dict(zip(names, (1012, 1012, 988, 988)))))
+
+    def test_who_is_put_together(self):
+        ka, kb, kc = (self.player(n)[1] for n in ("Alpha", "Bravo", "Charlie"))
+
+        def wait(k, **b):
+            return call(self.base, "POST", "/v1/ranked", dict({"size": 2}, **b), k)[1]["ticket"]
+
+        def state(k, t):
+            return call(self.base, "GET", "/v1/ranked/" + t, None, k)
+        for b in ({"size": 3}, {"size": True}, {"size": 2, "game": "x"}, {}):
+            self.assertEqual(call(self.base, "POST", "/v1/ranked", b, ka)[0], 400, b)
+        self.assertEqual(call(self.base, "POST", "/v1/ranked", {"size": 2, "sealed": 1}, ka)[0], 426)
+        a, b = wait(ka, version="1.60"), wait(kb, version="1.50")
+        self.assertEqual([state(ka, a)[1], state(kb, b)[1]], [{"state": "wait"}] * 2)            # another regulation
+        b2 = wait(kb, version="1.60")
+        self.assertEqual(state(kb, b)[0], 404)                                                   # (the last one asked for counts)
+        self.assertEqual(state(kc, a)[0], 404)                                                   # somebody else's ticket
+        self.store.queue.waiting[b2]["rating"] = 1500
+        self.assertEqual(state(ka, a)[1], {"state": "wait"})                                     # too far apart, for now
+        self.store.queue.waiting[a]["since"] -= 60
+        self.assertEqual(state(ka, a)[1], {"state": "host"})
+        self.assertEqual(call(self.base, "POST", "/v1/matches", {"port": 1, "ranked": b2}, kb)[0], 403)   # not the host
+        self.assertEqual(call(self.base, "DELETE", "/v1/ranked/" + a, None, ka)[0], 200)         # the host goes: the other waits on
+        self.assertEqual(state(kb, b2)[1], {"state": "wait"})
+        self.store.queue.waiting[b2]["heard"] -= 100                                             # Bravo's game is gone
+        c = wait(kc, version="1.60")
+        self.assertEqual(state(kc, c)[1], {"state": "wait"})
+        self.assertEqual(state(kb, b2)[0], 404)
+
+    def test_a_host_that_never_lists(self):
+        ka, kb = (self.player(n)[1] for n in ("Alpha", "Bravo"))
+        a, b = (call(self.base, "POST", "/v1/ranked", {"size": 2}, k)[1]["ticket"] for k in (ka, kb))
+        self.assertEqual(call(self.base, "GET", "/v1/ranked/" + a, None, ka)[1], {"state": "host"})
+        self.store.queue.waiting[a]["group"].since -= 1000
+        self.assertEqual(call(self.base, "GET", "/v1/ranked/" + b, None, kb)[1], {"state": "wait"})
+        self.assertEqual(call(self.base, "GET", "/v1/ranked/" + a, None, ka)[0], 404)
+
+    def test_statistics(self):
+        ka, kb = (self.player(n)[1] for n in ("Alpha", "Bravo"))
+        for ap, parts in ((10000, ["HEAD-1", "CORE", "CORE", "", 5, 'x"{}']), (20001, ["HEAD-2", "CORE"])):
+            m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
+            call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+            self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": "win", "shots": 100001}, ka)[0], 400)
+            self.result(m, ka, "win", kills=1, ap=ap, shots=70, parts=parts, schematic="Mine")
+            self.assertEqual(self.result(m, kb, "loss", deaths=1, shots=5, parts="x", schematic=["y"]), "counted")
+        s = call(self.base, "GET", "/v1/pilots/alpha/statistics")[1]
+        self.assertEqual(s, {"name": "Alpha", "battles": 2, "wins": 2, "losses": 0, "draws": 0, "kills": 2, "deaths": 0, "shots": 140, "average_ap": 15000,
+                             "parts": [{"name": "CORE", "count": 2}, {"name": "HEAD-1", "count": 1}, {"name": "HEAD-2", "count": 1}, {"name": "x", "count": 1}],
+                             "schematics": [{"name": "Mine", "count": 2}]})
+        s = call(self.base, "GET", "/v1/pilots/Bravo/statistics")[1]
+        self.assertEqual((s["deaths"], s["shots"], s["average_ap"], s["parts"], s["schematics"]), (2, 10, 0, [], []))
+        self.assertEqual(call(self.base, "GET", "/v1/pilots/Nobody/statistics")[0], 404)
+
+    # -- private rooms --
+    def test_private_room(self):
+        kh, kj, ko = (self.player(n)[1] for n in ("Host", "Joiner", "Other"))
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003, "relay": True, "private": True, "rematch": True}, kh)[1]
+        path = "/v1/matches/%s/join" % m["id"]
+        self.assertRegex(m["password"], "^[A-Z2-9]{6}$")
+        self.assertEqual(self.listed()[1], [])                                                   # (a game that knows no private rooms)
+        room, = self.listed("?private=1")[1]
+        self.assertEqual((room["id"], room["private"]), (m["id"], True))
+        self.assertNotIn("key", room)
+        self.assertNotIn(m["password"], json.dumps(room))
+        self.assertEqual(call(self.base, "POST", path, {"password": m["password"].lower()}, kj)[1]["key"],
+                         self.srv.relay.match_key(m["id"], self.store.auth(kj)[0]).hex())
+        for wrong in (None, "", 5, "AAAAA1", "\u00e9"):
+            c, r = call(self.base, "POST", path, {"password": wrong}, ko)
+            self.assertEqual(c, 403, wrong)
+            self.assertNotIn("key", r)
+        self.assertEqual(call(self.base, "POST", path, {"password": m["password"]}, ko)[0], 429)  # (guessing is slow)
+        self.assertNotIn("password", call(self.base, "POST", "/v1/matches", {"port": 5004}, kh)[1])
+
+    # -- the list of servers --
+    def test_list_of_servers(self):
+        there = {("one.example.org", 443): ({"name": "One <b>", "listed": True}, ""), ("8.8.4.4", 8444): ({"name": "", "listed": True}, "ab" * 32),
+                 ("shy.example.org", 443): ({"name": "Shy", "listed": False}, "")}
+        d = ac4_directory.Directory(("main.example.org:8444", "Main"), ask=lambda h, p: there.get((h, p)))
+        srv, store = ac4_server.serve(0, os.path.join(self.tmp.name, "l.db"), host="127.0.0.1", directory=d)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+        try:
+            codes = [call(base, "POST", "/v1/servers", b)[0] for b in (
+                {"address": "ONE.example.org"}, {"address": "8.8.4.4:8444"}, {"address": "shy.example.org"}, {"address": "gone.example.org"},
+                {"address": "localhost"}, {"address": "one.example.org/x"}, {"address": 5}, {"port": 99999}, {})]
+            self.assertEqual(codes, [200, 200] + [400] * 7)
+            listed = lambda: {s["address"]: (s["name"], s["fingerprint"]) for s in call(base, "GET", "/v1/servers")[1]}
+            self.assertEqual(listed(), {"main.example.org:8444": ("Main", ""), "8.8.4.4:8444": ("8.8.4.4:8444", "ab" * 32),
+                                        "one.example.org": ("One b", "")})
+            d.servers["one.example.org"]["until"] = 0
+            self.assertEqual(len(listed()), 2)
+            call(base, "POST", "/v1/servers", {})
+            self.assertEqual(call(base, "POST", "/v1/servers", {})[0], 429)
+        finally:
+            srv.shutdown(); srv.server_close(); srv.relay.close(); store.db.close()
+        self.assertEqual(call(self.base, "GET", "/v1/servers")[0], 404)                          # (kept by one server only)
+        self.assertEqual(call(self.base, "GET", "/v1/about")[1], {"name": "", "listed": False})
+        for inside in ("127.0.0.1", "192.168.1.29", "10.0.0.1", "localhost"):                    # (it is not sent into its own network)
+            self.assertIsNone(ac4_directory.ask(inside, 443))
+
+    def test_list_settings(self):
+        s = ac4_directory.Settings({"AC4_HTTPS": "duckdns", "AC4_DUCKDNS_NAME": "mine", "AC4_HTTPS_PORT": "8444"})
+        self.assertEqual((s.telling(), s.listed, s.keeps), ({"address": "mine.duckdns.org"}, True, False))   # (443 outside)
+        self.assertEqual(ac4_directory.Settings({"AC4_HTTPS": "selfsigned", "AC4_HTTPS_PORT": "8444"}).telling(), {"port": 8444})
+        self.assertEqual(ac4_directory.Settings({"AC4_HTTPS": "ip"}).telling(), {"port": 443})
+        self.assertFalse(ac4_directory.Settings({"AC4_HTTPS": "ip", "AC4_DIRECTORY": "none"}).listed)
+        self.assertFalse(ac4_directory.Settings({}).listed)                                      # (started by hand, without HTTPS)
 
 
 if __name__ == "__main__":
