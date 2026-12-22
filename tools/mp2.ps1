@@ -15,7 +15,7 @@
 #   ... -Exe <ac4.exe> [-GameArgsB <options>]   another build of the game for both copies, and options for B alone (the damaged-data test)
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1152x648 (game area), side by side in the test layout's row (tools\nav.ps1), and need not be in front.
-param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [switch]$ShortTime, [switch]$Result, [int]$JoinWait = 30, [string]$ViaB = '', [string]$Exe = '', [string[]]$GameArgsB = @(), [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
+param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [switch]$ShortTime, [switch]$Result, [switch]$Again, [int]$JoinWait = 30, [string]$ViaB = '', [string]$Exe = '', [string[]]$GameArgsB = @(), [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $Exe) { $Exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe" }   # (-Exe: another build of the game, the damaged-data test's, tools\fuzz_build.ps1; -GameArgsB: options for copy B only. $exe is the same variable: PowerShell does not tell capitals apart)
 if ($Phase) {
@@ -67,6 +67,12 @@ if ($Phase) {
             "${which}: at MULTIPLAYER"
             if ($Online) { Go '1B58' @('1B6C', '1B6D'); Go '1B6D' @('1B7A', '1B76', '1B77') } else { Go '1B59' @('1B78', '1B79') }
         } elseif ($Phase -eq 'ready') { Go '1B8A' }
+        elseif ($Phase -eq 'lobby') {   # (A through the results, until the highlight is on the lobby's buttons again)
+            $end = (Get-Date).AddSeconds(90)
+            while ((Get-Date) -lt $end -and (Ac4-Focus) -notin '1B8A', '1B90', '1B91', '1B94') { Nav-Keys 'space'; Start-Sleep -Milliseconds 1500 }
+            if ((Ac4-Focus) -notin '1B8A', '1B90', '1B91', '1B94') { throw "${which}: not back in the lobby after the results (highlight on $(Ac4-Focus))" }
+            "${which}: back in the lobby after the results"
+        }
         exit 0
     } catch { "$_"; exit 1 }
 }
@@ -244,6 +250,24 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
             . "$PSScriptRoot\ac4_match_check.ps1"
             $logA = if ($DefaultA) { "$env:USERPROFILE\ac4_prof_a\a.log" } else { "$root\ac4\run.log" }
             $bad = @(Ac4-MatchResult $logA "$env:USERPROFILE\ac4_prof_b\b.log" -Minutes 6 -Pids $a.Id, $b.Id)
+            if ($Again -and -not $bad.Count) {   # (another match in the same room, until each has fired: the shots are counted from 0 again)
+                $logs = @{ 1 = $logA; 2 = "$env:USERPROFILE\ac4_prof_b\b.log" }; $from = @{}; foreach ($n in 1, 2) { $from[$n] = @(Get-Content $logs[$n]).Count }
+                function New-Lines([int]$n, [string]$rx) { @(Get-Content $logs[$n] | Select-Object -Skip $from[$n]) -match $rx }
+                if (-not (Both 'lobby')) { $bad += 'not both copies came back to the lobby' }
+                elseif (-not (Both 'ready')) { $bad += 'READY for the second match failed' }
+                else { . Use-Pad 'A'; Start-Sleep -Seconds 2; Nav-Keys 'space' }   # (START)
+                $end = (Get-Date).AddSeconds(60); while ((Get-Date) -lt $end -and -not ((New-Lines 1 'state: match AP') -and (New-Lines 2 'state: match AP'))) { Start-Sleep -Milliseconds 300 }
+                $end = (Get-Date).AddSeconds(45); $k = 0
+                while ((Get-Date) -lt $end -and -not ((New-Lines 1 'state: shot \d+ ') -and (New-Lines 2 'state: shot \d+ '))) {
+                    foreach ($hold in '0 0 0 0 0 0 RightShoulder', '0 0 0 0 0 0') { foreach ($n in 1, 2) { try { Set-Content "$script:PadsDir\$n.hold" $hold -ErrorAction Stop } catch {} }; Start-Sleep -Milliseconds 300 }
+                }
+                foreach ($n in 1, 2) {
+                    $c = 'AB'[$n - 1]; Nav-PadHold $n '0 0 0 0 0 0'
+                    $shot = [regex]::Match("$(New-Lines $n 'state: shot \d+ ' | Select-Object -First 1)", 'shot (\d+) \(weapon \d+: (\d+) left, before (\d+)'); "${c}: the second match's first count: $($shot.Value)"
+                    if (-not (New-Lines $n 'state: match AP')) { $bad += "${c}: no second match" } elseif (-not $shot.Success) { $bad += "${c}: no shot in the second match" }
+                    elseif ([int]$shot.Groups[1].Value -ne [int]$shot.Groups[3].Value - [int]$shot.Groups[2].Value) { $bad += "${c}: the second match's shots are not counted from 0 ($($shot.Value))" }
+                }
+            }
             if ($bad.Count) { "MATCH BAD: $($bad -join '; ')" } else { 'MATCH OK: played to its end, one winner' }
         }
     }
