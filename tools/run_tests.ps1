@@ -27,6 +27,7 @@
 #                 (tests\ac4_own_board_test.ps1)
 #     -TeamMatch  three copies, and four, in a TEAM MATCH 4, by SYSTEM LINK on the test LAN and ONLINE through the server; four in a TEAM MATCH 8 ONLINE
 #                 (tests\ac4_team_match_test.ps1): all four window spots
+#     -Trade      ONLINE's TRADE through the server: two copies trade schematics, from the menu and from a match's lobby (tests\ac4_trade_test.ps1)
 #     -Draw       a match that ends in a draw, reported by both copies and counted by the server (tests\ac4_draw_test.ps1)
 #     -CleanBuild the port built from a clean folder by the README's steps, as a release, and played past the title menu (tests\ac4_clean_build_test.ps1).
 #                 Only when asked for, not with -All: it builds everything, on all processors, which would slow the game tests beside it
@@ -60,7 +61,7 @@
 #
 # Every game copy these tests start listens to a private controller of its own (tools\pads.ps1, --ac4_test_pad; Windows has none), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
-param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
+param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Trade, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
       [switch]$Https, [switch]$Server, [switch]$BadData, [switch]$Hostile, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
@@ -102,6 +103,7 @@ $bothInLobby = { param($code, $text)
     if ($text -notmatch 'A: in the lobby') { $why += 'A did not reach the lobby' }
     if ($text -notmatch 'B: in the lobby') { $why += 'B did not reach the lobby' }
     if ($text -notmatch 'both ready') { $why += 'the match was not started' }
+    if ($text -match '(?m)^NAMES BAD: (.*)$') { $why += $Matches[1].Trim() } elseif (@([regex]::Matches($text, '(?m)^NAMES OK')).Count -ne 2) { $why += 'the lobbies were not seen to name both pilots' }
     # (and played: both copies in it, to its result, with one winner)
     if ($text -match '(?m)^MATCH BAD: (.*)$') { $why += $Matches[1].Trim() } elseif ($text -notmatch '(?m)^MATCH OK') { $why += 'the match has no result' }
     $why -join '; ' }
@@ -132,6 +134,7 @@ $tests = @(
     @{ Name = 'online-4'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '4', '-Online', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '4', '-Online') } }
     @{ Name = 'online-4of8'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '4', '-Online', '-Rules', '8', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '4', '-Online') } }
     @{ Name = 'quick'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-Quick', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
+    @{ Name = 'trade'; Row = 'Multiplayer'; On = $Trade; File = 'tests\ac4_trade_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_trade_test.ps1' } }
     @{ Name = 'draw'; Row = 'Multiplayer'; On = $Draw; File = 'tests\ac4_draw_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_draw_test.ps1' } }
     @{ Name = 'cleanbuild'; Row = 'Core'; On = $CleanBuild; Asked = $true; File = 'tests\ac4_clean_build_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_clean_build_test.ps1' } }
     @{ Name = 'lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
@@ -154,7 +157,7 @@ $tests = @(
     # (Last: after everything else in the queue, and alone: it uses up what the server gives this PC's address)
     @{ Name = 'server-hostile'; Row = 'Server'; On = $Hostile; Last = $true; File = 'tests\https\hostile.py'; Args = @($ServerName); Key = 'server'; Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tests\https\hostile.py' @('--count') } }
 )
-$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Startup -or $Display -or $MatchList -or $Controller -or $Board -or $OwnBoard -or $TeamMatch -or $Draw -or $CleanBuild -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server -or $BadData -or $Hostile
+$picked = $SelfTest -or $OwnPad -or $TestInput -or $Menus -or $SkipIntro -or $Startup -or $Display -or $MatchList -or $Controller -or $Board -or $OwnBoard -or $TeamMatch -or $Trade -or $Draw -or $CleanBuild -or $Fuzz -or $Online -or $Lan -or $SameSave -or $Security -or $Tunnel -or $Https -or $Server -or $BadData -or $Hostile
 $run = @($tests | Where-Object { ($_.On -or (-not $_.Asked -and ($All -or -not $picked))) -and (-not $Only -or $_.Name -match $Only) })
 # --- the menu suite: Short or Full (tools\menu_scope.ps1) ---
 # The menu code and the menu test files: a branch that changes any of them (vs main) plays the Full suite.

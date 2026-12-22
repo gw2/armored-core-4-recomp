@@ -34,6 +34,11 @@ uses the second pad.
 | Side button, back | X |
 | Side button, forward | START |
 
+On PAINT's APPLY DECAL the mouse places the decal: moving it turns the AC, with
+Shift held it moves the AC, and the wheel changes the decal's size (with Ctrl its
+width only, with Alt its height only). A left click puts the decal on, a second one
+asks whether to keep it; a right click goes back.
+
 ## Keyboard
 
 Turn it on in SYSTEM, CONTROL OPTIONS, INPUT DEVICE (KEYBOARD or KEY + CON).
@@ -79,6 +84,9 @@ ONLINE match goes through a matchmaking server.
   choose TRUST.
 - Every match is encrypted between the players: the server passes it on but
   cannot read or change it.
+- **TRADE** lists the open trades on the server you give it: join one, or open your
+  own and wait for the other pilot. In a match's lobby TRADE is there too, with a
+  pilot in the room. The trade itself is the game's own screen.
 - All players need the same version of the port.
 
 No ONLINE test counts yet: the earlier ones ran with two copies on one PC, not

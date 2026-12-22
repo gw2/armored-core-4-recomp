@@ -90,7 +90,7 @@ function Pad2-Keys([string]$keys) {
 }
 
 $script:skipped = 0; $script:plannedRestarts = 0
-function Steps-UseMouse([string]$steps) { return [bool]($steps -and ($steps -split ';' | Where-Object { $_.Trim() -match '^(go|hover|right|middle|x1|x2|wheel|lit)\b' })) }
+function Steps-UseMouse([string]$steps) { return [bool]($steps -and ($steps -split ';' | Where-Object { $_.Trim() -match '^(go|hover|right|middle|x1|x2|wheel|lit|input)\b' })) }
 function Steps-OnlyHover([string]$steps) { return [bool]($steps) -and -not ($steps -split ';' | Where-Object { $_.Trim() -and $_.Trim() -notmatch '^(hover|wait)\b' }) }
 
 # "press x,y [settle]" ("focus x,y [settle]": the same without A): the button there (menu space, from the game's "buttons:" line), pressed with the controller as a player would: the
@@ -339,6 +339,10 @@ function Run-Steps([string]$steps) {
                 $vals += $v
             }
             Say ("    read: {0} x{1}, {2}: {3} ({4})" -f $key, [math]::Min($n, $max), $field, ($vals -join ' '), $how)
+        }
+        elseif ($s -like 'input:*') {   # the copy's own mouse and keys together, as Nav-Input's lines ("input:keydown Left Ctrl|wheel 3|keyup Left Ctrl")
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            $bad = @(Nav-Input (@('focus') + @($s.Substring(6) -split '\|' | ForEach-Object { $_.Trim() }))); if ($bad.Count) { $script:pressProblems += "input: $($bad -join '; ')" }
         }
         elseif ($s -like 'pad:*') {
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }

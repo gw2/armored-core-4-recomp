@@ -12,6 +12,8 @@
 
 #include "ac4_mouse_look.h"
 
+#include "ac4_mouse_menu.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -119,7 +121,7 @@ class MouseLookDriver final : public InputDriver, public rex::ui::WindowInputLis
   // The SDK's emulation must be on and capturing the mouse, and mouse look switched on.
   static bool Enabled() {
     return REXCVAR_GET(mnk_mode) && REXCVAR_GET(mnk_mouse) && REXCVAR_GET(ac4_mouse_look) &&
-           rex::input::mnk::IsMouseLookActive();
+           rex::input::mnk::IsMouseLookActive() && !Ac4MouseMenuApplyDecal();  // (there the mouse turns the AC by itself, with every input device)
   }
 
   // The movement since the last poll becomes a stick position. `dt` is the time it took, in seconds.
