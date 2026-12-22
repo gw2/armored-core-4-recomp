@@ -164,6 +164,18 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((b["name"], b["battles"], b["losses"], b["draws"], b["deaths"], b["best_ap"]), ("Bravo", 2, 1, 1, 2, 0))
         self.assertEqual(a["rating"], 1012)   # the draw changed nothing
 
+    def test_a_name_with_a_space_has_its_page(self):
+        _, ka = self.player("Heero Yuy"); _, kb = self.player("Bravo")
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]
+        call(self.base, "POST", f"/v1/matches/{m}/join", None, kb)
+        self.store.matches[m]["listed"] -= 300
+        call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": "win", "kills": 1, "shots": 12}, ka)
+        call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": "loss", "deaths": 1}, kb)
+        c, p = call(self.base, "GET", "/v1/pilots/Heero%20Yuy?limit=4")
+        self.assertEqual((c, p.get("name"), p.get("wins")), (200, "Heero Yuy", 1))
+        c, p = call(self.base, "GET", "/v1/pilots/Heero%20Yuy/statistics")
+        self.assertEqual((c, p.get("name"), p.get("shots")), (200, "Heero Yuy", 12))
+
     def test_pilot_profile_and_history(self):
         _, ka = self.player("Alpha"); _, kb = self.player("Bravo")
         m = call(self.base, "POST", "/v1/matches", {"port": 5003}, ka)[1]["id"]

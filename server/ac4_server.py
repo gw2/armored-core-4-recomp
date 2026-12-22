@@ -52,7 +52,7 @@ report that says more than its match allows is refused.
 """
 import argparse, collections, os, hashlib, ipaddress, json, re, secrets, socket, sqlite3, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (python -I leaves it out)
 from ac4_relay import Relay
 import ac4_directory
@@ -700,7 +700,7 @@ def make_handler(store, trust_proxy, relay, directory=None, about=None):
                 if not requests.allow(who(self.ip())):
                     raise ApiError(429, "too many requests from this address")
                 u = urlparse(self.path)
-                parts = [p for p in u.path.split("/") if p]
+                parts = [unquote(p, errors="replace") for p in u.path.split("/") if p]      # (a pilot's name can have spaces: %20)
                 q = parse_qs(u.query)
                 if parts[:1] != ["v1"]:
                     raise ApiError(404, "not found")

@@ -61,7 +61,7 @@ class BadData(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.pilots = {}
+        cls.pilots, cls.seen = {}, set()
         cls.before = {g: others(board(g)) for g in ("ac4", "acfa")}
         cls.a, cls.b, cls.c = (cls.sign_up("BadData%s %s" % (TAG, n)) for n in "ABC")
 
@@ -97,6 +97,10 @@ class BadData(unittest.TestCase):
         """A's and B's own pages (these matches are unranked: they are on no leaderboard)."""
         pages = [ask("GET", "/v1/pilots/%s?limit=1&game=%s" % (p["name"].replace(" ", "%20"), game)) for p in (self.a, self.b)]
         self.assertTrue(all(code in (200, 404) for code, _ in pages), pages)
+        for p, (code, _) in zip((self.a, self.b), pages):       # (404: nothing counted yet; from the first page on there always is one)
+            self.assertFalse(code == 404 and (p["name"], game) in self.seen, "the page of %s is gone" % p["name"])
+            if code == 200:
+                self.seen.add((p["name"], game))
         return [{k: page.get(k, 0) if code == 200 else 0 for k in ("battles", "wins", "losses", "kills", "deaths", "seconds", "best_ap")} for code, page in pages]
 
     def used(self, pilot, game):
