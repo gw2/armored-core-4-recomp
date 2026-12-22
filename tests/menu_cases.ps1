@@ -1088,7 +1088,7 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'up all the way reaches the first again, scrolled back'; Steps = 'until:w,100,state: board row 0 of \d+' }
             @{ Name = 'up on the first pilot stays there'; Steps = 'pad:w,wait:0.9'; NoLog = 'state: board row' }
             @{ Name = 'B leaves it for the MULTIPLAYER menu, and the game does not stand still'; Steps = 'pad:backspace,wait:2.5'; Buttons = @('1B58', '1B5B'); NoLogRx = $stoodStill }
-            @{ Name = 'opened a second time it does not stand still either'; Steps = 'press 210,163 3000; press 210,346 4500'; LogRx = $boardCame; NoLogRx = $stoodStill }
+            @{ Name = 'opened a second time it does not stand still either'; Steps = 'press 210,163 3000; press 210,346 2500; pad:space,wait:4.5'; LogRx = $boardCame; NoLogRx = $stoodStill }
         )
     }
 # --- the D-pad round the rows, and the first and last page (written from the reading pass of 2026-12-16, tests\menu_read.ps1) ---

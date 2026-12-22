@@ -713,10 +713,10 @@ void ListOnServer(Ac4ConnectResult c, int places, bool trade, std::string ticket
 
 // ONLINE's connection: everything the game sends goes through one UDP port (tunnel.h). The game's own ports are 5001 to 5003, 5020
 // and 6001; its host answers a search with a broadcast.
-bool OpenTunnel(int port, std::string* error) {
+bool OpenTunnel(int port, bool host, std::string* error) {
   static const tunnel::Game game{{'A', 'C', 'T', '4'}, {5001, 5002, 5003, 5020, 6001}, true};
   tunnel::NeverDirect(!REXCVAR_GET(ac4_online_direct));
-  return tunnel::Open(game, uint16_t(port), REXCVAR_GET(ac4_online_bind), error);
+  return tunnel::Open(game, uint16_t(port), host, REXCVAR_GET(ac4_online_bind), error);
 }
 
 void Connected(const Ac4ConnectResult& r, bool host, bool asked = false);
@@ -725,7 +725,7 @@ void Connected(const Ac4ConnectResult& r, bool host, bool asked = false);
 void SearchRoom(const std::string& server, const std::string& token, const std::string& id, const std::string& match_key,
                 const std::function<void(const std::string&)>& failed) {
   std::string error;
-  if (OpenTunnel(0, &error) && !tunnel::UseServer(server, token)) error = "The server could not be used to reach the match";
+  if (OpenTunnel(0, false, &error) && !tunnel::UseServer(server, token)) error = "The server could not be used to reach the match";
   if (error.empty() && match_key.size() != 64) error = "The server gave no key for this match: it may be older than this game";
   if (error.empty()) {
     tunnel::SetRooms({id}, {match_key}, 4000);
@@ -756,7 +756,7 @@ void Connected(const Ac4ConnectResult& r, bool host, bool asked) {
       return;
     }
     std::string error;
-    if (!OpenTunnel(r.port, &error)) {
+    if (!OpenTunnel(r.port, true, &error)) {
       AskConnect(true, error);
       return;
     }
@@ -779,7 +779,7 @@ void Connected(const Ac4ConnectResult& r, bool host, bool asked) {
 // TRADE, "open your own": as hosting a match, on the port of the last one, but the room is a trade.
 void OpenTrade(const Ac4ConnectResult& c) {
   std::string error;
-  if (!OpenTunnel(c.port, &error)) {
+  if (!OpenTunnel(c.port, true, &error)) {
     AskConnect(false, error);
     return;
   }
@@ -866,7 +866,7 @@ void EnterRanked(const Ac4ConnectResult& form, const RankedMatch& found) {
     return;
   }
   std::string error;  // (everybody comes through the server, so any port does; the player's own first, as for other rooms)
-  if (!OpenTunnel(form.port, &error) && !OpenTunnel(0, &error)) {
+  if (!OpenTunnel(form.port, true, &error) && !OpenTunnel(0, true, &error)) {
     AskRanked(error);
     return;
   }

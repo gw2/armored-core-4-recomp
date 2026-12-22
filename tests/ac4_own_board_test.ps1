@@ -57,11 +57,11 @@ try {
         Start-Sleep -Seconds 2   # (the board opens with an animation)
         Step 'mouse: pointing at the third row chooses it' { Nav-Input @('focus', (Point 640 (& $rowAt 2))) } (Board 2)
         Step 'wheel: down scrolls the ranking a row' { Nav-Input @('wheel -1') } (From 1)
-        Step 'wheel: down again scrolls to the last pilot, and no further' { 1..6 | ForEach-Object { Nav-Input @('wheel -1', 'wait 150') } } (From ($board.Count - 8))
+        Step 'wheel: down again scrolls to the last pilot, and no further' { 1..$board.Count | ForEach-Object { Nav-Input @('wheel -1', 'wait 150') } } (From ($board.Count - 8))
         Step 'mouse: pointing at the last row shown chooses the last pilot' { Nav-Input @((Point 640 (& $rowAt 7))) } (Board ($board.Count - 1))
-        Step 'wheel: up scrolls back to the first' { 1..6 | ForEach-Object { Nav-Input @('wheel 1', 'wait 150') } } (From 0)
+        Step 'wheel: up scrolls back to the first' { 1..$board.Count | ForEach-Object { Nav-Input @('wheel 1', 'wait 150') } } (From 0)
         # --- the pilot's page: by a click, the pad's A, and Enter; closed three ways ---
-        $i = 0; for ($k = 0; $k -lt [math]::Min(8, $board.Count); $k++) { if ($board[$k].name -eq 'Heero') { $i = $k; break } }   # (a pilot with draws)
+        $i = 1; for ($k = 1; $k -lt [math]::Min(8, $board.Count); $k++) { if ($board[$k].draws) { $i = $k; break } }   # (a pilot with draws)
         $p = Page-Of $board[$i].name
         Step "mouse: a click on row $($i + 1) opens the page of $($board[$i].name), with the server's numbers" { Nav-Input @((Point 640 (& $rowAt $i)), 'wait 400', 'click left') } $p.Line 15
         Result 'its texts are in the game''s own font' (Wait-New 'overlay font: pilot page: [1-9]\d* texts in the game''s font, 0 in another' 8) (Said)
@@ -97,8 +97,8 @@ try {
     Step "pad: A opens the first pilot's page, with the server's numbers" { Nav-Keys 'space' } $p.Line 15
     Result 'its texts are in the game''s own font' (Wait-New 'overlay font: pilot page: [1-9]\d* texts in the game''s font, 0 in another') (Said)
     Step 'pad: B goes back to the list, on the same row' { Nav-Keys 'backspace' } (Row 0) 15
-    # (a pilot with a draw among the latest matches: the draw test's)
-    $i = 0; for ($k = 0; $k -lt [math]::Min(7, $board.Count); $k++) { if ($board[$k].name -eq 'Heero') { $i = $k; break } }
+    # (a pilot with a draw)
+    $i = 1; for ($k = 1; $k -lt [math]::Min(7, $board.Count); $k++) { if ($board[$k].draws) { $i = $k; break } }
     $p = Page-Of $board[$i].name
     Step "mouse: a click on row $($i + 1) opens the page of $($board[$i].name), with the server's numbers" { Nav-Input @((Point 640 (& $rowY $i)), 'wait 300', 'click left') } $p.Line 15
     Step 'keyboard: Esc goes back to the list, on that row' { $null = Wait-New 'overlay: pilot page'; Start-Sleep -Milliseconds 400; Nav-Keys 'kb:esc' } (Row $i) 15

@@ -235,6 +235,11 @@ function Write-Status([string]$now, [string[]]$copies = @()) {   # ($copies: wha
     for ($i = 0; $i -lt 10; $i++) { try { Set-Content "$status.new" $lines -Encoding UTF8 -ErrorAction Stop; Move-Item "$status.new" $status -Force -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 50 } }
 }
 Write-Status 'starting'
+# (LEADERBOARDS is tested on a ranking longer than its screen: ten pilots are put on it, once)
+if (-not $env:RUN_TESTS_DIR -and @($run | Where-Object { $_.Name -in 'menus', 'board', 'own-board' }).Count) {
+    $said = @(& python -I "$root\tests\https\board_pilots.py" $ServerName 2>&1); "pilots for LEADERBOARDS: $($said[-1])"
+    if ($LASTEXITCODE) { throw "the pilots for the tests of LEADERBOARDS could not be put on ${ServerName}: $($said -join ' ')" }
+}
 # (one window per status file: a window an earlier run left open, still counting down or following a stopped run, is closed first)
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'run_tests_status\.ps1' -and $_.CommandLine.Contains("-StatusFile `"$status`"") } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 if (-not $NoWindow) { Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\run_tests_status.ps1`"", '-StatusFile', "`"$status`"", '-Title', "`"Armored Core 4 tests`"", '-Suite', "`"$PSScriptRoot\menu_suite.ps1`"", '-SuiteArgs', "`"$(if ($script:menuScope) { $script:suitePick -join "`t" })`"", '-Row', '0', '-Game', 'ac4', '-RunPid', "$PID" | Out-Null }
