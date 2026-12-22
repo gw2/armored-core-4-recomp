@@ -94,10 +94,10 @@ try {
     foreach ($n in $all) { On-Copy $n; Nav-Keys 'enter'; if ($n -lt $Players) { $null = Wait-In $n 'ranked: waiting for a match of' 20 } }
     $waiting = @($all | Where-Object { Wait-In $_ "ranked: waiting for a match of $Players on" 20 })
     Result "every copy waits on the server for a match of $Players" ($waiting.Count -eq $Players) "waiting: $($waiting -join ', ')"
-    $roles = @(foreach ($n in $all) { $m = Wait-In $n 'ranked: opponents found: this copy (hosts|joins)' 60; if ($m) { $m.Groups[1].Value } else { '-' } })
+    $till = (Get-Date).AddSeconds(30); $roles = @(foreach ($n in $all) { $m = Wait-In $n 'ranked: opponents found: this copy (hosts|joins)' ([math]::Max(1, ($till - (Get-Date)).TotalSeconds)); if ($m) { $m.Groups[1].Value } else { '-' } })
     Result 'the server puts them together: one hosts, the others join' (@($roles -eq 'hosts').Count -eq 1 -and @($roles -eq 'joins').Count -eq $Players - 1) ($roles -join ', ')
-    $hostCopy = [array]::IndexOf($roles, 'hosts') + 1; if (-not $hostCopy) { throw 'nobody hosts' }
-    $in = @(foreach ($n in $all) { On-Copy $n; if (Ac4-WaitFocus @('1B8A') 90) { $n } })
+    $hostCopy = [array]::IndexOf($roles, 'hosts') + 1; if (-not $hostCopy -or $roles -contains '-') { throw 'the copies were not put together' }
+    $till = (Get-Date).AddSeconds(90); $in = @(foreach ($n in $all) { On-Copy $n; if (Ac4-WaitFocus @('1B8A') ([math]::Max(1, ($till - (Get-Date)).TotalSeconds))) { $n } })
     Result 'all are in the lobby, without choosing anything' ($in.Count -eq $Players) "in: $($in -join ', ')"
     $listed = Wait-In $hostCopy 'matchmaking: listed as (\w+) on' 5; $room = if ($listed) { $listed.Groups[1].Value } else { '' }
     $public = @(Ask '/v1/matches?version=5' | Where-Object { $_.id -eq $room })
