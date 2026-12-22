@@ -7,7 +7,7 @@
 #   powershell -File tools\run_tests.ps1 -OwnBoard, or -Board for the game's own        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([string]$Server = 'acmp.duckdns.org', [switch]$Native, [switch]$Count)
-$Declared = if ($Native) { 21 } else { 18 }
+$Declared = if ($Native) { 23 } else { 20 }
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $env:NAV_COPY) { $env:NAV_COPY = 'ownboard' }
@@ -27,6 +27,11 @@ function Point([double]$x, [double]$y) { $p = Nav-ClientPoint $x $y; "move $($p[
 # What the game must say of a pilot, by the server's own answer.
 function Page-Of([string]$name) { $s = Invoke-RestMethod -Uri "https://$Server/v1/pilots/$([uri]::EscapeDataString($name))?limit=4&game=ac4" -TimeoutSec 15
     @{ Line = "online: pilot $([regex]::Escape($name)): rating $($s.rating), $($s.wins) won, $($s.losses) lost, $($s.draws) drawn; $(@($s.recent).Count) recent matches \($(@($s.recent | ForEach-Object { $_.outcome }) -join ' ')\)"; Draws = $s.draws } }
+# The statistics on that page, by the server's own answer; and the first pilot of the rows shown who has any (one that has fought with this port).
+function Stats-Of([string]$name) { $s = Invoke-RestMethod -Uri "https://$Server/v1/pilots/$([uri]::EscapeDataString($name))/statistics?game=ac4" -TimeoutSec 15
+    $list = { param($of) (@($of) | ForEach-Object { " '$($_.name)' x$($_.count)" }) -join '' }
+    @{ Shots = $s.shots; Line = "overlay: pilot statistics, .*, '$([regex]::Escape($name))', shots $($s.shots), average AP $($s.average_ap), parts$([regex]::Escape((& $list $s.parts))), schematics$([regex]::Escape((& $list $s.schematics)))\s*$" } }
+function First-WithStats([int]$Shown) { for ($k = 0; $k -lt [math]::Min($Shown, $board.Count); $k++) { if ((Stats-Of $board[$k].name).Shots) { return $k } }; throw "none of the first $Shown pilots has fired a shot: play the ranked test first" }
 $rowY = { param($i) 244 + 48 * $i }
 try {
     $board = @(Invoke-RestMethod -Uri "https://$Server/v1/leaderboard?limit=50&game=ac4&board=duel" -TimeoutSec 15 | ForEach-Object { $_ })
@@ -77,6 +82,12 @@ try {
         Step "keyboard: Enter opens the page of $($board[0].name)" { Nav-Keys 'kb:enter' } $p.Line 15
         Step 'keyboard: Esc closes it' { $null = Wait-New 'overlay: pilot page'; Start-Sleep -Milliseconds 500; Nav-Keys 'kb:esc' } 'overlay: closed'
         Start-Sleep -Milliseconds 800
+        $i = First-WithStats 8; $p = Page-Of $board[$i].name; $null = Wait-New 'overlay: closed'
+        Nav-Input @((Point 640 (& $rowAt $i)), 'wait 400', 'click left') | Out-Null; $null = Wait-New $p.Line 15; $null = Wait-New 'overlay: pilot page'; Start-Sleep -Milliseconds 500
+        Step "pad: X shows the statistics of $($board[$i].name): the shots, the parts and the schematics the server has" { Nav-Keys 'l' } (Stats-Of $board[$i].name).Line
+        Step 'pad: X again shows the matches' { Nav-Keys 'l' } 'overlay: pilot page'
+        Nav-Keys 'backspace'; $null = Wait-New 'overlay: closed'; Start-Sleep -Milliseconds 800
+        Nav-Input @((Point 640 (& $rowAt 0))) | Out-Null; $null = Wait-New (Board 0)
         Step 'pad: X (SHOW GAMER CARD) leaves the ranking as it is: down goes on in it' { Nav-Keys 'l'; Start-Sleep -Seconds 2; Nav-Keys 'down' } (Board 1)
         Step 'pad: down goes on in the ranking' { Nav-Keys 'down' } (Board 2)
         Step 'pad: B leaves it for the MULTIPLAYER menu' { Nav-Keys 'backspace' } 'buttons: .*(^|\s)1B58@' 10
@@ -102,6 +113,11 @@ try {
     $p = Page-Of $board[$i].name
     Step "mouse: a click on row $($i + 1) opens the page of $($board[$i].name), with the server's numbers" { Nav-Input @((Point 640 (& $rowY $i)), 'wait 300', 'click left') } $p.Line 15
     Step 'keyboard: Esc goes back to the list, on that row' { $null = Wait-New 'overlay: pilot page'; Start-Sleep -Milliseconds 400; Nav-Keys 'kb:esc' } (Row $i) 15
+    $i = First-WithStats 7; $p = Page-Of $board[$i].name; Start-Sleep -Milliseconds 500; Mark
+    Nav-Input @((Point 640 (& $rowY $i)), 'wait 300', 'click left') | Out-Null; $null = Wait-New $p.Line 15; $null = Wait-New 'overlay: pilot page'; Start-Sleep -Milliseconds 500
+    Step "pad: X shows the statistics of $($board[$i].name): the shots, the parts and the schematics the server has" { Nav-Keys 'l' } (Stats-Of $board[$i].name).Line
+    Step 'pad: X again shows the matches' { Nav-Keys 'l' } 'overlay: pilot page'
+    Nav-Keys 'backspace'; $null = Wait-New (Row $i) 15; Start-Sleep -Milliseconds 500
     Step 'pad: B leaves the list for the ONLINE menu' { Nav-Keys 'backspace' } 'overlay: closed'
     Result 'nothing crashed' ([bool](Nav-Game) -and -not (Select-String -LiteralPath $env:NAV_LOG -Pattern '\[ac4\] crash:' -Quiet))
     Copy-Item $env:NAV_LOG "$root\work\own_board.log"
