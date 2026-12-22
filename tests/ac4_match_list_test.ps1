@@ -32,8 +32,8 @@ try {
     function Last-Overlay { "$(@(New-Lines) -match '\[ac4\] overlay: ' | Select-Object -Last 1)" -replace '^.*\[ac4\] ', '' }
     # One step: does it, and wants this line of the log after it.
     function Step([string]$Name, [scriptblock]$Do, [string]$Rx, [int]$Seconds = 6) { Mark; & $Do | Out-Null; $ok = Wait-New $Rx $Seconds; Result $Name $ok "wanted '$Rx', the list says: $(Last-Overlay)" }
-    function Row([int]$r, [string]$b = '-1') { "overlay: match list, row $r, button $b\s*$" }
-    $anyRow = 'overlay: match list, row \d+, button -?\d+'
+    function Row([int]$r, [string]$b = '-1') { "overlay: MATCH LIST, row $r, button $b, of " }
+    $anyRow = 'overlay: MATCH LIST, row \d+, button -?\d+'
     function Point([double]$x, [double]$y) { $p = Nav-ClientPoint $x $y; "move $($p[0]) $($p[1])" }
     $rowY = { param($i) 236 + 48 * $i }; $btnX = @{ JOIN = 344; REFRESH = 564; BACK = 784 }; $btnY = 593
 

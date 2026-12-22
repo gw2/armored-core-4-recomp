@@ -42,9 +42,13 @@ ask = Server.ask
 
 
 def board(game):
-    code, rows = ask("GET", "/v1/leaderboard?limit=100&game=" + game)
-    assert code == 200, (code, rows)
-    return rows
+    """The rows of both leaderboards: 1 VS 1, and matches of more pilots."""
+    both = []
+    for which in ("duel", "multi"):
+        code, rows = ask("GET", "/v1/leaderboard?limit=100&board=%s&game=%s" % (which, game))
+        assert code == 200, (code, rows)
+        both += [dict(r, board=which) for r in rows]
+    return both
 
 
 def others(rows):
@@ -57,7 +61,7 @@ class BadData(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.pilots = {}
+        cls.pilots, cls.seen = {}, set()
         cls.before = {g: others(board(g)) for g in ("ac4", "acfa")}
         cls.a, cls.b, cls.c = (cls.sign_up("BadData%s %s" % (TAG, n)) for n in "ABC")
 
@@ -90,8 +94,18 @@ class BadData(unittest.TestCase):
         return ask("POST", "/v1/matches/%s/result" % mid, body, pilot["key"], raw)
 
     def totals(self, game):
-        return [{k: self_row.get(k, 0) for k in ("battles", "wins", "losses", "kills", "deaths", "seconds", "best_ap")}
-                for self_row in ({r["name"]: r for r in board(game)}.get(p["name"], {}) for p in (self.a, self.b))]
+        """A's and B's own pages (these matches are unranked: they are on no leaderboard)."""
+        pages = [ask("GET", "/v1/pilots/%s?limit=1&game=%s" % (p["name"].replace(" ", "%20"), game)) for p in (self.a, self.b)]
+        self.assertTrue(all(code in (200, 404) for code, _ in pages), pages)
+        for p, (code, _) in zip((self.a, self.b), pages):       # (404: nothing counted yet; from the first page on there always is one)
+            self.assertFalse(code == 404 and (p["name"], game) in self.seen, "the page of %s is gone" % p["name"])
+            if code == 200:
+                self.seen.add((p["name"], game))
+        return [{k: page.get(k, 0) if code == 200 else 0 for k in ("battles", "wins", "losses", "kills", "deaths", "seconds", "best_ap")} for code, page in pages]
+
+    def used(self, pilot, game):
+        code, r = ask("GET", "/v1/pilots/%s/statistics?game=%s" % (pilot["name"].replace(" ", "%20"), game))
+        return (r["shots"], r["parts"], r["schematics"]) if code == 200 else (0, [], [])
 
     # -- results --
     def impossible(self, game, **listing):
@@ -130,6 +144,36 @@ class BadData(unittest.TestCase):
         for now, was in ((a, start[0]), (b, start[1])):
             self.assertEqual({k: now[k] - was[k] for k in ("kills", "deaths", "seconds", "best_ap")}, dict(kills=0, deaths=0, seconds=0, best_ap=0))
             self.assertEqual(now["battles"] - was["battles"], counted)
+
+    def test_impossible_statistics(self):
+        """More shots than a match has: refused. Names of parts and of a schematic that no game sends: left out of the statistics, or in them with
+        no quotes, brackets or backslashes (a player types a schematic's name: one odd letter does not lose it)."""
+        mid, start = self.match("acfa", rematch=True), self.used(self.a, "acfa")
+        for shots in (100001, 2 ** 31, 10 ** 9):
+            self.assertEqual(self.report(mid, self.a, "win", shots=shots)[0], 400, shots)
+        names = ["x" * 33, "a\\b", "<b>", '"', "[P]", "\u202e", "a\nb", "", 5, None, ["x"], {"a": 1}]
+        for parts, schematic in [(names, n) for n in names] + [("RIFLE", "x" * 33), (5, 5), ({"a": 1}, ["x"])]:
+            self.assertEqual(self.report(mid, self.a, "win", parts=parts, schematic=schematic)[0], 200, (parts, schematic))
+            self.assertEqual(self.report(mid, self.b, "loss")[1], {"status": "counted"}, (parts, schematic))
+        shots, parts, schematics = self.used(self.a, "acfa")
+        self.assertEqual((shots, start), (0, (0, [], [])))
+        self.assertEqual({p["name"] for p in parts}, {"P", "ab", "b"})          # (of "[P]", "a\\b" and "<b>")
+        self.assertEqual({p["name"] for p in schematics}, {"P", "ab", "b"})
+
+    def test_ranked_that_is_none(self):
+        """A queue nobody can be in, a ticket nobody has, or somebody else's: refused; and an unranked match is on no leaderboard."""
+        for body in ({"size": 3}, {"size": 0}, {"size": "2"}, {"size": 2 ** 64}, {"size": [2]}, {"size": 2, "game": "x"}, {"size": 2, "sealed": 1}):
+            code, r = ask("POST", "/v1/ranked", dict({"game": "ac4", "version": "baddata", "sealed": 2}, **body), self.a["key"])
+            self.assertIn(code, (400, 426), (body, r))
+        code, mine = ask("POST", "/v1/ranked", {"game": "ac4", "version": "baddata", "size": 8, "sealed": 2}, self.a["key"])
+        self.assertEqual(code, 201, mine)
+        self.addCleanup(ask, "DELETE", "/v1/ranked/" + mine["ticket"], None, self.a["key"])
+        self.assertEqual(ask("GET", "/v1/ranked/" + mine["ticket"], None, self.b["key"])[0], 404, "somebody else's ticket")
+        self.assertEqual(ask("GET", "/v1/ranked/" + "0" * len(mine["ticket"]), None, self.a["key"])[0], 404)
+        for ticket in (mine["ticket"], "0" * len(mine["ticket"]), "", 5, ["x"], {"a": 1}, True):    # (still waiting: nobody to play with)
+            code, r = ask("POST", "/v1/matches", {"port": 5003, "version": "baddata", "game": "ac4", "sealed": 2, "relay": True, "max_players": 8, "ranked": ticket}, self.a["key"])
+            self.assertIn(code, (400, 403, 404, 409), (ticket, r))
+        self.assertEqual([r for g in ("ac4", "acfa") for r in board(g) if r["name"].startswith("BadData")], [])
 
     def test_garbled_reports(self):
         """Reports cut off, with bytes changed or no report at all: refused, and nothing is counted."""
@@ -284,7 +328,7 @@ class BadData(unittest.TestCase):
             self.assertEqual(others(rows), self.before[game], game)
             for r in rows:
                 n = r["battles"]
-                self.assertTrue(all(type(v) is int and v >= 0 for k, v in r.items() if k != "name"), r)
+                self.assertTrue(all(type(v) is int and v >= 0 for k, v in r.items() if k not in ("name", "board")), r)
                 if not r["name"].startswith("BadData"):            # (older rows may be from before the limits)
                     continue
                 lives, ap = (1, 53660) if game == "ac4" else (99, 59178)

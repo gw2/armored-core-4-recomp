@@ -19,6 +19,23 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   not name them; a player can turn them on again there.
 - Test: `-Startup` checks that both are added and used, and that a player's own value stays.
 
+## Not released yet (branch ranked-player-match)
+
+- RANKED MATCH: the server puts pilots of about the same rating together, for 1 VS 1 or a match of 4 or 8; one of them hosts, and all are taken into
+  the lobby. Only these results count for the leaderboards. PLAYER MATCH is as before, and counts for none.
+- LEADERBOARDS asks which: 1 VS 1, or matches with more than two pilots. Matches of more than two are reported to the server now.
+- A pilot's page has statistics: shots fired, parts and schematics used and how often, average AP left on a win.
+- SERVER LIST on the forms that ask for a server: every server players run, with its ping, the nearest first. The list comes from the server in
+  `ac4_online_directory`; anybody can run a server, and any server can keep a list.
+- The server: the ranked queue, the two leaderboards, the statistics, PRIVATE rooms with a password (For Answer), and the list of servers
+  (`server/ac4_directory.py`; settings in [server/README.md](server/README.md)).
+- CREATE MATCH and OPEN YOUR OWN TRADE take a free UDP port by themselves when the one on the form is taken, as RANKED MATCH does. The others come
+  through the server, so they need no port number.
+- Fixed: a host whose UDP port was taken went on another one, but then answered nobody.
+- Server, fixed: a pilot with a space in their name had no page and no statistics (`/v1/pilots/Heero%20Yuy`: the address was not decoded).
+- Tests: `tools\run_tests.ps1 -Ranked` (`tests\ac4_ranked_test.ps1`): RANKED MATCH with two and with four copies. 2026-12-21 and 22, through
+  acmp.duckdns.org over HTTPS: all 22 multiplayer tests, the MULTIPLAYER and LEADERBOARDS menu groups, and the server's own tests passed.
+
 ## Not released yet (branch ac4-small-gaps)
 
 - TRADE works over ONLINE. From the ONLINE menu it lists the open trades on the matchmaking server: join one or open your own. In a match's lobby the
