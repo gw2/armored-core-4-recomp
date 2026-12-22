@@ -9,6 +9,7 @@
 
 #include "ac4_mouse_menu.h"
 #include "ac4_online.h"
+#include "ac4_test_input.h"
 
 #include <algorithm>
 #include <atomic>
@@ -75,6 +76,7 @@ constexpr uint32_t kKeyConfirm = 0x5800, kKeyBack = 0x5801, kKeyUp = 0x5810, kKe
                    kKeyRight = 0x5813, kKeyY = 0x5803, kKeyX = 0x5802, kKeyStart = 0x5814, kKeyLB = 0x5805, kKeyRB = 0x5804;
 
 std::function<std::pair<uint32_t, uint32_t>()> g_window_size;
+std::function<void(bool)> g_free_mouse;
 std::atomic<int> g_x{-1}, g_y{-1};
 std::atomic<bool> g_moved{false};
 // Which pane of the mission menu has the input, from its scene's mode word (+0x11C): 0 the mission list, 1 the buttons on the
@@ -85,6 +87,14 @@ std::atomic<int> g_left_clicks{0}, g_right_clicks{0};
 std::atomic<int> g_wheel{0};
 std::atomic<int64_t> g_wheel_ms{0};  // when the wheel last turned (steady clock, ms)
 std::atomic<bool> g_menu_open{false};
+// DECAL's APPLY DECAL screen (sub_8230FE78): when its update last ran (steady clock, ms), and the wheel's notches for it.
+std::atomic<int64_t> g_apply_decal_ms{0};
+std::atomic<int> g_decal_wheel{0};
+std::atomic<int> g_decal_dx{0}, g_decal_dy{0};  // the mouse's movement for it, in 1/16 pixels
+std::atomic<uint32_t> g_decal_view{0};          // its view of the AC (sub_823B6750)
+std::atomic<bool> g_apply_decal_said{false};  // (the log said it is up)
+int64_t NowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+bool ApplyDecalUp() { return !g_menu_open.load() && NowMs() - g_apply_decal_ms.load() < 250; }
 std::atomic<bool> g_skip_logos{false};  // a click during the logos: skip every logo that follows too (see sub_8234A4E0)
 constexpr uint32_t kNoTitleYet = 0xFFFF;
 std::atomic<uint32_t> g_title_state{kNoTitleYet};  // the title scene's state: 0 is PRESS START, 8 the menu (0xFFFF: no scene yet)
@@ -121,6 +131,10 @@ bool ImGuiWantsMouse() { return ImGui::GetCurrentContext() != nullptr && ImGui::
 class Listener final : public rex::ui::WindowInputListener {
  public:
   void OnMouseMove(rex::ui::MouseEvent& e) override {
+    if (ApplyDecalUp()) {
+      g_decal_dx += int(e.dx() * 16.0f);
+      g_decal_dy += int(e.dy() * 16.0f);
+    }
     g_x = e.x();
     g_y = e.y();
     g_moved = true;
@@ -148,6 +162,18 @@ class Listener final : public rex::ui::WindowInputListener {
       g_press_start = true;
     } else if (Ac4MovieActive()) {
       QueueKey(kKeyStart);
+      e.set_handled(true);
+      return;
+    }
+    // APPLY DECAL has no pointer (moving the mouse turns the AC, as it looks around in a mission): the left button applies (A), the right one
+    // goes back (B), the middle and side buttons are Y and X.
+    if (ApplyDecalUp() && !ImGuiWantsMouse()) {
+      using Button = rex::ui::MouseEvent::Button;
+      if (e.button() == Button::kLeft) QueueKey(kKeyConfirm);
+      else if (e.button() == Button::kRight) QueueKey(kKeyBack);
+      else if (e.button() == Button::kMiddle) QueueKey(kKeyY);
+      else if (e.button() == Button::kX1) QueueKey(kKeyX);
+      else return;
       e.set_handled(true);
       return;
     }
@@ -179,6 +205,11 @@ class Listener final : public rex::ui::WindowInputListener {
   }
   void OnMouseWheel(rex::ui::MouseEvent& e) override {
     if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] mouse wheel event {} (menu open {}, imgui wants {})", e.scroll_y(), bool(g_menu_open), ImGuiWantsMouse());
+    if (ApplyDecalUp() && !ImGuiWantsMouse()) {
+      g_decal_wheel += e.scroll_y();
+      e.set_handled(true);
+      return;
+    }
     if (!g_menu_open) return;
     if (ImGuiWantsMouse()) return;  // (the match list / leaderboard screen scrolls with it)
     g_wheel += e.scroll_y();
@@ -837,6 +868,26 @@ bool HitTest(const uint8_t* base, uint32_t dialog, float x, float y, Hit& out) {
   return found;
 }
 
+// A dialog's memory is reused once it is closed: it only counts while it has a vtable with a message handler and a sane control array.
+bool LiveDialog(const uint8_t* base, uint32_t d) {
+  if (!PlausibleGuestPointer(d)) return false;
+  const uint32_t vt = Load32(base, d), array = Load32(base, d + 0x18), count = Load32(base, d + 0x1C);
+  return PlausibleGuestPointer(vt) && PlausibleGuestPointer(Load32(base, vt + 7 * 4)) && PlausibleGuestPointer(array) && count > 0 && count <= 400;
+}
+
+// A message or question (vtable 82047908) is always on top of whatever is under it, but Ac4TopDialog names the dialog that was opened
+// last: the error messages of the network screens ("No sessions found.") open on the prompts' own list, and "Trade completed
+// successfully." opens before the menu it lies over. The game's own stack of the prompts' list says which one is up (0: none).
+uint32_t PromptUp(const uint8_t* base) {
+  for (auto [list, d] : Ac4AllDialogs()) {
+    if (!PlausibleGuestPointer(list) || !LiveDialog(base, d) || Load32(base, d) != kPromptVtable) continue;
+    const uint32_t n = Load32(base, list + 0x84);
+    for (uint32_t i = 0; i < n && i < 32; ++i)
+      if (Load32(base, list + 4 + i * 4) == d) return d;
+  }
+  return 0;
+}
+
 void QueueKey(uint32_t key) {
   std::lock_guard<std::mutex> lock(g_queue_mutex);
   if (g_queue.size() < 16) g_queue.push_back(key);
@@ -851,7 +902,11 @@ uint32_t Ac4RankingList(const uint8_t* base) {
   return list && Load32(base, list) == kRankListVtable ? list : 0;
 }
 
-void Ac4MouseMenuSetHost(Ac4MouseMenuHost host) { g_window_size = std::move(host.window_size); }
+bool Ac4MouseMenuPromptUp(const uint8_t* base) { return PromptUp(base) != 0; }
+void Ac4MouseMenuSetHost(Ac4MouseMenuHost host) {
+  g_window_size = std::move(host.window_size);
+  g_free_mouse = std::move(host.free_mouse);
+}
 
 rex::ui::WindowInputListener* Ac4MouseMenuListener() { return &g_listener; }
 
@@ -1110,6 +1165,23 @@ REX_HOOK_RAW(sub_823126E8) {
   __imp__sub_823126E8(ctx, base);
   g_select_image = popup;
 }
+// The image editor's LAYERS list: a list object (vtable 82045E30, id 2EF4) that the editor's EmblemLayerSelect dialog (vtable 82045E80) makes
+// and keeps at +0x138. The dialog the mouse works on is another one of the editor's (EmblemPieceSelect), so the last one made is remembered.
+// (Until 2026-12-21 the list was searched for in the memory around the dialog, the first one found taken: where that was one of an editor
+// closed before, the layer rows ignored the mouse.)
+static std::atomic<uint32_t> g_layer_select{0};
+REX_EXTERN(__imp__sub_8239C5F8);
+REX_HOOK_RAW(sub_8239C5F8) {
+  const uint32_t made = ctx.r3.u32;
+  __imp__sub_8239C5F8(ctx, base);
+  g_layer_select = made;
+}
+static uint32_t LayerList(const uint8_t* base) {
+  const uint32_t select = g_layer_select.load();
+  if (!select || Load32(base, select) != 0x82045E80) return 0;
+  const uint32_t list = Load32(base, select + 0x138);
+  return PlausibleGuestPointer(list) && Load32(base, list) == 0x82045E30 ? list : 0;
+}
 static uint32_t ImageGrid(const uint8_t* base, uint32_t dialog) {
   if (!dialog || (Load32(base, dialog) != 0x82044628 && Load32(base, dialog) != 0x82028AF8)) return 0;
   const uint32_t popup = Load32(base, dialog) == 0x82028AF8 ? dialog : g_select_image.load();
@@ -1160,6 +1232,13 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   } pass_time{now};
   g_ok_lo = g_ok_hi = 0;
 
+  // On APPLY DECAL the pointer is hidden and moves without end, for turning the AC; its question gives it back. (A test's copy never takes the real mouse.)
+  static bool free_mouse = false;
+  if (const bool want = ApplyDecalUp(); want != free_mouse && g_free_mouse && !Ac4TestInputOn()) g_free_mouse(free_mouse = want);
+  if (g_apply_decal_said.load() && NowMs() - g_apply_decal_ms.load() > 600) {
+    g_apply_decal_said = false;
+    if (REXCVAR_GET(ac4_log_mouse_menu)) REXLOG_INFO("[ac4] state: APPLY DECAL is over");
+  }
   static uint32_t last_top = 1;
   if (REXCVAR_GET(ac4_log_mouse_menu) && Ac4TopDialog(base) != last_top) {
     last_top = Ac4TopDialog(base);
@@ -1269,7 +1348,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
     // For the menu test suite (tools\menu_suite.ps1): one line whenever the screen's state changes, so a test can read where the
     // game is (the top dialog, and on the garage screen the page and the page's focused button) instead of guessing from pixels.
     static uint32_t s_top = 1, s_page = 99, s_focus = 1, s_top_focus = 1, s_title = 1;
-    const uint32_t top = Ac4TopDialog(base);
+    const uint32_t prompt = PromptUp(base), top = prompt ? prompt : Ac4TopDialog(base);  // (a message is what the player answers, whatever opened under it)
     uint32_t page_no = 99, focus_id = 0;
     const uint32_t scene_obj = g_garage_scene.load();
     if (PlausibleGuestPointer(scene_obj) && Load32(base, scene_obj) == 0x820234A0) {
@@ -1343,12 +1422,7 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   uint32_t dialog = Ac4TopDialog(base);
   // A dialog stays in the lists after the screen is left (and its memory is reused), so one only counts while it
   // still looks like a live dialog: a vtable with a message handler and a sane control array.
-  auto live = [&](uint32_t d) {
-    if (!PlausibleGuestPointer(d)) return false;
-    const uint32_t vt = Load32(base, d), array = Load32(base, d + 0x18), count = Load32(base, d + 0x1C);
-    return PlausibleGuestPointer(vt) && PlausibleGuestPointer(Load32(base, vt + 7 * 4)) && PlausibleGuestPointer(array) &&
-           count > 0 && count <= 400;
-  };
+  auto live = [&](uint32_t d) { return LiveDialog(base, d); };
   if (!live(dialog)) dialog = 0;
   auto in_game_stack = [&](uint32_t d) {  // (entries from list + 4, their count at list + 0x84)
     for (auto [list, other] : Ac4AllDialogs()) {
@@ -1377,21 +1451,8 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       dialog = 0;
     }
   }
-  // A message or question (vtable 82047908) is always on top of whatever is under it, but the tracker above only sees a dialog when
-  // it is pushed onto the list the menus last used: the error messages of the network screens ("No sessions found.") open on the
-  // prompts' own list and the screen underneath stays the one found. The game's own stack of that list says which prompt is up.
-  if (dialog == 0 || Load32(base, dialog) != kPromptVtable) {
-    for (auto [list, d] : Ac4AllDialogs()) {
-      if (!PlausibleGuestPointer(list) || !live(d) || Load32(base, d) != kPromptVtable) continue;
-      const uint32_t n = Load32(base, list + 0x84);
-      bool up = false;
-      for (uint32_t i = 0; i < n && i < 32 && !up; ++i) up = Load32(base, list + 4 + i * 4) == d;
-      if (up) {
-        dialog = d;
-        break;
-      }
-    }
-  }
+  if (dialog == 0 || Load32(base, dialog) != kPromptVtable)
+    if (const uint32_t prompt = PromptUp(base)) dialog = prompt;
   if (!dialog) {
     // The dialogs the game last focused something in, newest first: the first that still holds the control it says
     // has the focus, visible.
@@ -2111,33 +2172,18 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
       }
     }
   }
-  // The image editor's LAYERS list (dialog 82046140): a list object (vtable 82045E30, id 2EF4) that is no control of the dialog's array, found by its
-  // vtable near the dialog; +0x34 is the selected layer, +0x38 the rows shown (4), +0x3C the layers, +0x40 the first shown. The rows are a number
+  // The image editor's LAYERS list (dialog 82046140): a list object (vtable 82045E30, id 2EF4) that is no control of the dialog's array
+  // (LayerList); +0x34 is the selected layer, +0x38 the rows shown (4), +0x3C the layers, +0x40 the first shown. The rows are a number
   // and a tile, 82 tall every 100 from y 238, x 120 to 244. Hover selects the layer (the selection is stored, as the other lists do), a click presses it.
   if (dialog != 0 && Load32(base, dialog) == 0x82046140) {
-    static uint32_t layers = 0, layers_for = 0;
-    static std::chrono::steady_clock::time_point layers_search{};
-    if (layers_for != dialog || (layers && Load32(base, layers) != 0x82045E30) || (!layers && std::chrono::steady_clock::now() - layers_search > std::chrono::milliseconds(300))) {
-      layers_search = std::chrono::steady_clock::now();
-      layers_for = dialog;
-      layers = 0;
-      for (uint32_t a = (dialog > 0x400000 ? dialog - 0x400000 : dialog) & ~15u; a < dialog + 0x400000 && !layers; a += 16)
-        if (Load32(base, a) == 0x82045E30 && Load32(base, a + 4) == 0x2EF4 && Load32(base, a + 0x38) == 4) layers = a;
-      // The list is allocated on its own and can be further from the dialog than that: then the whole heap, nearest first.
-      const bool near_by = layers != 0;
-      for (uint32_t a = kObjectsFrom, best = 0xFFFFFFFFu; !near_by && a < kObjectsTo; a += 16) {
-        if (Load32(base, a) != 0x82045E30 || Load32(base, a + 4) != 0x2EF4 || Load32(base, a + 0x38) != 4) continue;
-        const uint32_t away = a > dialog ? a - dialog : dialog - a;
-        if (away < best) { best = away; layers = a; }
-      }
-      // (So that a failure explains itself: also told when no list is found, once for each dialog.)
-      static uint32_t told = 0, told_for = 0;
-      if ((layers != told || dialog != told_for) && REXCVAR_GET(ac4_log_mouse_menu))
-        REXLOG_INFO("[ac4] mouse menu: layer list {:08X} for dialog {:08X} ({}), shown {} layers {} first {}", layers, dialog, !layers ? "not found" : near_by ? "near it" : "far from it",
-                    layers ? int(Load32(base, layers + 0x38)) : 0, layers ? int(Load32(base, layers + 0x3C)) : 0, layers ? int(Load32(base, layers + 0x40)) : 0);
-      told = layers;
-      told_for = dialog;
-    }
+    const uint32_t layers = LayerList(base);
+    // (So that a failure explains itself: also told when there is no list, once for each dialog.)
+    static uint32_t told = 0, told_for = 0;
+    if ((layers != told || dialog != told_for) && REXCVAR_GET(ac4_log_mouse_menu))
+      REXLOG_INFO("[ac4] mouse menu: layer list {:08X} for dialog {:08X}, shown {} layers {} first {}", layers, dialog,
+                  layers ? int(Load32(base, layers + 0x38)) : 0, layers ? int(Load32(base, layers + 0x3C)) : 0, layers ? int(Load32(base, layers + 0x40)) : 0);
+    told = layers;
+    told_for = dialog;
     if (layers && REXCVAR_GET(ac4_log_state)) {
       static int s_layer = -1;
       const int layer = int(Load32(base, layers + 0x34));
@@ -3028,10 +3074,124 @@ void Ac4MouseMenuTick(PPCContext& ctx, uint8_t* base) {
   if (!steering) g_fast_keys = std::chrono::steady_clock::now() - wheel_last < std::chrono::milliseconds(400);
 }
 
+// PAINT, DECAL: the APPLY DECAL screen, after an image is picked for a layer or MOVE is pressed on it. It has no dialog: the pad works on the AC
+// and the decal themselves. This is its update, once a frame while it is up (screen, seconds). +0x240 / +0x244: the decal's width and height,
+// which the d-pad changes by 4 from 4 to 256; +0x248: 1 once the decal is on the AC to be looked at, before "Apply decal to the selected location?".
+//   moving the mouse    turns the AC, as the right stick does; with Shift moves it, as the left stick does (sub_823B6750)
+//   wheel               sizes the decal; with Ctrl its width, with Alt its height
+//   left / right button apply / back; middle and side buttons Y and X
+bool Ac4MouseMenuApplyDecal() { return ApplyDecalUp(); }
+// A part's decals go onto the AC on the screen (the viewer, the part, its 8 layers of 0xA4 bytes each, all 0 where there is none). For the menu
+// test suite: which of the layers have one.
+REX_EXTERN(__imp__sub_823B34E0);
+REX_HOOK_RAW(sub_823B34E0) {
+  constexpr uint32_t kLayers = 8, kLayerSize = 0xA4;
+  if (REXCVAR_GET(ac4_log_mouse_menu)) {
+    const uint32_t part = ctx.r4.u32, layers = ctx.r5.u32;
+    std::string filled;
+    for (uint32_t i = 0; i < kLayers; ++i) {
+      const uint8_t* from = base + layers + i * kLayerSize;
+      filled += std::any_of(from, from + kLayerSize, [](uint8_t b) { return b != 0; }) ? '1' : '0';
+    }
+    static std::string said;
+    if (const std::string now = std::format("{}: {}", part, filled); now != said) {
+      said = now;
+      REXLOG_INFO("[ac4] state: decal layers of part {} ", now);
+    }
+  }
+  __imp__sub_823B34E0(ctx, base);
+}
+// The view of an AC follows the pad (view, seconds; the pad's state: held +4, pressed +0xC, left stick +0x10, right stick +0x18). On APPLY DECAL
+// it gets the mouse's movement in the same way: the pad's state says it while the view reads it, and is put back. The game turns by whole
+// degrees: by a stick held for a third of a second and pushed past 0.6, or by one degree for each press of a direction.
+REX_EXTERN(__imp__sub_823B6750);
+REX_EXTERN(sub_8235E718);  // the pad's state (-1: the menus' player)
+REX_HOOK_RAW(sub_823B6750) {
+  constexpr uint32_t kHeld = 4, kPressed = 0xC, kLeftX = 0x10, kLeftY = 0x14, kRightX = 0x18, kRightY = 0x1C, kHeldTime = 0xF0;
+  constexpr uint32_t kRightUp = 0x400000, kRightDown = 0x800000, kRightLeft = 0x1000000, kRightRight = 0x2000000;
+  constexpr float kDegreesPerPixel = 0.25f, kFullStick = 180.0f, kStickNeeded = 0.6f;  // (a full stick turns 180 degrees a second)
+  const uint32_t view = ctx.r3.u32;
+  const float seconds = float(ctx.f1.f64);
+  if (view != g_decal_view.load() || !ApplyDecalUp() || seconds <= 0.0f || (!g_decal_dx.load() && !g_decal_dy.load())) {
+    __imp__sub_823B6750(ctx, base);
+    return;
+  }
+  uint32_t pad = 0;
+  {
+    const Ac4KeepRegisters keep(ctx);
+    ctx.r3.s64 = -1;
+    sub_8235E718(ctx, base);
+    pad = ctx.r3.u32;
+  }
+  uint8_t kept[0x20];
+  std::memcpy(kept, base + pad, sizeof(kept));
+  auto store = [&](uint32_t at, float value) { Store32(base, at, std::bit_cast<uint32_t>(value)); };
+  if (Ac4KeyHeld(VK_SHIFT)) {
+    constexpr float kPixelsPerSecond = 720.0f;  // (a full left stick)
+    store(pad + kLeftX, float(g_decal_dx.exchange(0)) / 16.0f / (kPixelsPerSecond * seconds));
+    store(pad + kLeftY, -float(g_decal_dy.exchange(0)) / 16.0f / (kPixelsPerSecond * seconds));
+  } else {
+    auto whole = [&](std::atomic<int>& moved) {  // the whole degrees moved so far; the rest waits for the next frame
+      const int degrees = int(float(moved.load()) / 16.0f * kDegreesPerPixel);
+      moved -= int(float(degrees) * 16.0f / kDegreesPerPixel);
+      return degrees;
+    };
+    const int right = whole(g_decal_dx), down = whole(g_decal_dy);
+    const float x = float(right) / (kFullStick * seconds), y = -float(down) / (kFullStick * seconds);
+    const uint32_t bits = (right > 0 ? kRightRight : right < 0 ? kRightLeft : 0) | (down > 0 ? kRightDown : down < 0 ? kRightUp : 0);
+    if (bits) {
+      Store32(base, pad + kHeld, Load32(base, pad + kHeld) | bits);
+      Store32(base, pad + kPressed, Load32(base, pad + kPressed) | bits);
+      store(pad + kRightX, x);
+      store(pad + kRightY, y);
+      if (std::max(std::abs(x), std::abs(y)) >= kStickNeeded) store(view + kHeldTime, 1.0f);
+      else store(view + kHeldTime, 0.0f);
+    }
+  }
+  __imp__sub_823B6750(ctx, base);
+  std::memcpy(base + pad, kept, sizeof(kept));
+  store(view + kHeldTime, 0.0f);
+}
+REX_EXTERN(__imp__sub_8230FE78);
+REX_HOOK_RAW(sub_8230FE78) {
+  constexpr uint32_t kWidth = 0x240, kHeight = 0x244, kPlaced = 0x248;
+  constexpr int kStep = 4, kLeast = 4, kMost = 256;
+  const uint32_t screen = ctx.r3.u32;
+  const int64_t now = NowMs(), before = g_apply_decal_ms.exchange(now);
+  const bool log = REXCVAR_GET(ac4_log_mouse_menu);
+  if (now - before > 500) {
+    g_decal_wheel = g_decal_dx = g_decal_dy = 0;
+    g_apply_decal_said = true;
+    if (log) REXLOG_INFO("[ac4] state: APPLY DECAL is up");
+  }
+  const int notches = g_decal_wheel.load() / 120;  // (a notch is 120)
+  g_decal_wheel -= notches * 120;
+  if (notches && Load32(base, screen + kPlaced) == 0) {
+    auto grow = [&](uint32_t at) { Store32(base, screen + at, uint32_t(std::clamp(int(Load32(base, screen + at)) + notches * kStep, kLeast, kMost))); };
+    if (!Ac4KeyHeld(VK_MENU)) grow(kWidth);
+    if (!Ac4KeyHeld(VK_CONTROL)) grow(kHeight);
+  }
+  g_decal_view = Load32(base, screen + 0x18) + 0x160;
+  __imp__sub_8230FE78(ctx, base);
+  if (log) {
+    static uint32_t last_w = 0, last_h = 0, last_placed = 0;
+    const uint32_t w = Load32(base, screen + kWidth), h = Load32(base, screen + kHeight), placed = Load32(base, screen + kPlaced);
+    if (w != last_w || h != last_h || now - before > 500) REXLOG_INFO("[ac4] state: decal size {},{}", w, h);
+    if (placed != last_placed) REXLOG_INFO("[ac4] state: decal {}", placed ? "placed" : "being placed");
+    last_w = w; last_h = h; last_placed = placed;
+    // The view of the AC (sub_823B6750): the right stick turns it (its matrix at +0x100), the left one moves it (+0x140, +0x144).
+    const uint32_t view = Load32(base, screen + 0x18) + 0x160;
+    static float last_turn = 0, last_x = 0, last_y = 0;
+    const float turn = LoadFloat(base, view + 0x100), x = LoadFloat(base, view + 0x140), y = LoadFloat(base, view + 0x144);
+    if (std::abs(turn - last_turn) > 0.01f) { REXLOG_INFO("[ac4] state: decal view turned to {:.2f}", turn); last_turn = turn; }
+    if (std::abs(x - last_x) + std::abs(y - last_y) > 0.02f) { REXLOG_INFO("[ac4] state: decal view moved to {:.2f},{:.2f}", x, y); last_x = x; last_y = y; }
+  }
+}
+
 // The game turns pad presses into messages once a frame (sub_8235E078: {0x180, key} to the application object's virtual slot 4, which
 // hands it to the menu root). The mouse's queued keys go in at that same point and by the same call, one at a time; no pad state is touched.
 void Ac4MouseMenuFrameKeys(PPCContext& ctx, uint8_t* base, uint32_t app) {
-  if (!g_menu_open.load() && !Ac4MovieActive() && g_title_state.load() != 0 && g_title_state.load() != kNoTitleYet) return;
+  if (!g_menu_open.load() && !ApplyDecalUp() && !Ac4MovieActive() && g_title_state.load() != 0 && g_title_state.load() != kNoTitleYet) return;
   using clock = std::chrono::steady_clock;
   static clock::time_point next{};
   const auto now = clock::now();

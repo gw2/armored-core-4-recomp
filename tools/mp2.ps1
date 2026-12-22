@@ -82,6 +82,10 @@ $user = $env:USERPROFILE -replace '\\', '/'
 Get-Content "$root\work\mp2_pids.txt" -ErrorAction SilentlyContinue | ForEach-Object {
     Get-Process -Id $_ -ErrorAction SilentlyContinue | Where-Object ProcessName -eq 'ac4' | Stop-Process -Force
 }
+# (B's save is a copy of A's, so its pilot is called the same: he gets a name of his own, as another player's has, for the lobby's list of members.
+# Two places hold it, 9 letters as before; -SameSave copies B's save over A's, so there both have it)
+$game = "$env:USERPROFILE\ac4_prof_b\B13EBABEBABEBABE\465307D6\00000001\GAMEDAT0000\APGD.DAT"; $bytes = [IO.File]::ReadAllBytes($game)
+$letters = [Text.Encoding]::BigEndianUnicode.GetBytes('Pilot Two'); foreach ($at in 0x64, 0x2E4C) { [Array]::Copy($letters, 0, $bytes, $at, $letters.Length) }; [IO.File]::WriteAllBytes($game, $bytes)
 if ($SameSave) {   # (A's folder is a throwaway copy: B's save is copied over it each time)
     $DefaultA = $true
     Remove-Item "$env:USERPROFILE\ac4_prof_a\B13EBABEBABEBABE" -Recurse -Force -ErrorAction SilentlyContinue
@@ -201,6 +205,16 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
             "B: in the lobby"
             Start-Sleep -Seconds 2
             Nav-Shot 'mp2_b' | Out-Null
+        }
+    }
+    if (-not $NoEnter -and -not $SameSave) {   # (each lobby names the other's pilot, as he is called in his own game: "[ac4] pilot: 'NAME'")
+        $names = @{}
+        foreach ($which in 'A', 'B') { . Use-Pad $which; $m = Select-String -LiteralPath $env:NAV_LOG -Pattern "\[ac4\] pilot: '(.+)'" | Select-Object -Last 1; $names[$which] = if ($m) { $m.Matches[0].Groups[1].Value } else { 'Unknown' } }
+        foreach ($which in 'A', 'B') {
+            . Use-Pad $which; $other = $names[$(if ($which -eq 'A') { 'B' } else { 'A' })]
+            if ($names.A -ceq $names.B) { "NAMES: both pilots are called '$other': nothing to tell them apart by" }
+            elseif (Ac4-WaitLog "\[ac4\] lobby: members .*'$([regex]::Escape($other))'" 10) { "NAMES OK: ${which}, '$($names[$which])', sees '$other' in its lobby" }
+            else { "NAMES BAD: ${which}'s lobby does not name '$other'" }
         }
     }
     if ($Fight -and -not $NoEnter) {   # (the map where two pilots who walk forward meet: PARABOLIC GROVE, 7 right of DESERT; the host picks it in the lobby)

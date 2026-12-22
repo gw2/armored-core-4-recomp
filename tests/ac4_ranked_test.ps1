@@ -160,8 +160,8 @@ try {
         $end = (Get-Date).AddSeconds(10); while ((Get-Date) -lt $end -and (Ac4-Overlay) -notmatch '^LEADERBOARDS, row 0') { Start-Sleep -Milliseconds 100 }
         Start-Sleep -Milliseconds 500; $two = Ac4-Overlay; Nav-Keys 'space'
         $rows = Wait-In 1 'online: the ranking: ([1-9]\d*) rows from' 20
-        $count = @(Ask '/v1/leaderboard?game=ac4&limit=100&board=duel').Count
-        Result 'LEADERBOARDS asks which, and 1 VS 1 shows the server''s rows' ($two -match '^LEADERBOARDS, row 0' -and $rows -and [int]$rows.Groups[1].Value -eq $count) "'$two'; $($rows.Value), the server has $count"
+        $listed_rows = @(Ask '/v1/leaderboard?game=ac4&limit=100&board=duel').Count
+        Result 'LEADERBOARDS asks which, and 1 VS 1 shows the server''s rows' ($two -match '^LEADERBOARDS, row 0' -and $rows -and [int]$rows.Groups[1].Value -eq $listed_rows) "'$two'; $($rows.Value), the server has $listed_rows"
         Start-Sleep -Seconds 2; Nav-Shot 'ranked\board' | Out-Null
     }
     Result 'no copy closed or crashed' (@($all | Where-Object { Get-Process -Id $id[$_] -ErrorAction SilentlyContinue }).Count -eq $Players -and -not @($all | Where-Object { Select-String -LiteralPath (Log-Of $_) -Pattern '\[ac4\] crash:' -Quiet }).Count)

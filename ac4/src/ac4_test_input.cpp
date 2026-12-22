@@ -5,7 +5,8 @@
 // are turned into the same SDL events the real devices make and handed to the window's own event handlers on the UI thread, so
 // every part of the game that takes the mouse or the keyboard (the mouse menus, the key screens, the keyboard emulation of the
 // pad, mouse look, the host's own windows) gets them exactly as it would from a person. The real devices' events still come to
-// the window, but a listener in front of all others takes them (marks them handled), so nothing behind it sees them. The real cursor is never moved and no real key is pressed, so a test runs while the person goes on using
+// the window, but a listener in front of all others takes them (marks them handled), so nothing behind it sees them. The places that
+// read Shift, Ctrl and Alt straight from Windows (Ac4KeyHeld: the wheel and the movement on APPLY DECAL) read the test's keys instead. The real cursor is never moved and no real key is pressed, so a test runs while the person goes on using
 // the PC, and two copies each have their own.
 //
 // input.cmd, one command a line (written whole, then renamed to input.cmd; the copy renames it to input.cmd.taken while it works through it and deletes that once every line is done):
@@ -20,6 +21,8 @@
 //   focus             tells the copy it has the focus (the keyboard emulation and key screens only listen while focused)
 // Unknown lines are logged and skipped.
 #include "ac4_test_input.h"
+
+#include <windows.h>
 
 #include <SDL3/SDL.h>
 
@@ -48,6 +51,7 @@ std::function<void(std::function<void()>)> g_ui;
 bool g_injecting = false;  // (UI thread only: set while the test's own event goes through the window)
 float g_x = 0, g_y = 0;
 SDL_MouseButtonFlags g_buttons = 0;
+std::atomic<bool> g_shift{false}, g_ctrl{false}, g_alt{false};  // (the test's modifier keys, for Ac4KeyHeld)
 std::mutex g_text_mutex;
 std::deque<std::string> g_texts;  // (a text event points at its text: kept, the last 64)
 
@@ -132,6 +136,9 @@ void Key(const std::string& name, bool down) {
                        : sc == SDL_SCANCODE_LCTRL ? SDL_KMOD_LCTRL : sc == SDL_SCANCODE_RCTRL ? SDL_KMOD_RCTRL
                        : sc == SDL_SCANCODE_LALT ? SDL_KMOD_LALT : sc == SDL_SCANCODE_RALT ? SDL_KMOD_RALT : SDL_KMOD_NONE;
   mods = SDL_Keymod(down ? mods | mod : mods & ~mod);
+  g_shift = (mods & SDL_KMOD_SHIFT) != 0;
+  g_ctrl = (mods & SDL_KMOD_CTRL) != 0;
+  g_alt = (mods & SDL_KMOD_ALT) != 0;
   SDL_Event e{};
   e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
   e.key.mod = mods;
@@ -230,4 +237,9 @@ void Ac4TestInputStart(rex::ui::Window* window, std::function<void(std::function
   std::filesystem::remove(std::filesystem::path(dir) / "input.cmd.taken", ec);
   std::thread(Loop, std::filesystem::path(dir)).detach();
   REXLOG_INFO("[ac4] test input: on, from {}; the real mouse and keyboard are ignored", dir);
+}
+
+bool Ac4KeyHeld(int vk) {
+  if (Ac4TestInputOn()) return vk == VK_SHIFT ? g_shift.load() : vk == VK_CONTROL ? g_ctrl.load() : vk == VK_MENU ? g_alt.load() : false;
+  return (GetAsyncKeyState(vk) & 0x8000) != 0;
 }

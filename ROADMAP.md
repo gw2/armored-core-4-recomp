@@ -109,7 +109,7 @@ server (acmp.duckdns.org over HTTPS).
       Test: `online`, `security-relay`, `security-damage`, `security-replay`, `tunnel`
 - [x] SYSTEM LINK as two PCs on one LAN, same-save tests (was branch `system-link-broadcast`). Test: `lan`, `samesave-lan`,
       `samesave-online`
-- [ ] Pilots' names in SYSTEM LINK lobbies (same branch; built in For Answer, no test in the suite)
+- [x] Pilots' names in SYSTEM LINK lobbies (same branch): each player's lobby names both pilots, read from the game's own list of members. Test: `lan`, `online`, `quick`
 
 ### Ranked and player matches
 
@@ -156,8 +156,9 @@ Armored Core 4 behind For Answer:
 - [x] A setting to start straight at the title screen, with no logos and no opening movie (For Answer: `acfa_skip_intro`):
       `ac4_skip_intro = true` in the settings file. AC4 already skips the logos with a click (`ac4_skip_logos`) and has FRAME RATE above 60 (VIDEO OPTIONS, up to the display's
       rate): those two are not gaps (checked in the code, 2026-12-16). Test: `skipintro`, `skipintro-off`
-- [ ] TRADE over ONLINE (For Answer trades through the matchmaking server; AC4 still says it needs Xbox Live)
-- [ ] To check: pilots' names in SYSTEM LINK lobbies, as For Answer shows them
+- [x] TRADE over ONLINE, through the matchmaking server: from the ONLINE menu (a list of open trades: join one or open your own) and in a match's lobby with a
+      pilot in it. Test: `trade` (schematics both ways, through the NAS; an image has not been traded: the test saves hold none)
+- [x] Pilots' names in SYSTEM LINK lobbies, as For Answer shows them: the names in the players' own saves. Test: `lan`
 - [ ] Bring For Answer's frame profiler, and maybe its settings page, to AC4
 
 Both, so that the two stay alike from then on:
@@ -318,7 +319,7 @@ ONLINE:
 - [x] 0.5.9: LEADERBOARDS screen from the server; the server keeps win / loss / draw and the result screen's numbers (kills, deaths, time, AP). Test: `board`, `samesave-online` (a result counted), through the NAS
 - [x] 0.5.10: the game reports win / loss (draw guessed) from the MATCH RESULTS screen; a real match was counted on the server. Test: `samesave-online`
 - [x] 0.5.11: match time and AP sent (own values at +1252 / +1440 of the result screen object). Test: `samesave-online`
-- [ ] 0.5.12: wheel scrolls the match list and LEADERBOARDS (built, watched with 12 pilots, no test)
+- [x] 0.5.12: wheel scrolls the match list and LEADERBOARDS. Test: `match-list`, `board` (through the NAS)
 - [x] 0.5.13: kills / deaths from the result screen's AP 0 (1 VS 1); PARABOLIC GROVE is a map where two copies fight (hold_pad.ps1). Test: `online`
 - [x] 0.5.14: per-pilot history (GET /v1/pilots/<name>) and a pilot page in the game: A, Enter or a click on a row of the game's own LEADERBOARDS opens it, with the server's numbers. Test: `board` (through the NAS)
 - [x] 0.5.15: a draw seen in the game: two copies, 3 MIN, both pilots alive, DRAW on both result screens, reported as a draw. Test: `draw` (through the NAS)
@@ -326,12 +327,12 @@ ONLINE:
 - [ ] Team matches (kills above 1); a rematch in the same lobby is not reported; the game's own RankingBoard / vsresult layouts fed by the server's data (stats enumerators)
 - [x] 0.5.16: the game's own LEADERBOARDS screen shows the server's ranking (now the default; `--ac4_native_board=false` gives the ImGui list with the pilot page): the game's RankingBoard opens through its container scene, and the Xbox Live statistics calls are taken over: the board's queued requests are run by our tick (the request NODE's update, not the request), the stats enumerators by rank / by player (sub_8258B160 / sub_8258B1C0) and XamEnumerate (sub_829B2C78) answer from /v1/leaderboard in the XUSER_STATS_READ_RESULTS layout, the reader is told each request finished (message 0x20 to sub_824CAFB8), and the first page is asked for with sub_824C8910. Watched: PilotB 1052, Raven 1024, Stinger 1000, Nightfall 976, PilotA 948 in the game's font. Test: `menus: pad: LEADERBOARDS`
 - [x] Native board (the default LEADERBOARDS): the pad's up and down, scrolling past the eight rows shown, B back to MULTIPLAYER; the mouse wheel scrolls it and the pointer chooses; A, Enter or a click opens the pilot's page with the server's numbers, B, Esc or BACK closes it. Test: `board`, `menus: pad: LEADERBOARDS` (through the NAS)
-- [ ] Native board, left over: the mouse does nothing on it (no mouse mapping for these rows), X (SHOW GAMER CARD) untried, A on a row (the game's RankingDetail, needs the same takeover)
+- [x] Native board, left over: X (SHOW GAMER CARD, an Xbox Live page) leaves the ranking as it is, and the pad goes on in it. Test: `board`
 - [x] 0.5.17: the on-screen keyboard, the connect and host forms, the match list, the leaderboard list and the pilot page (our overlay) are drawn with the game's own font : ac4_e1 from bind\us\app.000/.001 (tools/app_extract.py lists / extracts those files; the glyph table is the .ccm, the atlas a DXT5 texture), read from the game folder at run time (nothing of it in the repository), made a texture through the SDK's immediate drawer. If the font cannot be loaded the overlay falls back to ImGui's font. Test: `match-list`, `own-board`, `menus: Title menu and MULTIPLAYER` Test: `match-list`, `board` (the pilot page on the game's own LEADERBOARDS)
 - [ ] Research: what the game's online mode needs from Xbox Live (sign-in, sessions, matchmaking, NAT, voice) and what the SDK already provides for networking
 - [ ] Both players forced onto the same regulation version
 - [ ] Stand in for the Live services the lobby depends on if they turn out to be needed (profile sign-in, "latest regulations" gate)
-- [ ] The two-copy test script (`tools/mp2.ps1`): CUSTOM MATCH through a server still stops at the match list
+- [x] The two-copy test script (`tools/mp2.ps1`): CUSTOM MATCH through a server takes the match from the list. Test: `online`
 - [ ] Windows Firewall has two Block rules on the AC4 test build, which will likely stop another PC from joining a match: settle this before the test with two PCs
 - [ ] A guide for whoever runs a server, for the choice between DuckDNS, the public IP address and a self-signed certificate (written: server/README.md; nothing to test)
 
@@ -405,20 +406,20 @@ Mouse and keyboard (their tests run only when a feature that depends on the mous
 - [x] The simulated key presses are removed (0.5.33). The mouse writes no pad state: its keys go to the game's own once-a-frame key route (sub_8235E078), and PRESS START (title screen, movies, side button 2) runs the title scene's own steps. The pad's A is the message 0x5801 and B 0x5800. The keyboard's control mapping (keys read as a pad) is unchanged. Test: `menus` with `-Mouse`
 - [x] The mission list grid's wheel now scrolls the view and leaves the selection alone (after 0.4.98w). Test: `menus: Mission menu`
 - [x] PAINT's COLOR SET grid: the wheel turns the page (after 0.4.98w). Test: `menus: PAINT COLOR: COLOR SET grid`
-- [ ] Still to check: the remaining screens that use the wheel for Up / Down (tune rows, STABILIZER rows, option menus); buttons with nothing to scroll are fine as they are
+- [x] The wheel as Up / Down on the remaining screens: tune rows, STABILIZER rows, GAME OPTIONS; buttons with nothing to scroll are fine as they are. Test: `menus: ACSIS assembly: tuning`, `STABILIZER manual rows`, `SYSTEM: GAME OPTIONS`
 - [x] ACSIS part picker arrows no longer send a pad press (0.4.98zj): the pad's Left / Right reach the menu root as {0x180, key} through sub_82386490(root, msg, 0, 0x10, 0x20). Method for the other pad-press items: log every function entry in the menu code during a real pad press (hook them all, compare with a quiet window) and read the call chain. Test: `menus: ACSIS assembly: every row and picker`
 - [x] Re-test after 0.4.98zk (menu keys now sent as {0x180, key} to the menu root): mission list tile click, PAINT COLOR SET grid, EDIT COLOR sliders, the X-menu part window arrows, the X / Y / middle / X1 mouse buttons, split-screen menus. Test: `menus: Mission menu`, `PAINT COLOR: COLOR SET grid`, `PAINT COLOR: EDIT COLOR`, `ACSIS assembly: part window`, `Mouse buttons on the mission menu`, `SPLIT-SCREEN`
-- [ ] ACSIS: the picture click equips on BASE and BOOSTER (watched) and WEAPON (pressed, but the test save had no weapon to switch to); the TUNE page not checked
-- [ ] Open bug: the PAINT image editor's layer rows ignored the mouse once (one full run, 0.5.31); cause unproven, not reproduced; on the next failure read the "layer list" / "past the" lines in work/fail_ACSIS_PAINT__EMBLEM_and_EDIT_IMAGE.log
-- [ ] 0.5.24: a crash when the pointer hovers the OK of "Terminate battle simulation?" and one on RESTART in the TEST pause menu were seen once and not reproduced (stress cases are in the suite; 0.5.27 fixed the cause of the suite's other crashes and no run has crashed since, but these two were never reproduced to confirm they had the same cause); the pause-menu cases are timing-sensitive (the suite reruns a failed group once)
-- [ ] Left over: the DECAL placement screens (APPLY DECAL: move / scale / rotate, OK / Remove) are dialog-less and still pad / keyboard only; MOVE, LEVEL UP / DOWN and REMOVE on a filled decal slot were clicked but their effect was not confirmed on screen; decal placement (MOVE, LEVEL UP / DOWN on a real decal) and FINISH's YES / NO were only opened; clicking a COPY dialog row while its "name is identical" message is up re-opens the message (close it with a right click first).
+- [ ] ACSIS: the picture click equips on BASE and BOOSTER (watched) and WEAPON (pressed, but the test save had no weapon to switch to). The TUNE page has no part picture: AUTO, MANUAL and the rows are all it has, and the mouse works them (Test: `menus: ACSIS assembly: tuning`)
+- [x] PAINT image editor: its layer rows ignored the mouse at times. The mouse code searched the memory for the list and could take one that was gone; it follows the game's own pointer now. Test: `menus: ACSIS PAINT: EMBLEM and EDIT IMAGE`
+- [x] 0.5.24: a crash when the pointer hovers the OK of "Terminate battle simulation?" and one on RESTART in the TEST pause menu were seen once and not reproduced (stress cases are in the suite; 0.5.27 fixed the cause of the suite's other crashes and no run has crashed since, but these two were never reproduced to confirm they had the same cause); the pause-menu cases are timing-sensitive (the suite reruns a failed group once). Not seen again: the full suite of 2026-12-21, 993 cases with the stress cases, passed with no retry. Test: `menus` (full, with mouse and keyboard)
+- [x] DECAL with the mouse: on APPLY DECAL moving the mouse turns the AC (with Shift it moves it), the wheel changes the decal's size, and the buttons put it on; MOVE, LEVEL UP / DOWN and REMOVE act on the layer chosen, read back from the game's own list of layers. FINISH answers YES, NO and CANCEL. A click while COPY's "name is identical" message is up closes the message. Test: `menus: PAINT: DECAL, asserted`, `ACSIS PAINT`, `SCHEMATICS from the ACSIS menu: COPY`, `KEYBOARD: APPLY DECAL with the mouse`
 - ~~Mouse aims the camera directly (not through the stick)~~ (decided against: how fast the AC turns depends on its parts, so a mouse that sets the camera itself would skip that limit and out-turn a controller on the same build, which is unfair, most of all in versus. The mouse therefore stays a stick: full stick is the fastest turn the build allows. Done as far as it goes in 0.4.93: true angle, separate vertical speed, dead zone fix, MAX step)
 - [ ] On-screen keyboard (ac4_keyboard.cpp): checked with the pad, mouse and PC keyboard (SHIFT, Esc cancel, Enter accept, mouse OK); the game has one call site for it (sub_821A23D8), so AC NAME is the only caller seen. Not checked: a second pad typing for player 2.
 
 Tests and tools:
 
 - [x] Menu test suite, begun in 0.5.20 (tools\menu_suite.ps1, cases in tests\menu_cases.ps1), run through `tools\run_tests.ps1 -Menus`. The tutorial pause menu and split-screen cases pass in a full run too (since 0.5.29, then 662 cases). Test: `menus` (whole run of 2026-12-20, mouse and keyboard included: 934 cases, 0 failed)
-- [ ] Menu suite gaps (0.5.25): the DECAL placement (MOVE, LEVEL UP / DOWN) and the emblem editor's canvas have no state to read; the keyboard overlay's letter keys are only typed once
+- [ ] Menu suite gaps (0.5.25): the emblem editor's canvas has no state to read; the keyboard overlay's letter keys are only typed once. (DECAL's placement and its MOVE, LEVEL UP / DOWN and REMOVE are read back now.)
 - ~~Decide whether the nightly job fixes clashes that are only in the changelog~~ (no longer needed: the nightly job was removed on 2026-12-15)
 
 ## Notes: distant enemies disappearing

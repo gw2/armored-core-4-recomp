@@ -7,7 +7,7 @@
 #   powershell -File tools\run_tests.ps1 -OwnBoard, or -Board for the game's own        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([string]$Server = 'acmp.duckdns.org', [switch]$Native, [switch]$Count)
-$Declared = if ($Native) { 20 } else { 18 }
+$Declared = if ($Native) { 21 } else { 18 }
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $env:NAV_COPY) { $env:NAV_COPY = 'ownboard' }
@@ -77,7 +77,8 @@ try {
         Step "keyboard: Enter opens the page of $($board[0].name)" { Nav-Keys 'kb:enter' } $p.Line 15
         Step 'keyboard: Esc closes it' { $null = Wait-New 'overlay: pilot page'; Start-Sleep -Milliseconds 500; Nav-Keys 'kb:esc' } 'overlay: closed'
         Start-Sleep -Milliseconds 800
-        Step 'pad: down goes on in the ranking' { Nav-Keys 'down' } (Board 1)
+        Step 'pad: X (SHOW GAMER CARD) leaves the ranking as it is: down goes on in it' { Nav-Keys 'l'; Start-Sleep -Seconds 2; Nav-Keys 'down' } (Board 1)
+        Step 'pad: down goes on in the ranking' { Nav-Keys 'down' } (Board 2)
         Step 'pad: B leaves it for the MULTIPLAYER menu' { Nav-Keys 'backspace' } 'buttons: .*(^|\s)1B58@' 10
         Result 'nothing crashed' ([bool](Nav-Game) -and -not (Select-String -LiteralPath $env:NAV_LOG -Pattern '\[ac4\] crash:' -Quiet))
         Copy-Item $env:NAV_LOG "$root\work\game_board.log"
