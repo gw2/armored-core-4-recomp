@@ -20,14 +20,16 @@ function Mark { $script:mark = @(Get-Content $env:NAV_LOG).Count }
 function Wait-New([string]$Rx, [int]$Seconds = 6) { $end = (Get-Date).AddSeconds($Seconds); do { if (@(New-Lines) -match $Rx) { return $true }; Start-Sleep -Milliseconds 150 } while ((Get-Date) -lt $end); return $false }
 function Said { "$(@(New-Lines) -match '\[ac4\] (overlay|online): ' | Select-Object -Last 2)" }
 function Step([string]$Name, [scriptblock]$Do, [string]$Rx, [int]$Seconds = 6) { Mark; & $Do | Out-Null; $ok = Wait-New $Rx $Seconds; Result $Name $ok "wanted '$Rx', the game says: $(Said)" }
-function Row([int]$r) { "overlay: leaderboard, row $r, button -1\s*$" }
+function Row([int]$r) { "overlay: leaderboard, row $r, button -1, of " }
+# LEADERBOARDS asks which of the two rankings: 1 VS 1, the first.
+function Open-Board { Nav-Keys 'space'; $null = Wait-New 'overlay: LEADERBOARDS, row 0' 10; Start-Sleep -Milliseconds 700; Nav-Keys 'space' }
 function Point([double]$x, [double]$y) { $p = Nav-ClientPoint $x $y; "move $($p[0]) $($p[1])" }
 # What the game must say of a pilot, by the server's own answer.
 function Page-Of([string]$name) { $s = Invoke-RestMethod -Uri "https://$Server/v1/pilots/$([uri]::EscapeDataString($name))?limit=4&game=ac4" -TimeoutSec 15
     @{ Line = "online: pilot $([regex]::Escape($name)): rating $($s.rating), $($s.wins) won, $($s.losses) lost, $($s.draws) drawn; $(@($s.recent).Count) recent matches \($(@($s.recent | ForEach-Object { $_.outcome }) -join ' ')\)"; Draws = $s.draws } }
 $rowY = { param($i) 244 + 48 * $i }
 try {
-    $board = @(Invoke-RestMethod -Uri "https://$Server/v1/leaderboard?limit=50&game=ac4" -TimeoutSec 15 | ForEach-Object { $_ })
+    $board = @(Invoke-RestMethod -Uri "https://$Server/v1/leaderboard?limit=50&game=ac4&board=duel" -TimeoutSec 15 | ForEach-Object { $_ })
     Remove-Item $env:NAV_LOG -ErrorAction SilentlyContinue
     $env:NAV_ONLINE_KEY = "$env:USERPROFILE\ac4_team_online\1\online_key.txt"   # (the pilot this copy signs in as is kept, not signed up anew each time)
     Nav-Launch @("--ac4_native_board=$(if ($Native) { 'true' } else { 'false' })", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_test_$env:NAV_COPY", "--log_file=$($env:NAV_LOG -replace '\\', '/')", '--ac4_log_state=true', '--ac4_log_mouse_menu=true', '--mnk_mode=true')   # (INPUT DEVICE with the keyboard, as a player who uses one has it)
@@ -37,7 +39,7 @@ try {
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\seq.ps1" -Steps 'go 731,382 3000; go 210,163 3000' | Out-Null
     # (a new player has no server yet: LEADERBOARDS says so, and CUSTOM MATCH's form is where it is typed)
     $null = Ac4-FocusTo '1B6F'
-    Step 'LEADERBOARDS with no server yet opens a list that says where to enter one' { Nav-Keys 'space' } 'overlay: leaderboard, row' 10
+    Step 'LEADERBOARDS with no server yet opens a list that says where to enter one' { Open-Board } 'overlay: leaderboard, row' 10
     Start-Sleep -Milliseconds 800; Nav-Keys 'backspace'; Start-Sleep -Milliseconds 1500
     $null = Ac4-FocusTo '1B6D' 'up'; Nav-Keys 'space'; $null = Ac4-WaitFocus @('1B7A', '1B76', '1B77') 15; Start-Sleep -Milliseconds 800
     $null = Ac4-FocusTo '1B76'
@@ -50,7 +52,7 @@ try {
         function Board([int]$r) { "state: board row $r of $($board.Count)\b" }
         function From([int]$f) { "state: board row \d+ of $($board.Count).*, 8 shown from row $f\s*$" }
         $rowAt = { param($i) 264 + 50 * $i }   # (the middle of the i-th row shown)
-        Step 'LEADERBOARDS opens the game''s own ranking with every pilot of the server' { Nav-Keys 'space' } "online: the ranking: $($board.Count) rows" 20
+        Step 'LEADERBOARDS opens the game''s own ranking with every pilot of the server' { Open-Board } "online: the ranking: $($board.Count) rows" 20
         Result 'on its first row, eight rows shown' (Wait-New "state: board row 0 of $($board.Count).*, 8 shown from row 0" 10) (Said)
         Start-Sleep -Seconds 2   # (the board opens with an animation)
         Step 'mouse: pointing at the third row chooses it' { Nav-Input @('focus', (Point 640 (& $rowAt 2))) } (Board 2)
@@ -80,7 +82,7 @@ try {
         Result 'nothing crashed' ([bool](Nav-Game) -and -not (Select-String -LiteralPath $env:NAV_LOG -Pattern '\[ac4\] crash:' -Quiet))
         Copy-Item $env:NAV_LOG "$root\work\game_board.log"
     } else {
-    Step 'LEADERBOARDS opens the list with every pilot of the server' { Nav-Keys 'space' } "online: leaderboards: $($board.Count) rows" 20
+    Step 'LEADERBOARDS opens the list with every pilot of the server' { Open-Board } "online: leaderboards: $($board.Count) rows" 20
     Result 'on its first row' (Wait-New (Row 0)) (Said)
     Result 'its texts are in the game''s own font' (Wait-New 'overlay font: leaderboard: [1-9]\d* texts in the game''s font, 0 in another') (Said)
     Step 'pad: down goes to the second pilot' { Nav-Keys 'down' } (Row 1)

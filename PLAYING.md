@@ -70,6 +70,18 @@ ONLINE match goes through a matchmaking server.
 - Under QUICK MATCH or CUSTOM MATCH the form asks for the **SERVER**: its name
   (mygame.duckdns.org) or its IP address. CREATE MATCH asks for the SERVER and the
   PORT this PC listens on; the match is always listed on the server.
+- **RANKED MATCH:** choose 1 VS 1, 4 PILOTS or 8 PILOTS, and the server looks for
+  opponents of about your rating. Everybody is then taken into the lobby. Only
+  these matches count for LEADERBOARDS; for the next one, leave the lobby and
+  choose RANKED MATCH again. PLAYER MATCH is unranked.
+- **LEADERBOARDS** asks which of the server's two rankings you want: 1 VS 1, or
+  matches with more than two pilots. A pilot's page has a second half,
+  statistics: shots fired, the parts and schematics used most, and the average AP
+  left on a win.
+- **SERVER LIST**, on the forms that ask for a server: the servers players run,
+  the nearest first, with their ping. The one you choose is yours until you choose
+  another. `ac4_online_directory` in `ac4.toml` is the server the list comes from;
+  empty, there is no list.
 - **Nobody who plays has to forward a port:** the server brings the players
   together, and passes the match on itself where their routers do not let them
   reach each other. Someone has to run the server ([how](server/README.md)); one

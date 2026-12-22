@@ -995,10 +995,13 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             # (ONLINE is the last case: its B does not come back to this menu in a way the suite can follow, so the game is started over after it)
             @{ Name = 'ONLINE opens'; Steps = 'press 210,163 3000'; ButtonsNot = @('1B58'); Shot = 'mp_online' }
             @{ Name = 'ONLINE: every button takes the focus on hover'; HoverAll = $true }
-            @{ Name = 'ONLINE: RANKED MATCH needs Xbox Live and stays on the menu'; Steps = 'press 210,161 2500'; Shot = 'on_ranked'; Buttons = @('1B6C', '1B6F') }
+            @{ Name = 'ONLINE: RANKED MATCH brings up its form, on 1 VS 1'; Steps = 'press 210,161 3500'; Shot = 'on_ranked'; LogRx = "overlay: ranked form, row \d col \d, server '[^']*', port \d+, error '[^']*', match '1 VS 1'" }
+            @{ Name = 'ranked form: MATCH goes right to 4 PILOTS and 8 PILOTS, and left again'; Steps = "padovl:w,row 0 ; padovl:s,row 1 ; padovl:d,match '4 PILOTS'; padovl:d,match '8 PILOTS'; padovl:a,match '4 PILOTS'; padovl:a,match '1 VS 1'"; LogRx = "match '8 PILOTS'" }
+            @{ Name = 'ranked form: B closes it, and nothing is searched for'; Steps = 'pad:backspace,wait:1.8'; LogRx = 'overlay: closed \(cancelled\)'; NoLogRx = 'ranked: waiting'; Buttons = @('1B6C', '1B6F') }
             @{ Name = 'ONLINE: TRADE says it is not available and stays on the menu'; Steps = 'hover 210,284 900; press 210,284 2500'; LogRx = 'online: 1B6E needs Xbox Live: not available'; Buttons = @('1B6C', '1B6E', '1B6F') }
             @{ Name = 'the server is typed on CUSTOM MATCH''s form, and answers'; Steps = 'press 210,222 3500; press 210,259 3500; server:acmp.duckdns.org; wait 3000; padovl:backspace,^closed; wait 1500; pad:backspace,wait:2.5'; LogRx = @('overlay: connect form, row 0 col 0, server ''acmp\.duckdns\.org''', 'matchmaking: (\d+|No) matches listed'); Buttons = @('1B6C', '1B6D', '1B6E', '1B6F') }
-            @{ Name = 'ONLINE: LEADERBOARDS opens the ranking'; Steps = 'press 210,346 4500'; Shot = 'on_board'; Log = 'LEADERBOARDS pressed'; NoLogRx = $stoodStill }
+            @{ Name = 'ONLINE: LEADERBOARDS asks which of the two rankings'; Steps = 'press 210,346 2500'; LogRx = "overlay: LEADERBOARDS, row 0, button -?\d+, of 2: '1 VS 1'" }
+            @{ Name = 'ONLINE: 1 VS 1 opens the ranking'; Steps = 'pad:space,wait:4.5'; Shot = 'on_board'; Log = 'leaderboards: 1 VS 1'; NoLogRx = $stoodStill }
             @{ Name = 'the ranking: B leaves for the MULTIPLAYER menu'; Steps = 'pad:backspace,wait:2.5'; Buttons = @('1B58', '1B5B') }
             @{ Name = 'ONLINE again, PLAYER MATCH opens its page'; Steps = 'press 210,163 3000; press 210,222 3500'; Shot = 'on_player'; Buttons = @('1B76', '1B77', '1B7A') }
             @{ Name = 'PLAYER MATCH lists QUICK / CUSTOM / CREATE MATCH'; Steps = 'wait 100'; Show = $true; Buttons = @('1B76', '1B77', '1B7A'); State = @{ focus = '1B7A' } }
@@ -1021,7 +1024,9 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'keyboard: B closes it and leaves the form as it was'; Steps = 'pad:backspace,wait:1.8'; Shot = 'on_keyboard_b'; LogRx = 'overlay: connect form, row 0 col 0' }
             # (the form starts with the server it was last given: it is emptied first, on the keys, as a player would)
             @{ Name = 'connect form: CONNECT with no server does not leave the form'; Steps = 'padovl:w,row 0 ; pad:space,wait:1.5; padkey:DELETE; pad:space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2; padkey:OK; pad:space,wait:1.5; padovl:s,row 1 ; padovl:a,col 0; pad:space,wait:2.5'; Shot = 'on_connect'; LogRx = "overlay: connect form, row 1 col 0, server '', port \d+, error '.+'" }
-            @{ Name = 'connect form: CANCEL closes it'; Steps = 'padovl:d,col 1; pad:space,wait:1.8'; Shot = 'on_custom_cancel'; LogRx = 'overlay: closed \(cancelled\)'; Buttons = @('1B76', '1B77', '1B7A') }
+            @{ Name = 'connect form: SERVER LIST shows the servers, each with its ping'; Steps = 'padovl:d,col 2; pad:space,wait:6'; LogRx = "overlay: SERVER LIST, row 0, button -?\d+, of [1-9]\d*: '[^']+' '[^']+' '\d+ ms'" }
+            @{ Name = 'a server chosen there is on the form'; Steps = 'pad:space,wait:3'; LogRx = "overlay: connect form, row \d col \d, server '[^']+'" }
+            @{ Name = 'connect form: CANCEL closes it'; Steps = 'padovl:s,row 1 ; padovl:d,col 1; pad:space,wait:1.8'; Shot = 'on_custom_cancel'; LogRx = 'overlay: closed \(cancelled\)'; Buttons = @('1B76', '1B77', '1B7A') }
             @{ Name = 'the PLAYER MATCH menu answers the mouse again'; Steps = 'hover 210,182 600; hover 210,259 600'; LogRx = 'mouse menu: focus 1B' }
         )
     }
@@ -1032,7 +1037,7 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
         Cases = @(
             @{ Name = 'TRADE says it is not available and stays on the ONLINE menu'; Steps = 'wait 1000; until:s,5,state: .*focus=1B6E\s*$; pad:space,wait:1.5'; LogRx = 'online: 1B6E needs Xbox Live: not available'; State = @{ focus = '1B6E' }; Buttons = @('1B6C', '1B6D', '1B6E', '1B6F') }
             @{ Name = 'the server is typed on CUSTOM MATCH''s form, and answers'; Steps = 'press 210,222 3500; press 210,259 3500; server:acmp.duckdns.org; wait 3000; padovl:backspace,^closed; wait 1500; pad:backspace,wait:2.5'; LogRx = @('overlay: connect form, row 0 col 0, server ''acmp\.duckdns\.org''', 'matchmaking: (\d+|No) matches listed'); Buttons = @('1B6C', '1B6D', '1B6E', '1B6F') }
-            @{ Name = 'LEADERBOARDS opens the server''s ranking, and the game does not stand still'; Steps = 'press 210,346 4500'; LogRx = $boardCame; NoLogRx = $stoodStill }
+            @{ Name = 'LEADERBOARDS opens the server''s ranking, and the game does not stand still'; Steps = 'press 210,346 2500; pad:space,wait:4.5'; LogRx = $boardCame; NoLogRx = $stoodStill }
             @{ Name = 'down goes to the second pilot'; Steps = 'pad:s,wait:0.8'; LogRx = 'state: board row 1 of \d+' }
             @{ Name = 'down seven rows more scrolls past the eight shown'; Steps = 'pad:s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.6,s,wait:0.8'; LogRx = '(?s)state: board row 2 of \d+, scroll bar (\d+).*state: board row 8 of \d+(?: \(last\))?, scroll bar (?!\1\b)\d+' }
             @{ Name = 'up goes back a row'; Steps = 'pad:w,wait:0.8'; LogRx = 'state: board row 7 of \d+' }

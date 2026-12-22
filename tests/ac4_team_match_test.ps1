@@ -161,10 +161,10 @@ try {
         Result 'once the match has begun the list offers it to nobody' ($shut -and -not (On-List)) "told the server: $shut; the list has: $(On-List | ConvertTo-Json -Compress)"
     }
     # --- to the end ---
-    $over = 'match over \((?:SYSTEM LINK|ONLINE), (\d+) players: nothing reported\): slot (\d+): (win|loss|draw), AP (\d+), (\d+) s'
+    $over = 'match over.*: slot (\d+) of (\d+): (win|loss|draw), AP (\d+), \d+ destroyed, (\d+) s'
     $end = (Get-Date).AddMinutes(5)
     while ((Get-Date) -lt $end -and @($all | Where-Object { -not (Select-String -LiteralPath (Log-Of $_) -Pattern $over -Quiet) }).Count -and @($all | Where-Object { Get-Process -Id $id[$_] -ErrorAction SilentlyContinue }).Count -eq $Players) { Start-Sleep -Seconds 1 }
-    $res = @(foreach ($n in $all) { $m = Select-String -LiteralPath (Log-Of $n) -Pattern $over | Select-Object -Last 1; if ($m) { $g = $m.Matches[0].Groups; "  copy $($n): $($g[3].Value), slot $($g[2].Value), AP $($g[4].Value), $($g[5].Value) s" | Write-Host; [pscustomobject]@{ Players = [int]$g[1].Value; Slot = [int]$g[2].Value; Outcome = $g[3].Value; Ap = [int]$g[4].Value; Seconds = [int]$g[5].Value } } })
+    $res = @(foreach ($n in $all) { $m = Select-String -LiteralPath (Log-Of $n) -Pattern $over | Select-Object -Last 1; if ($m) { $g = $m.Matches[0].Groups; "  copy $($n): $($g[3].Value), slot $($g[1].Value), AP $($g[4].Value), $($g[5].Value) s" | Write-Host; [pscustomobject]@{ Players = [int]$g[2].Value; Slot = [int]$g[1].Value; Outcome = $g[3].Value; Ap = [int]$g[4].Value; Seconds = [int]$g[5].Value } } })
     Result 'the match is played to its end on every copy, in the same time' ($res.Count -eq $Players -and ($res.Seconds | Measure-Object -Minimum).Minimum -ge 20 -and (($res.Seconds | Measure-Object -Maximum).Maximum - ($res.Seconds | Measure-Object -Minimum).Minimum) -le 2) "$($res.Count) results, seconds: $($res.Seconds -join ', ')"
     # (the game puts them in two teams by turns as they come in: copies 1 and 3 against 2 and 4)
     $one = @(@($res)[0].Outcome, @($res)[2].Outcome | Sort-Object -Unique); $two = @(@($res)[1].Outcome, $(if ($Players -eq 4) { @($res)[3].Outcome }) | Where-Object { $_ } | Sort-Object -Unique)

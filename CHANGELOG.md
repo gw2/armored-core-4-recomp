@@ -12,6 +12,18 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch ranked-player-match)
+
+- RANKED MATCH: the server puts pilots of about the same rating together, for 1 VS 1 or a match of 4 or 8; one of them hosts, and all are taken into
+  the lobby. Only these results count for the leaderboards. PLAYER MATCH is as before, and counts for none.
+- LEADERBOARDS asks which: 1 VS 1, or matches with more than two pilots. Matches of more than two are reported to the server now.
+- A pilot's page has statistics: shots fired, parts and schematics used and how often, average AP left on a win.
+- SERVER LIST on the forms that ask for a server: every server players run, with its ping, the nearest first. The list comes from the server in
+  `ac4_online_directory`; anybody can run a server, and any server can keep a list.
+- The server: the ranked queue, the two leaderboards, the statistics, PRIVATE rooms with a password (For Answer), and the list of servers
+  (`server/ac4_directory.py`; settings in [server/README.md](server/README.md)).
+- Tests: `tools\run_tests.ps1 -Ranked` (`tests\ac4_ranked_test.ps1`): RANKED MATCH with two and with four copies.
+
 ## Not released yet (branch native-board-pilot-page)
 
 - LEADERBOARDS, the game's own ranking: the mouse works in it. The wheel scrolls the list, and the pointer chooses a pilot. (Until now the wheel and the
