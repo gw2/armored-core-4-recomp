@@ -1,7 +1,7 @@
 """Tests for ac4_server.py: python -I server/test_server.py (starts a server on a free port)."""
-import http.client, json, os, socket, sqlite3, sys, tempfile, threading, time, unittest, urllib.request, urllib.error
+import http.client, json, os, socket, sqlite3, subprocess, sys, tempfile, threading, time, unittest, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(__file__))
-import ac4_directory, ac4_server
+import ac4_admin, ac4_directory, ac4_server
 
 
 def sealed(method, path, body):
@@ -25,6 +25,8 @@ def call(base, method, path, body=None, key=None):
 
 
 class ServerTest(unittest.TestCase):
+    testers = True
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.srv, self.store = ac4_server.serve(0, os.path.join(self.tmp.name, "t.db"), host="127.0.0.1")
@@ -440,7 +442,12 @@ class ServerTest(unittest.TestCase):
 
     # -- ranked matches --
     def ranked(self, keys, size=2, **more):
-        """Puts players together through the queue; returns (match id, their keys, the host's first)."""
+        """Puts players together through the queue; returns (match id, their keys, the host's first). They are on one address, which only
+        the server's own test pilots may be (test_one_address_is_not_rated has others)."""
+        with self.store.lock:
+            for k in keys:
+                self.store.db.execute("UPDATE players SET test=? WHERE key_hash=?", (int(self.testers), ac4_server.hashlib.sha256(k.encode()).hexdigest()))
+            self.store.db.commit()
         tickets = [(k, call(self.base, "POST", "/v1/ranked", dict(more, size=size), k)[1]["ticket"]) for k in keys]
         ask = lambda: {k: call(self.base, "GET", "/v1/ranked/" + t, None, k)[1] for k, t in tickets}
         ask()
@@ -535,6 +542,219 @@ class ServerTest(unittest.TestCase):
         s = call(self.base, "GET", "/v1/pilots/Bravo/statistics")[1]
         self.assertEqual((s["deaths"], s["shots"], s["average_ap"], s["parts"], s["schematics"]), (2, 10, 0, [], []))
         self.assertEqual(call(self.base, "GET", "/v1/pilots/Nobody/statistics")[0], 404)
+
+    # -- anti-cheat --
+    def host_id(self, key):
+        return self.store.auth(key)[0]
+
+    def vouched(self, keys, **more):
+        """A room of a host that says who plays; everybody has joined. Returns its id and begin(number, keys of who plays but the host)."""
+        m = call(self.base, "POST", "/v1/matches", dict({"port": 5003, "rematch": True, "vouches": True, "max_players": 4}, **more), keys[0])[1]["id"]
+        for k in keys[1:]:
+            self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/join", None, k)[0], 200)
+
+        def begin(number, playing, ids=None):
+            ids = ids if ids is not None else [self.srv.relay.player_id(self.host_id(k)).hex() for k in playing]
+            code = call(self.base, "PUT", "/v1/matches/" + m, {"playing": ids, "round": number}, keys[0])[0]
+            self.store.matches[m]["listed"] -= 300
+            self.store.matches[m]["round_at"] -= 300
+            return code
+        return m, begin
+
+    def test_the_host_vouches_for_who_played(self):
+        kh, ka, kx = (self.player(n)[1] for n in ("Host", "Alice", "Mallory"))
+        m, begin = self.vouched([kh, ka, kx])
+        path = f"/v1/matches/{m}/result"
+        self.assertEqual(call(self.base, "POST", path, {"outcome": "win"}, ka)[0], 409)          # nobody plays yet
+        for bad in ([], ["x"], [5], "x", None, [self.srv.relay.player_id("nobody").hex()], [self.srv.relay.player_id(self.host_id(kh)).hex()]):
+            self.assertEqual(call(self.base, "PUT", "/v1/matches/" + m, {"playing": bad, "round": 1}, kh)[0], 400, bad)
+        self.assertEqual(call(self.base, "PUT", "/v1/matches/" + m, {"playing": [self.srv.relay.player_id(self.host_id(kx)).hex()], "round": 1}, kx)[0], 403)
+        self.assertEqual(begin(1, [ka]), 200)
+        self.assertEqual(call(self.base, "POST", path, {"outcome": "win"}, kx)[0], 403)          # joined, but did not play
+        self.assertEqual(self.result(m, kh, "loss", players=3), "waiting for the other player")  # (two play, whatever a report says)
+        self.assertEqual(begin(1, [ka]), 200)                                                    # told again: the same match
+        self.assertEqual(self.result(m, kh, "win"), "waiting for the other player")              # a second thought does not count
+        self.assertEqual(self.result(m, ka, "win"), "counted")
+        self.assertEqual(self.result(m, ka, "win"), "already counted")
+        self.assertEqual(begin(2, [ka, kx]), 200)                                                # the next match, with all three
+        self.assertEqual(self.result(m, kh, "win"), "waiting for the other player")
+        self.assertEqual(self.result(m, ka, "win"), "waiting for the other player")
+        self.assertEqual(self.result(m, kx, "loss"), "counted")
+        self.assertEqual(self.store.profile("Mallory", 5, "ac4")["losses"], 1)
+        self.assertEqual(self.store.profile("Alice", 5, "ac4")["wins"], 2)
+
+    def test_a_vouched_ranked_match(self):
+        ka, kb = (self.player(n)[1] for n in ("Alpha", "Bravo"))
+        m, (host, other) = self.ranked([ka, kb], vouches=True)
+        self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": "win"}, host)[0], 409)
+        self.assertEqual(call(self.base, "PUT", "/v1/matches/" + m, {"playing": [self.srv.relay.player_id(self.host_id(other)).hex()], "round": 1}, host)[0], 200)
+        self.assertEqual(self.result(m, host, "win"), "waiting for the other player")
+        self.assertEqual(self.result(m, other, "loss"), "counted")
+        self.assertEqual(self.result(m, other, "loss"), "already counted")
+        self.assertEqual(sorted(self.board().values()), [988, 1012])
+        keys = [self.player(n)[1] for n in ("A", "B", "C", "D")]                                 # four were put together, three came
+        m, order = self.ranked(keys, 4, vouches=True)
+        call(self.base, "PUT", "/v1/matches/" + m, {"playing": [self.srv.relay.player_id(self.host_id(k)).hex() for k in order[1:3]], "round": 1}, order[0])
+        self.assertTrue(self.result(m, order[0], "win").startswith("not counted"))
+        self.assertEqual(self.board("multi"), {})
+
+    def test_reports_have_to_agree_on_length_and_ap(self):
+        ka, kb = (self.player(n)[1] for n in ("Alpha", "Bravo"))
+        m, begin = self.vouched([ka, kb])
+        win, loss = dict(seconds=70, ap=30000, kills=1, others=[["loss", 0]]), dict(seconds=70, ap=0, deaths=1, others=[["win", 30000]])
+        no, yes = "disagreement: not counted", "counted"
+        cases = [({}, {}, yes), ({"seconds": 75}, {}, yes), ({"seconds": 76}, {}, no),
+                 ({"ap": 35000}, {}, yes), ({"ap": 35001}, {}, no),                              # more left than the other copy saw
+                 ({"ap": 20000}, {"others": None}, yes),                                         # (an older game says nothing of the others)
+                 ({"others": None, "ap": 50000}, {}, no),                                        # ... which hides nothing from the other report
+                 ({}, {"others": [["draw", 30000]]}, no), ({}, {"others": [["win", 30000], ["win", 1]]}, no)]
+        for n, (a, b, expected) in enumerate(cases, 1):
+            self.assertEqual(begin(n, [kb]), 200)
+            self.result(m, ka, "win", **dict(win, **a))
+            self.assertEqual(self.result(m, kb, "loss", **dict(loss, **b)), expected, (a, b))
+        begin(50, [kb])
+        for bad in ("x", [], [["win"]], [["x", 1]], [["win", "1"]], [["win", True]], [[["win"], 1]], [["win", 1]] * 4):
+            self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/result", {"outcome": "win", "others": bad}, ka)[0], 400, bad)
+        self.store.matches[m]["round_at"] = time.time() - 20                                     # begun 20 s ago, and it lasted 70?
+        self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/result", dict(win, outcome="win"), ka)[0], 400)
+
+    def test_four_pilots_seen_in_any_order(self):
+        keys = [self.player(n)[1] for n in ("A", "B", "C", "D")]
+        m, begin = self.vouched(keys)
+        ends = [("win", 36845), ("loss", 19118), ("win", 36887), ("loss", 0)]                    # (a real match of 2026-12-22)
+        for number, lie, expected in ((1, 0, "counted"), (2, 9000, "disagreement: not counted")):
+            begin(number, keys[1:])
+            for i, k in enumerate(keys):
+                others = [list(e) for j, e in enumerate(ends) if j != i]
+                status = self.result(m, k, ends[i][0], ap=ends[i][1] + (lie if i == 1 else 0), seconds=180, deaths=int(i == 3), others=others[::-1])
+            self.assertEqual(status, expected)
+
+    def test_one_address_is_not_rated(self):
+        self.testers = False
+        ka, kb = (self.player(n)[1] for n in ("Alpha", "Bravo"))
+        m, _ = self.ranked([ka, kb])
+        self.result(m, ka, "win")
+        self.assertEqual(self.result(m, kb, "loss"), "counted, but not rated: pilots on one address")
+        self.assertEqual((self.board(), self.store.profile("Alpha", 5, "ac4")["wins"]), ({}, 1))
+        m, _ = self.ranked([ka, kb])                                                             # Bravo from elsewhere: rated
+        v, b = self.store.matches[m], self.host_id(kb)
+        v["ips"] = {self.host_id(ka): {"198.51.100.1"}, b: {"203.0.113.7"}}
+        for pid, outcome, ip in ((self.host_id(ka), "win", "198.51.100.1"), (b, "loss", "203.0.113.7")):
+            status = self.store.report(m, pid, outcome, {}, ip)
+        self.assertEqual((status, self.board()), ("counted", {"Alpha": 1012, "Bravo": 988}))
+        m, _ = self.ranked([ka, kb])                                                             # ... who joined from Alpha's: not
+        self.store.matches[m]["ips"] = {self.host_id(ka): {"198.51.100.1"}, b: {"198.51.100.1"}}
+        self.store.report(m, self.host_id(ka), "win", {}, "198.51.100.1")
+        self.assertIn("not rated", self.store.report(m, b, "loss", {}, "203.0.113.7"))
+
+    def test_the_same_opponent_gives_less_and_less(self):
+        ka, kb, kc = (self.player(n)[1] for n in ("Alpha", "Bravo", "Charlie"))
+        gains, before = [], 1000
+        for _ in range(8):
+            m, _ = self.ranked([ka, kb])
+            self.result(m, ka, "win"); self.assertEqual(self.result(m, kb, "loss"), "counted")
+            now = self.board()
+            self.assertEqual(now["Alpha"] + now["Bravo"], 2000)
+            gains.append(now["Alpha"] - before); before = now["Alpha"]
+        self.assertEqual(gains[0], 12)
+        self.assertTrue(all(g >= 10 for g in gains[:3]) and gains[3] in (5, 6) and gains[4] in (2, 3) and gains[-1] == 0, gains)
+        self.store.queue.waiting.clear()
+        with self.store.lock:                                                                    # a day later they give all their points again
+            self.store.db.execute("UPDATE history SET at=at-90000"); self.store.db.commit()
+        m, _ = self.ranked([ka, kb])
+        self.result(m, ka, "win"); self.result(m, kb, "loss")
+        self.assertGreaterEqual(self.board()["Alpha"] - before, 9)
+        before = self.board()["Alpha"]
+        m, _ = self.ranked([ka, kc])                                                             # somebody else always did
+        self.result(m, ka, "win"); self.result(m, kc, "loss")
+        self.assertGreaterEqual(self.board()["Alpha"] - before, 9)
+
+    def test_no_two_pilots_have_one_name(self):
+        def name(n):
+            c, r = call(self.base, "POST", "/v1/players", {"name": n})
+            self.assertEqual(c, 201)
+            return r["name"]
+        self.assertEqual([name(n) for n in ("Heero", "Heero", "HEERO", "Heero 2", "Heero  2", "A" * 24, "A" * 24)],
+                         ["Heero", "Heero 2", "HEERO 3", "Heero 2 2", "Heero  2 3", "A" * 24, "A" * 22 + " 2"])
+        self.assertEqual(name("\uff28eero"), "\uff28eero 4")                                     # (a letter that only looks different)
+
+    def test_an_old_database_gets_one_name_each(self):
+        path = os.path.join(self.tmp.name, "names.db")
+        ac4_server.Store(path).db.close()
+        db = sqlite3.connect(path)
+        db.execute("DROP INDEX players_one_name")
+        for i, (n, at) in enumerate((("Heero", 3), ("heero", 1), ("Heero 2", 5), ("Duo", 2))):
+            db.execute("INSERT INTO players(id,name,key_hash,created) VALUES(?,?,?,?)", ("p%d" % i, n, "h%d" % i, at))
+        db.execute("PRAGMA user_version=1"); db.commit(); db.close()
+        for _ in range(2):
+            store = ac4_server.Store(path)
+            self.assertEqual(dict(store.db.execute("SELECT id,name FROM players")), {"p0": "Heero 3", "p1": "heero", "p2": "Heero 2", "p3": "Duo"})
+            store.db.close()
+
+    # -- ac4_admin.py --
+    def admin(self, *args):
+        out = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "ac4_admin.py"), "--db", os.path.join(self.tmp.name, "t.db"), *args],
+                             capture_output=True, text=True, timeout=30)
+        return out.returncode, out.stdout + out.stderr
+
+    def everything(self):
+        with self.store.lock:
+            return {t: sorted(self.store.db.execute("SELECT * FROM " + t).fetchall()) for t in ("scores", "ranked", "statistics", "used", "history")}
+
+    def test_admin_bans_a_pilot(self):
+        ka, kb = (self.player(n)[1] for n in ("Alpha One", "Bravo"))
+        m, _ = self.ranked([ka, kb])
+        self.result(m, ka, "win"); self.result(m, kb, "loss")
+        self.assertEqual(self.admin("ban", "alpha one")[0], 0)
+        self.assertEqual(self.board(), {"Bravo": 988})
+        c, r = call(self.base, "GET", "/v1/matches", None, ka)
+        self.assertEqual(c, 403); self.assertIn("banned", r["error"])
+        self.assertIn("BANNED", self.admin("pilots", "one")[1])
+        self.assertNotIn("Bravo", self.admin("pilots", "one")[1])
+        self.assertEqual(self.admin("unban", "Alpha One")[0], 0)
+        self.assertEqual((call(self.base, "GET", "/v1/matches", None, ka)[0], self.board()["Alpha One"]), (200, 1012))
+        self.assertEqual(self.admin("ban", "Nobody")[0], 1)
+
+    def test_admin_takes_a_result_back(self):
+        ka, kb = (self.player(n)[1] for n in ("Alpha", "Bravo"))
+        def play(ap, **more):
+            m, _ = self.ranked([ka, kb])
+            self.store.matches[m]["listed"] -= 300
+            self.result(m, ka, "win", kills=1, ap=ap, seconds=90, shots=7, parts=["HEAD", "CORE%d" % ap], schematic="Mine")
+            self.assertEqual(self.result(m, kb, "loss", deaths=1, seconds=90, shots=3, parts=["HEAD"]), "counted")
+            return m
+        play(20000)
+        before = self.everything()
+        m = play(30000)
+        self.assertIn(m, self.admin("results", "Alpha")[1])
+        self.assertIn("rating +", self.admin("results", "Alpha")[1])
+        code, text = self.admin("remove-result", m)
+        self.assertEqual((code, "Alpha" in text and "Bravo" in text), (0, True), text)
+        self.assertEqual(self.everything(), before)
+        self.assertEqual(self.admin("remove-result", m)[0], 1)
+        self.assertEqual(self.result(m, kb, "loss"), "already counted")                          # it does not come back
+
+    def test_admin_gives_a_new_key(self):
+        pid, old = self.player("Alpha")
+        code, text = self.admin("new-key", "Alpha")
+        new = [l[4:] for l in text.splitlines() if l.startswith("key=")]
+        self.assertEqual((code, len(new)), (0, 1))
+        self.assertEqual((call(self.base, "GET", "/v1/matches", None, old)[0], call(self.base, "GET", "/v1/matches", None, new[0])[0]), (401, 200))
+        self.assertEqual(self.host_id(new[0]), pid)
+
+    def test_admin_marks_test_pilots(self):
+        self.testers = False
+        ka, kb = (self.player(n)[1] for n in ("Alpha", "Bravo"))
+        def play():
+            m, _ = self.ranked([ka, kb])
+            for n in marked:
+                self.assertEqual(self.admin("test-pilot", n, "on")[0], 0)
+            self.result(m, ka, "win")
+            return self.result(m, kb, "loss")
+        marked = ["Alpha"]
+        self.assertIn("not rated", play())                                                       # (all of them have to be)
+        marked = ["Alpha", "Bravo"]
+        self.assertEqual(play(), "counted")
 
     # -- private rooms --
     def test_private_room(self):
