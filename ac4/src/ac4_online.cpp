@@ -1274,13 +1274,21 @@ REX_HOOK_RAW(sub_8249C270) {
   int slot = -1;
   const char16_t* text = nullptr;
   if (id == kTextOnline) slot = 0, text = u"ONLINE";
-  else if (id == kTextOnlineHelp) slot = 1, text = u"Connect to a match over the internet\nby typing the host's IP address";
+  else if (id == kTextOnlineHelp) slot = 1, text = u"Play over the internet,\nthrough a matchmaking server";
   else if (id == 10323 && g_in_live.load()) slot = 4, text = u"Show the pilots' ranking from the matchmaking server.";
   else if (id == 10320 && g_in_live.load()) slot = 3, text = u"The server finds opponents of about your rating.\nThe result counts for the leaderboards.";  // (RANKED MATCH)
   else if (id == kTextSystemLinkMatch && g_active.load()) slot = 2, text = u"ONLINE MATCH";
   // (the game asks to choose a friend, for the Xbox guide's list: here the trade is on the server's list, and somebody comes from there)
   else if (id == 12125 && g_active.load() && g_trade.load()) slot = 5, text = u"Your trade is on the server's list.\nWaiting for a pilot to trade with...";
-  if (text && IsTextTable(ctx, base, table, id == 12125 ? 0 : 4)) ctx.r3.u32 = GuestText(base, slot, text);
+  if (text && IsTextTable(ctx, base, table, id == 12125 ? 0 : 4)) {
+    ctx.r3.u32 = GuestText(base, slot, text);
+    static std::atomic<uint32_t> said{0};  // (one bit a slot: each text is logged once, for the menu tests)
+    if (REXCVAR_GET(ac4_log_state) && !(said.fetch_or(1u << slot) & (1u << slot))) {
+      std::string t;
+      for (const char16_t* c = text; *c; ++c) t += *c == u'\n' ? ' ' : char(*c);
+      REXLOG_INFO("[ac4] state: text {} '{}'", id, t);
+    }
+  }
 }
 
 // The match-select scene (scene object, page): remembered, and what the pages are called here (watched, the state word at +0x30D3C):

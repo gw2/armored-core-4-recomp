@@ -1027,7 +1027,7 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'every title button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'MULTIPLAYER asks "Load game progress data?"'; Steps = 'press 642,585 3000'; Buttons = @('6', '7'); Shot = 'mp0' }
             @{ Name = 'hover NO focuses it'; Steps = 'hover 731,382 500'; Log = 'focus 7' }
-            @{ Name = 'NO opens the MULTIPLAYER menu'; Steps = 'press 731,382 3000'; Buttons = @('1B58', '1B5B'); Shot = 'mp1' }
+            @{ Name = 'NO opens the MULTIPLAYER menu, and ONLINE''s help line names the matchmaking server'; Steps = 'press 731,382 3000'; Buttons = @('1B58', '1B5B'); Shot = 'mp1'; LogRx = "state: text 10120 'Play over the internet, through a matchmaking server'" }
             @{ Name = 'MULTIPLAYER: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'SYSTEM LINK opens'; Steps = 'press 210,226 3000'; ButtonsNot = @('1B58'); Shot = 'mp_link'; Show = $true; BackTo = '1B58' }
             @{ Name = 'SYSTEM LINK: every button takes the focus on hover'; Open = 'press 210,226 3000'; HoverAll = $true; Show = $true }

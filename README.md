@@ -74,8 +74,7 @@ Everything the player owns is under Windows' Saved Games folder, in
   into the player's folder if missing, with an on-screen notice.
 - The Xbox Live regulation prompt at the title screen is skipped.
 - A working `cache:\` device, quit (F10) and fullscreen toggle (F11) keys.
-- ONLINE in place of Xbox Live: matches by address or through a matchmaking server, with a ranking. Tested only between two copies on
-  one PC, and with the server only over plain HTTP.
+- ONLINE in place of Xbox Live: matches through a matchmaking server, over HTTPS, with a ranking. Tested only between copies on one PC.
 
 ## Keys
 
@@ -92,9 +91,9 @@ F10 quit · F11 fullscreen · F4 settings · F3 debug overlay · `` ` `` log con
 
 ## Known gaps
 
-- Online play (ONLINE, by address or matchmaking server) has only been tested
-  between two copies on one PC: never between two PCs, never over the
-  internet, and never with three or more players.
+- Online play (ONLINE, through the matchmaking server) has only been tested
+  between two, three and four copies on one PC: never between two PCs, and
+  never between two internet connections.
 - The matchmaking server runs over HTTPS since 0.5.41. Matches through it, also
   without any forwarded port, have been played between two copies on one PC only.
 - Not tested: missions past the first, and videos shown inside a menu window.

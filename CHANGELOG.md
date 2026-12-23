@@ -12,6 +12,12 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch online-messages)
+
+- Nothing says any more that ONLINE joins by a host's address, or that a host has to forward a port (since 0.5.42 every match goes through the
+  matchmaking server): ONLINE's help line in the MULTIPLAYER menu, the README and the server's guide. SYSTEM LINK is unchanged.
+- Test: the menu suite reads the help line from the game's log. Written, not run yet.
+
 ## Not released yet (branch frame-profiler)
 
 - For Answer's frame profiler, for whoever tests: with `--ac4_log_fps=true` the game logs once a second its frame rate, the time step its main loop
