@@ -4,10 +4,11 @@
     python -I check_server.py https://192.168.1.20 --fingerprint "AB12 CD34 ..."      (a server with a self-signed certificate)
 The certificate is checked with the system's trusted authorities, as the game does (--cafile adds another, for tests). There is no
 check over plain HTTP: the games do not use it.
-It signs up two test pilots (CheckHost, CheckJoin), lists, joins and reports a match for each game, and reads the leaderboard
-and a pilot page. Their results stay in the server's rankings: run it against a test database, or expect the two names there.
+It signs up two test pilots (CheckHost, CheckJoin; with a number if the server has the name already), lists, joins and reports a match
+for each game, and reads the leaderboard and the two pilots' pages. The matches are unranked: the two are on no leaderboard, but stay in the
+database, two more with every run.
 """
-import argparse, hashlib, http.client, json, ssl, sys, urllib.error, urllib.request
+import argparse, hashlib, http.client, json, ssl, sys, urllib.error, urllib.parse, urllib.request
 
 
 def pinned(expected):
@@ -59,8 +60,8 @@ def main():
 
     try:
         assert call("GET", "/v1/health") == (200, {"ok": True}), "health"
-        host = call("POST", "/v1/players", {"name": "CheckHost"})[1]["key"]
-        join = call("POST", "/v1/players", {"name": "CheckJoin"})[1]["key"]
+        pilots = [call("POST", "/v1/players", {"name": n})[1] for n in ("CheckHost", "CheckJoin")]
+        host, join = (p["key"] for p in pilots)
         for game in ("ac4", "acfa"):
             m = call("POST", "/v1/matches", {"port": 5003, "version": "1", "game": game}, host)[1]["id"]
             listed = [x for x in call("GET", "/v1/matches?version=1&game=" + game, key=join)[1] if x["id"] == m]
@@ -69,9 +70,12 @@ def main():
             call("POST", "/v1/matches/%s/result" % m, {"outcome": "win"}, host)
             status = call("POST", "/v1/matches/%s/result" % m, {"outcome": "loss"}, join)[1].get("status")
             assert status == "counted", "result: %s" % status
-            assert any(r["name"] == "CheckHost" for r in call("GET", "/v1/leaderboard?limit=100&game=" + game)[1]), "leaderboard"
-            assert call("GET", "/v1/pilots/CheckJoin?game=" + game)[0] == 200, "pilot page"
-            print("%s: listed, joined, result counted, on the leaderboard; the host was seen as %s" % (game, listed[0]["host"]))
+            code, rows = call("GET", "/v1/leaderboard?limit=100&game=" + game)
+            assert code == 200 and isinstance(rows, list), "leaderboard"
+            for p, won in zip(pilots, (1, 0)):
+                code, page = call("GET", "/v1/pilots/%s?game=%s" % (urllib.parse.quote(p["name"]), game))
+                assert code == 200 and (page["wins"], page["losses"]) == (won, 1 - won), "the page of " + p["name"]
+            print("%s: listed, joined, result counted, on the pilots' pages; the host was seen as %s" % (game, listed[0]["host"]))
     except (OSError, AssertionError, KeyError, ValueError) as e:
         print("FAILED:", e)
         return 1

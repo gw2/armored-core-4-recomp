@@ -12,6 +12,14 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch anti-cheat)
+
+- The host's game tells the server who is in the match being played, and only they can report it. Each report also says what the copy saw of the
+  others (result and AP left), and the server compares.
+- The server: names are given once ("Heero 2"), ranked matches from one address are not rated, fewer points for the same opponent within 24
+  hours, and reports have to agree on the match's length and on the AP. `server/ac4_admin.py` bans a pilot, takes a result back and gives a new key.
+- Tested so far: the server's own tests and those of the connection code. Not played in the games yet.
+
 ## Not released yet (branch graphics-speed)
 
 - Less work for the graphics card: two settings of the graphics toolkit are off now, `clear_memory_page_state` (it sent everything to the card again on

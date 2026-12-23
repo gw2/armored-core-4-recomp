@@ -12,11 +12,13 @@ $root = Split-Path $PSScriptRoot -Parent
 $script:n = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:n++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_match_check.ps1"
-# (both pilots are called Heero: what the server answers for that name is one of the two. PLAYER MATCH is unranked: its matches are in the pilots' records,
+# (both sign up as Heero; the server gives a name once: they are "Heero" and "Heero <number>", or two with a number. PLAYER MATCH is unranked: its matches are in the pilots' records,
 # and on no leaderboard)
-function Record { $h = Invoke-RestMethod -Uri "https://$Server/v1/pilots/Heero?limit=1&game=ac4" -TimeoutSec 15
-    $rows = @(Invoke-RestMethod -Uri "https://$Server/v1/leaderboard?limit=100&game=ac4" -TimeoutSec 15 | ForEach-Object { $_ } | Where-Object { $_.name -eq 'Heero' })
-    @{ Draws = $h.draws; Wins = $h.wins; Losses = $h.losses; Ranked = "$(@($rows | ForEach-Object { "$($_.rating)/$($_.battles)" }) -join ' ')" } }
+function Record { $pages = @{}   # (each one's page, by the name; none yet for who has no match)
+    foreach ($name in @('Heero') + @(2..9 | ForEach-Object { "Heero $_" })) { try { $pages[$name] = Invoke-RestMethod -Uri "https://$Server/v1/pilots/$([uri]::EscapeDataString($name))?limit=1&game=ac4" -TimeoutSec 15 } catch { if ("$_" -notmatch 'no such pilot' -and $_.Exception.Response.StatusCode.value__ -ne 404) { throw } } }
+    $h = @{}; foreach ($k in 'draws', 'wins', 'losses') { $h[$k] = [int]($pages.Values | Measure-Object $k -Sum).Sum }
+    $rows = @(Invoke-RestMethod -Uri "https://$Server/v1/leaderboard?limit=100&game=ac4" -TimeoutSec 15 | ForEach-Object { $_ } | Where-Object { $_.name -match '^Heero( \d+)?$' })
+    @{ Pages = $pages; Draws = $h.draws; Wins = $h.wins; Losses = $h.losses; Ranked = "$(@($rows | ForEach-Object { "$($_.rating)/$($_.battles)" }) -join ' ')" } }
 function Say($r) { "$($r.Draws) draws, $($r.Wins) wins, $($r.Losses) losses, on the leaderboard '$($r.Ranked)'" }
 $logs = @("$env:USERPROFILE\ac4_prof_a\a.log", "$env:USERPROFILE\ac4_prof_b\b.log"); $ids = @()
 $env:NAV_PADS_OWNER = "$PID"
@@ -36,10 +38,10 @@ try {
     do { $said = @($logs | ForEach-Object { "$(Select-String -LiteralPath $_ -Pattern 'online: result \w+ reported for match.*$' | Select-Object -Last 1 | ForEach-Object { $_.Matches[0].Value })" }); if (@($said | Where-Object { $_ }).Count -eq 2) { break }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $end)
     Result 'both copies report a draw, and the server takes both' (@($said | Where-Object { $_ -match 'result draw reported .*status 200' }).Count -eq 2) ($said -join ' | ')
     Result 'the second report counts the match' (@($said | Where-Object { $_ -match '"counted"' }).Count -eq 1) ($said -join ' | ')
-    do { $now = Record; if ($now.Draws -ge $was.Draws + 1) { break }; Start-Sleep -Seconds 2 } while ((Get-Date) -lt $end)
-    Result 'the pilot''s record has one more draw, and no win or loss, and the leaderboard is as before' ($now.Draws -eq $was.Draws + 1 -and $now.Wins -eq $was.Wins -and $now.Losses -eq $was.Losses -and $now.Ranked -eq $was.Ranked) "before: $(Say $was); now: $(Say $now)"
-    $page = Invoke-RestMethod -Uri "https://$Server/v1/pilots/Heero?limit=1&game=ac4" -TimeoutSec 15
-    Result 'the pilot''s page has it as the latest match' ($page.draws -gt 0 -and @($page.recent)[0].outcome -eq 'draw') "$($page | ConvertTo-Json -Compress -Depth 4)"
+    do { $now = Record; if ($now.Draws -ge $was.Draws + 2) { break }; Start-Sleep -Seconds 2 } while ((Get-Date) -lt $end)
+    Result 'each pilot''s record has one more draw, and no win or loss, and the leaderboard is as before' ($now.Draws -eq $was.Draws + 2 -and $now.Wins -eq $was.Wins -and $now.Losses -eq $was.Losses -and $now.Ranked -eq $was.Ranked) "before: $(Say $was); now: $(Say $now)"
+    $played = @($now.Pages.Keys | Where-Object { $now.Pages[$_].draws -eq [int]$was.Pages[$_].draws + 1 } | Sort-Object)
+    Result 'they are two pilots with a name each, and both pages have it as the latest match' ($played.Count -eq 2 -and -not @($played | Where-Object { @($now.Pages[$_].recent)[0].outcome -ne 'draw' }).Count) "one draw more: $($played -join ', '); $(@($played | ForEach-Object { $now.Pages[$_] | ConvertTo-Json -Compress -Depth 4 }) -join ' | ')"
 } finally {
     if ($ids.Count) { Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue }
     . "$root\tools\nav.ps1"; Nav-PadsStop

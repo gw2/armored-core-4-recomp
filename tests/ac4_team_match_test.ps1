@@ -14,7 +14,7 @@
 #                                                           four, and with four in a TEAM MATCH 8)
 #   ... -Players 3|4 [-Online] -Count   prints how many results it gives, and runs nothing
 param([ValidateRange(3, 4)][int]$Players = 4, [switch]$Online, [ValidateSet(4, 8)][int]$Rules = 4, [string]$Server = 'acmp.duckdns.org', [switch]$Count, [int]$Worker = 0, [int]$CopyPid = 0)
-$Declared = if ($Online) { 16 } else { 10 }
+$Declared = if ($Online) { 17 } else { 10 }
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
@@ -177,6 +177,8 @@ try {
     Result 'pilots were hit, and every copy saw the same ones hit and destroyed' ($saw[0].Hit -and @($saw | ForEach-Object { "$($_.Hit)/$($_.Down)" } | Sort-Object -Unique).Count -eq 1) "$(($saw | ForEach-Object { "hit $($_.Hit), down $($_.Down)" }) -join ' | ')"
     foreach ($n in $all) { Use-Copy $n $id[$n]; Nav-Shot "team\${tag}_copy$n" | Out-Null }
     if ($Online) {   # (the results: A goes on, on every copy, back to the lobby)
+        $knows = @($all | ForEach-Object { Select-String -LiteralPath (Log-Of $_) -Pattern "the server knows the $Players pilots of match \d+: status 200" | Select-Object -Last 1 }).Count; $saw = @($all | Where-Object { "$(Select-String -LiteralPath (Log-Of $_) -Pattern 'match over: the others: ' | Select-Object -Last 1 | ForEach-Object Line)" -match "match over: the others: (win|loss|draw) \d+(, (win|loss|draw) \d+){$($Players - 2)}\s*$" })
+        Result 'the host tells the server who plays, and every copy says what it saw of the others' ($knows -eq 1 -and $saw.Count -eq $Players) "copies that told the server: $knows; copies that saw all the others: $($saw -join ', ')"
         $again = $false; $end = (Get-Date).AddSeconds(90)
         while (-not $again -and (Get-Date) -lt $end) { foreach ($n in $all) { Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n; if ((Ac4-Focus) -notin '1B8A', '1B9F', '1BA0') { Nav-Keys 'space' } }; Start-Sleep -Seconds 1; $again = Select-String -LiteralPath (Log-Of 1) -Pattern 'matchmaking: listing \w+ open again, in the lobby: status 200' -Quiet }
         $on = On-List

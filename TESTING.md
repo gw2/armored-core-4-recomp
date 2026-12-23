@@ -76,6 +76,7 @@ Known gap of the menu suite on the pad (2026-12-15): the D-pad steps do not reac
 | What | How | Needs |
 |---|---|---|
 | The server itself, on the same PC (directly, without HTTPS) | `python -I server/test_server.py`, `server/test_relay.py`, `server/test_https_keeper.py` | Python, openssl |
+| Ranked matches (`-Ranked`) and the pilots for LEADERBOARDS on one PC | first, once on that server: `ac4_admin.py test-pilot <name> on` for Team1 to Team4 and Board1 to Board10 (server/README.md); without it the server does not rate matches from one address | the server's own machine |
 | The three kinds of certificate, on the same PC | `python -I server/test_https_live.py <folder>` | [Caddy](https://caddyserver.com/) and [Pebble](https://github.com/letsencrypt/pebble) in that folder |
 | The game's HTTPS | `tools\test_https.bat` | Visual Studio with Clang, Python, openssl |
 | A running server against a hostile client | `tools\run_tests.ps1 -Hostile` (`python -I tests/https/hostile.py <address>`) | the server; its pilots HostileMany stay in the database until they are taken out (it prints their ids; no ranking shows them) |
