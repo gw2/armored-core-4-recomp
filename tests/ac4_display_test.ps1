@@ -68,8 +68,10 @@ try {
     $l = Get-Content $env:NAV_LOG | Select-String 'buttons: .*(^|\s)2400@' | Select-Object -Last 1
     Result 'the game reads its menus from cache:\: SYSTEM has the port''s QUIT TO DESKTOP' ([bool]$l) "$(Get-Content $env:NAV_LOG | Select-String 'buttons:' | Select-Object -Last 1)"
     # (the game looks in cache:\ before each read of the disc: "no such file", c000000f, is the device's own answer; without the device it is another)
+    # (only a look for a file that is not there is logged, and how many there are varies with the loading pictures: none at all on 2026-12-22. Then the
+    # menu read from cache:\ just above is the answer)
     $looks = @(Get-Content $env:NAV_LOG | Select-String "path='cache:"); $miss = @($looks | Where-Object { $_ -notmatch '-> 0xc000000f' })
-    Result 'the game''s cache device cache:\ is there and answers' ($looks.Count -gt 0 -and -not $miss.Count) "$($looks.Count) looks, $($miss.Count) without an answer, the first: $($miss | Select-Object -First 1)"
+    Result 'the game''s cache device cache:\ is there and answers' (($looks.Count -gt 0 -or $l) -and -not $miss.Count) "$($looks.Count) looks, $($miss.Count) without an answer, the first: $($miss | Select-Object -First 1)"
     $file = "$script:TestDir\ac4.toml"
     $null = Ac4-FocusTo '2401' 'down'; Nav-Keys 'space'; $null = Ac4-WaitFocus @('2410') 8; Start-Sleep -Milliseconds 700
     # (a row's value, by the pad's right, until the game says it is this one)
