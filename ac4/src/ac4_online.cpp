@@ -348,7 +348,8 @@ std::string PlayerKey(const std::string& server, std::string* error) {
     std::ofstream out(f, std::ios::trunc);
     if (out) out << "server=" << server << "\nkey=" << key << "\n";
   }
-  REXLOG_INFO("[ac4] online: registered with {} as '{}'", server, name);
+  const std::string given = JsonValue(r.body, "name");  // (with a number, if somebody has this name already)
+  REXLOG_INFO("[ac4] online: registered with {} as '{}'", server, given.empty() ? name : given);
   return key;
 }
 
@@ -392,6 +393,7 @@ struct MatchResult {
   std::string outcome, schematic;
   uint32_t seconds = 0, ap = 0, kills = 0, deaths = 0, players = 2, shots = 0;
   std::vector<std::string> parts;
+  std::vector<std::pair<std::string, uint32_t>> others;  // the other pilots as this copy saw them: outcome, AP left (empty: one of them has no result)
 };
 void ReportResult(const MatchResult& mine) {
   std::string server, key, id;
@@ -413,7 +415,9 @@ void ReportResult(const MatchResult& mine) {
   if (!mine.schematic.empty()) body += ", \"schematic\": " + quoted(mine.schematic);
   body += ", \"parts\": [";
   for (size_t i = 0; i < mine.parts.size() && i < 40; ++i) body += (i ? ", " : "") + quoted(mine.parts[i]);
-  body += "]}";
+  body += "]";
+  for (size_t i = 0; i < mine.others.size(); ++i) body += (i ? ", [\"" : ", \"others\": [[\"") + mine.others[i].first + "\", " + std::to_string(mine.others[i].second) + "]";
+  body += mine.others.empty() ? "}" : "]}";
   std::thread([server, key, id, outcome = mine.outcome, body]() {
     const HttpReply r = Http("POST", server, "/v1/matches/" + id + "/result", key, body);
     REXLOG_INFO("[ac4] online: result {} reported for match {}: status {} {}", outcome, id, r.status, r.body);
@@ -666,6 +670,11 @@ void ShowBoard(int select, bool multi) {
 std::atomic<int> g_list_gen{0};
 std::atomic<bool> g_room_open{false};             // the hosted match is in its lobby: others may still join
 std::atomic<int> g_room_pilots{1};                // how many are in that lobby, this copy with them
+// The match being played (sub_824BED28): its number, from 1, how many pilots are in it, and when it was last seen going on (milliseconds).
+std::atomic<int> g_battle{0};
+std::atomic<uint32_t> g_battle_pilots{0};
+std::atomic<int64_t> g_battle_at{0};
+int64_t Milliseconds() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 std::optional<Ac4ConnectResult> g_to_list;        // hosting, and not on the server's list yet (g_mutex)
 
 // Hosting: list the match, for as many players as its RULES are for, and keep it alive (a heartbeat every 20 seconds) while this copy is hosting.
@@ -678,7 +687,7 @@ void ListOnServer(Ac4ConnectResult c, int places, bool trade, std::string ticket
     std::string key, err;
     const HttpReply r = HttpWithKey("POST", server, "/v1/matches",
                                     "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + (trade ? kTradeProtocol : kProtocol) + "\", \"max_players\": " + std::to_string(places) +
-                                        (trade ? std::string() : ticket.empty() ? std::string(", \"rematch\": true") : ", \"ranked\": \"" + ticket + "\"") + ", \"relay\": true, \"sealed\": 2}", &key, &err);
+                                        (trade ? std::string() : ticket.empty() ? std::string(", \"rematch\": true, \"vouches\": true") : ", \"vouches\": true, \"ranked\": \"" + ticket + "\"") + ", \"relay\": true, \"sealed\": 2}", &key, &err);
     if (key.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", err); return; }
     const std::string id = JsonValue(r.body, "id");
     if (r.status != 201 || id.empty()) {
@@ -691,11 +700,22 @@ void ListOnServer(Ac4ConnectResult c, int places, bool trade, std::string ticket
     if (!tunnel::UseServer(server, JsonValue(r.body, "relay"), JsonValue(r.body, "room_key"))) REXLOG_WARN("[ac4] online: matchmaking: nobody can join through the server");
     int waited = 0;
     bool told_open = true, gone = false;  // (what the server takes a new listing for: open, one pilot)
-    int told_pilots = 1;
+    int told_pilots = 1, told_battle = g_battle.load();
     while (g_list_gen.load() == gen && g_active.load() && g_hosting.load()) {
       std::this_thread::sleep_for(std::chrono::milliseconds(500));
       const bool open = g_room_open.load();
       const int pilots = g_room_pilots.load();
+      // A match is being played: the server is told who is in it, and takes its results from them alone.
+      if (const int battle = g_battle.load(); !trade && !gone && battle != told_battle && Milliseconds() - g_battle_at.load() < 1000) {
+        const std::vector<std::string> playing = tunnel::PlayersInBattle();
+        if (playing.size() + 1 == g_battle_pilots.load()) {
+          std::string ids;
+          for (const std::string& one : playing) ids += (ids.empty() ? "\"" : ", \"") + one + "\"";
+          const HttpReply told = Http("PUT", server, "/v1/matches/" + id, key, "{\"playing\": [" + ids + "], \"round\": " + std::to_string(battle) + "}");
+          REXLOG_INFO("[ac4] online: matchmaking: the server knows the {} pilots of match {}: status {}", playing.size() + 1, battle, told.status);
+          if (told.status == 200) told_battle = battle;
+        }
+      }
       if (gone || (++waited % 40 != 0 && open == told_open && pilots == told_pilots)) continue;
       const HttpReply kept = Http("PUT", server, "/v1/matches/" + id, key,
                                   "{\"players\": " + std::to_string(pilots) + ", \"open\": " + (open ? "true" : "false") + "}");
@@ -1166,6 +1186,18 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
     result.kills = uint32_t(std::clamp(int32_t(Load32(base, mine + 16)), 0, int32_t(players) - 1));
   }
   result.shots = g_shots.fired;
+  for (uint32_t i = 0; i < players; ++i) {
+    const uint32_t other = results + kResultSlots + i * kResultSize, their_code = Load32(base, other);
+    if (i == slot) continue;
+    if (their_code >= std::size(kOutcomes)) {  // (who has no result does not report one)
+      result.others.clear();
+      break;
+    }
+    result.others.push_back({kOutcomes[their_code], uint32_t(std::clamp(int32_t(Load32(base, other + 4)), 0, 999999))});
+  }
+  std::string seen;
+  for (const auto& [outcome, ap] : result.others) seen += fmt::format("{}{} {}", seen.empty() ? "" : ", ", outcome, ap);
+  REXLOG_INFO("[ac4] match over: the others: {}", seen.empty() ? "not all have a result" : seen);
   WhatWasFlown(ctx, base, match, slot, &result);
   std::string parts;
   for (const std::string& one : result.parts) parts += (parts.empty() ? "" : ", ") + one;
@@ -1181,16 +1213,22 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
 // The versus match's per-frame update (scene, seconds in f1), for the multiplayer tests (ac4_log_state): scene + 52 has 16 bytes for each
 // pilot, the first word its pilot object, whose virtual method +84 answers the AP left (what the game puts in the results, sub_823578D8);
 // the number of pilots is at +0x1F3AC.
+// By it the host also knows that a match is being played, and with how many pilots.
 // Every change is told, at most twice a second and always the last two, before a pilot is down and then: "state: match AP <slot 0> <slot 1>". The tests see by it that shots
 // decided the match, on both copies, and not a pilot who left the battlefield. Only read, and only with the setting.
 REX_EXTERN(__imp__sub_824BED28);
 REX_HOOK_RAW(sub_824BED28) {
   const uint32_t scene = ctx.r3.u32;
   __imp__sub_824BED28(ctx, base);
-  if (!REXCVAR_GET(ac4_log_state)) return;
-  const Ac4KeepRegisters keep(ctx);
   const uint32_t players = Load32(base, scene + 0x10000 + 62380);
   if (players < 2 || players > 8) return;
+  if (const int64_t now = Milliseconds(); true) {  // (what a host tells the server: ListOnServer. A pause this long is the way from one match to the next)
+    if (now - g_battle_at.load() > 5000) ++g_battle;
+    g_battle_pilots = players;
+    g_battle_at = now;
+  }
+  if (!REXCVAR_GET(ac4_log_state)) return;
+  const Ac4KeepRegisters keep(ctx);
   std::string line;
   bool down = false;
   for (uint32_t i = 0; i < players; ++i) {
