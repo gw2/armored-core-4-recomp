@@ -54,9 +54,11 @@ try {
     $end = (Get-Date).AddSeconds(60); $null = Wait-New 0 'movie open: caller=8233D0D4' 60; $front = [CtlFront]::GetForegroundWindow() -ne (Nav-WindowOf (Nav-Game).Id)
     while (-not (@(Lines) -match 'title: scene state 0\b') -and (Get-Date) -lt $end) { $pad.Press('start'); Start-Sleep -Milliseconds 1200 }
     Result 'START skips the opening movie, with the window in the background (it never takes the focus)' ($front -and [bool](@(Lines) -match 'title: scene state 0\b')) "in the background: $front"
+    # (the menu since the title came: the presses that skipped the movie may have brought it up already, and it is said only once)
+    function Menu-Up { $l = @(Lines); $at = [array]::FindIndex([string[]]$l, [Predicate[string]]{ param($x) $x -match 'title: scene state 0\b' }); $at -ge 0 -and [bool](@($l | Select-Object -Skip $at) -match 'state: .* title=1F[4-9A-F]\b') }
     Start-Sleep -Seconds 2
-    $had = (Lines).Count; for ($k = 0; $k -lt 4 -and -not (@(Lines | Select-Object -Skip $had) -match 'state: .* title=1F[4-9A-F]\b'); $k++) { $pad.Press('start'); $null = Wait-New $had 'state: .* title=1F[4-9A-F]\b' 4 }
-    Result 'START brings up the title menu' ([bool](@(Lines | Select-Object -Skip $had) -match 'state: .* title=1F[4-9A-F]\b'))
+    for ($k = 0; $k -lt 4 -and -not (Menu-Up); $k++) { $pad.Press('start'); $end = (Get-Date).AddSeconds(4); while (-not (Menu-Up) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 } }
+    Result 'START brings up the title menu' (Menu-Up)
     Start-Sleep -Seconds 2
     $was = Ac4-Title
     Step 'the D-pad''s down moves the highlight' { $pad.Press('South') } "state: .* title=(?!$was\b)1F[4-9A-F]\b"

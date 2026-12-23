@@ -270,6 +270,11 @@ function Nav-TestData([string]$Copy = $script:TestCopy, [string]$From = "$env:US
     if ($env:NAV_ONLINE_KEY -and (Test-Path $env:NAV_ONLINE_KEY)) { Copy-Item $env:NAV_ONLINE_KEY "$To\online_key.txt" }   # (a kept pilot, for a test that signs in; the server is not known yet)
     return $To
 }
+# The options run_tests.ps1 -GameArgs gave match copy $n (1 is the first): one set for all copies, or one for each with | between them.
+function Nav-GameArgs([int]$n) {
+    $sets = @("$env:NAV_GAME_ARGS" -split '\|'); $set = if ($sets.Count -eq 1) { $sets[0] } elseif ($n -le $sets.Count) { $sets[$n - 1] } else { '' }
+    @($set -split '\s+' | Where-Object { $_ })
+}
 function Nav-Launch([string[]]$GameArgs = @()) {
     Nav-Stop
     Start-Sleep -Milliseconds 500

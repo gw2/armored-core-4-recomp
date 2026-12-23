@@ -157,6 +157,35 @@ bool Ac4UpdateConfigValues(const std::filesystem::path& config_file,
   return out.good();
 }
 
+bool Ac4AddConfigDefaults(const std::filesystem::path& config_file,
+                          const std::vector<std::pair<std::string, std::string>>& values) {
+  std::string text;
+  {
+    std::ifstream in(config_file, std::ios::binary);
+    std::stringstream buffer;
+    buffer << in.rdbuf();
+    text = buffer.str();
+  }
+  std::vector<std::pair<std::string, std::string>> missing;
+  for (const auto& [key, value] : values) {
+    bool found = false;
+    for (size_t pos = 0; pos < text.size() && !found;) {
+      size_t eol = text.find('\n', pos);
+      if (eol == std::string::npos) eol = text.size();
+      // A line that is exactly "key", optional spaces, "=".
+      const size_t start = text.find_first_not_of(" \t", pos);
+      if (start != std::string::npos && start < eol && text.compare(start, key.size(), key) == 0) {
+        const size_t after = text.find_first_not_of(" \t", start + key.size());
+        found = after != std::string::npos && after < eol && text[after] == '=';
+      }
+      pos = eol + 1;
+    }
+    if (!found) missing.emplace_back(key, value);
+  }
+  if (missing.empty()) return true;
+  return Ac4UpdateConfigValues(config_file, missing);
+}
+
 std::filesystem::path Ac4UserDataRoot() {
   if (const std::string test = REXCVAR_GET(ac4_test_saved_games); !test.empty()) {
     return std::filesystem::path(test) / "Armored Core 4";
