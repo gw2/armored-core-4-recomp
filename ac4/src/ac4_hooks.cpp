@@ -496,6 +496,7 @@ void Ac4PaceFrame() {
   const bool fast = REXCVAR_GET(video_mode_refresh_rate) > 61.0;
   if (!fast || (g_in_gameplay.load() && !g_movie_active.load())) {
     next = {};
+    Ac4FrameHeld(0);
     return;
   }
   using clock = std::chrono::steady_clock;
@@ -512,6 +513,7 @@ void Ac4PaceFrame() {
   }
   while (clock::now() < next) {
   }
+  Ac4FrameHeld(uint32_t(std::chrono::duration_cast<std::chrono::microseconds>(clock::now() - now).count()));
 }
 
 REX_EXTERN(__imp__sub_823C7508);  // PlayerFrontend set-up

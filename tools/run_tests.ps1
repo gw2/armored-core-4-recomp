@@ -19,6 +19,7 @@
 #     -Startup    the first starts as a player's: the folder in Saved Games, a settings file to repair, the downloads, a dead network
 #                 (tests\ac4_startup_test.ps1)
 #     -Display    fullscreen (for some 15 s), F11 and F10, 16:9 movies and menus on an ultrawide setting, the menus' cache (tests\ac4_display_test.ps1)
+#     -Fps        the frame rate log and FRAME RATE at 60 and 90, in the mission menu and in a mission (tests\ac4_fps_test.ps1)
 #     -MatchList  CUSTOM MATCH's list with the pad, the mouse and its wheel, and the keyboard: rows, REFRESH, BACK, JOIN (tests\ac4_match_list_test.ps1)
 #     -Controller a controller only the downloaded mapping list knows, in the menus (tests\ac4_controller_test.ps1; a gamepad in Windows)
 #     -Board      the game's own LEADERBOARDS, which every player has: the wheel, the pointer, and a pilot's page by A, Enter or a click
@@ -63,7 +64,7 @@
 #
 # Every game copy these tests start listens to a private controller of its own (tools\pads.ps1, --ac4_test_pad; Windows has none), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
-param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Ranked, [switch]$Trade, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
+param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$Fps, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Ranked, [switch]$Trade, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
       [switch]$Https, [switch]$Server, [switch]$BadData, [switch]$Hostile, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [string]$GameArgs = '', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
@@ -126,6 +127,7 @@ $tests = @(
     @{ Name = 'skipintro-off'; Row = 'Menus'; On = $SkipIntro; File = 'tools\skip_intro_test.ps1'; Args = @('-Part', 'off'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tools\skip_intro_test.ps1' @('-Part', 'off') } }
     @{ Name = 'startup'; Row = 'Core'; On = $Startup; File = 'tests\ac4_startup_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_startup_test.ps1' } }
     @{ Name = 'display'; Row = 'Core'; On = $Display; File = 'tests\ac4_display_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_display_test.ps1' } }
+    @{ Name = 'fps'; Row = 'Core'; On = $Fps; File = 'tests\ac4_fps_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_fps_test.ps1' } }
     @{ Name = 'online'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
     # (Last: alone: its three matches are all the server lists for one address, so another match's room beside it would be refused, or its own)
     @{ Name = 'match-list'; Row = 'Multiplayer'; On = $MatchList; Last = $true; File = 'tests\ac4_match_list_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_match_list_test.ps1' } }

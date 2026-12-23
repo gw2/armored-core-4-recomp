@@ -12,6 +12,13 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch frame-profiler)
+
+- For Answer's frame profiler, for whoever tests: with `--ac4_log_fps=true` the game logs once a second its frame rate, the time step its main loop
+  works with and how long the last frame was held back (`ac4_frameprof.cpp`). Off unless asked for; the performance overlay is as it was. This game has no
+  frame limiter of its own to read, as For Answer has: the wait logged is the port's, which holds menus and videos to 60 at a higher FRAME RATE.
+- Test: `-Fps` measures FRAME RATE 60 and 90 in the mission menu and in a mission. Written, not run yet.
+
 ## Not released yet (branch graphics-speed)
 
 - Less work for the graphics card: two settings of the graphics toolkit are off now, `clear_memory_page_state` (it sent everything to the card again on
