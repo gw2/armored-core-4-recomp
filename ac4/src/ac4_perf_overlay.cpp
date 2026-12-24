@@ -12,6 +12,7 @@
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
+#include <rex/logging.h>
 #include <rex/ppc.h>
 #include <rex/ui/imgui_dialog.h>
 
@@ -19,6 +20,9 @@ REXCVAR_DEFINE_INT32(ac4_perf_overlay, 0, "AC4",
                      "On-screen performance readout: 0 = off, 1 = frame rate, 2 = detailed");
 
 REXCVAR_DECLARE(int32_t, video_mode_height);
+
+REXCVAR_DEFINE_BOOL(ac4_log_fps, false, "AC4",
+                    "Log the game's frame rate once a second (for the test tools)");
 
 namespace {
 
@@ -80,7 +84,21 @@ REX_EXTERN(__imp__sub_825A2B78);
 
 REX_HOOK_RAW(sub_825A2B78) {
   Ac4PaceFrame();
-  g_guest_swaps.fetch_add(1, std::memory_order_relaxed);
+  const uint64_t swaps = g_guest_swaps.fetch_add(1, std::memory_order_relaxed) + 1;
+  if (REXCVAR_GET(ac4_log_fps)) {
+    static std::chrono::steady_clock::time_point start{};
+    static uint64_t start_swaps = 0;
+    const auto now = std::chrono::steady_clock::now();
+    const double elapsed = std::chrono::duration<double>(now - start).count();
+    if (start == std::chrono::steady_clock::time_point{} || elapsed >= 1.0) {
+      if (start != std::chrono::steady_clock::time_point{} && elapsed < 2.0) {
+        REXLOG_INFO("[ac4] fps: {:.1f} ({}){}", double(swaps - start_swaps) / elapsed, Ac4InGameplay() ? "mission" : "menu",
+                    Ac4FrameProfile());
+      }
+      start = now;
+      start_swaps = swaps;
+    }
+  }
   __imp__sub_825A2B78(ctx, base);
 }
 

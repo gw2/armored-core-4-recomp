@@ -1025,7 +1025,8 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
         Cases = @(
             @{ Name = 'START at PRESS START brings up the title menu'; Steps = 'wait 1500'; Buttons = @('1F4', '1F5', '1F6'); Shot = 'title1' }
             @{ Name = 'every title button takes the focus on hover'; HoverAll = $true }
-            @{ Name = 'MULTIPLAYER asks "Load game progress data?"'; Steps = 'press 642,585 3000'; Buttons = @('6', '7'); Shot = 'mp0' }
+            # (the game loads the MULTIPLAYER menu's texts with this question, before the menu itself comes up: ONLINE's help line is checked here)
+            @{ Name = 'MULTIPLAYER asks "Load game progress data?", and ONLINE''s help line names the matchmaking server'; Steps = 'press 642,585 3000'; Buttons = @('6', '7'); Shot = 'mp0'; LogRx = "state: text 10120 'Play over the internet, through a matchmaking server'" }
             @{ Name = 'hover NO focuses it'; Steps = 'hover 731,382 500'; Log = 'focus 7' }
             @{ Name = 'NO opens the MULTIPLAYER menu'; Steps = 'press 731,382 3000'; Buttons = @('1B58', '1B5B'); Shot = 'mp1' }
             @{ Name = 'MULTIPLAYER: every button takes the focus on hover'; HoverAll = $true }
