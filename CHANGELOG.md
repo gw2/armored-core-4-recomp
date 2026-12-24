@@ -12,6 +12,18 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch anti-cheat)
+
+- The host's game tells the server who is in the match being played, and only they can report it. Each report also says what the copy saw of the
+  others (result and AP left), and the server compares.
+- The server: names are given once ("Heero 2"), ranked matches from one address are not rated, fewer points for the same opponent within 24
+  hours, and reports have to agree on the match's length and on the AP. `server/ac4_admin.py` bans a pilot, takes a result back and gives a new key.
+- Tested 2026-12-23 in the game, through the matchmaking server over HTTPS: matches of two, three and four, ranked matches, two copies on one
+  save, and the new `ranked-address` (1 VS 1 between two players on one address: counted, not rated)
+  and `ranked-points` (four ranked matches against the same opponent: the fourth gives half the points). The security tests passed too.
+  Also the server's own tests,
+  damaged data, a hostile client and the admin commands. Not tried: two players at two addresses.
+
 ## Not released yet (branch online-messages)
 
 - Nothing says any more that ONLINE joins by a host's address, or that a host has to forward a port (since 0.5.42 every match goes through the

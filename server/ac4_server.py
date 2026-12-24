@@ -6,6 +6,10 @@ no player has to forward a port, and passes the match's datagrams on where the p
 Leaderboards: win/loss results, counted only when the players of a match report outcomes that agree. Only RANKED MATCH counts there: its
 players are put together by the server (class Queue), and each time they are, one match counts. Matches of two and of more have a
 leaderboard each. Every counted match, ranked or not, is in the pilots' statistics.
+Who played is for the host to say (vouches): only the pilots its game played with can report. The reports have to agree on the match's length
+and on the AP every pilot had left. A ranked match between pilots on one address counts for the statistics only, and the more often the
+same pilots meet, the fewer points it gives.
+Whoever runs the server can ban a pilot, take a result back and give a pilot a new key: ac4_admin.py.
 Server list: a server can keep the list of all servers (ac4_directory.py), which the games show with their ping.
 
 Each listing, ranking and pilot page belongs to one game: "ac4" (what a client that names none gets)
@@ -14,9 +18,14 @@ counted round after round, each once every player of the round has reported.
 
 Run:  python ac4_server.py [--port 8080] [--relay-port 8080] [--db leaderboard.db] [--trust-proxy]
 API (JSON):
-  POST   /v1/players                 {name}                      -> {player_id, key}
-  POST   /v1/matches      (X-Key)    {port, name, rules, max_players, version, game, rematch, relay, sealed: 2} -> {id, ttl, relay, room_key}
+  POST   /v1/players                 {name}                      -> {player_id, key, name}   (no two pilots have one name: a taken
+                                                                 one gets a number, "Heero 2")
+  POST   /v1/matches      (X-Key)    {port, name, rules, max_players, version, game, rematch, relay, sealed: 2, vouches}
+                                                                 -> {id, ttl, relay, room_key}
   PUT    /v1/matches/<id> (X-Key)    {players, open}             heartbeat (host), keeps the listing alive; open: false hides it
+                                    {playing, round}             (a host that listed with vouches: true, as each match begins) the pilots in
+                                                                 it but the host, by the ids PEER gave for them, and the number of the match,
+                                                                 from 1: reports are taken from them and the host alone
   DELETE /v1/matches/<id> (X-Key)                                host removes the listing
   GET    /v1/matches?version=V&game=G (X-Key)                    -> [{id, host, port, name, rules, players, max_players, host_name, key}]
                                                                  (relay: true: the match is joined through ac4_relay.py only; the reply
@@ -29,9 +38,10 @@ API (JSON):
                                                                  is listed with private: true, without a key, and only for games that
                                                                  ask with ?private=1; its host got the password when listing it, and
                                                                  the reply to the right password has the key
-  POST   /v1/matches/<id>/result (X-Key) {outcome: "win"|"loss"|"draw", kills, deaths, seconds, ap, players, shots, parts, schematic}
+  POST   /v1/matches/<id>/result (X-Key) {outcome: "win"|"loss"|"draw", kills, deaths, seconds, ap, players, shots, parts, schematic, others}
                                                                  each player reports; counted when the reports agree (players: how many
-                                                                 were in the round; parts: the names of the parts of the AC used)
+                                                                 were in the round; parts: the names of the parts of the AC used;
+                                                                 others: [outcome, ap] of every other pilot, as this copy saw them)
   POST   /v1/ranked       (X-Key)    {game, version, rules, size, sealed: 2} -> {ticket}: waits for opponents of about the same
                                                                  rating who asked for the same
   GET    /v1/ranked/<ticket> (X-Key)                             -> {state: "wait"} | {state: "host"}: list the match, with ranked: <ticket>
@@ -50,7 +60,7 @@ It is meant to stand on the open internet, so it takes nothing on trust. Hosts' 
 requests, connections, listings and registrations are limited for each address; a connection that dawdles is cut off; and a
 report that says more than its match allows is refused.
 """
-import argparse, collections, os, hashlib, ipaddress, json, re, secrets, socket, sqlite3, sys, threading, time
+import argparse, collections, os, hashlib, ipaddress, json, re, secrets, socket, sqlite3, sys, threading, time, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, unquote
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (python -I leaves it out)
@@ -89,6 +99,11 @@ PASSWORD_TRIES = 6      # a minute, for one address and room
 SERVER_CALLS = 10       # registrations with the server list a minute, from one address
 BOARDS = ("duel", "multi")
 CLOCK_SLACK = 60        # seconds a match may claim beyond the time since it was listed
+MATCH_SLACK = 10        # ... and beyond the time since its host said that it begins
+LENGTH_SLACK = 5        # seconds two reports of one match may differ by (two games' own were always the same, on one PC)
+AP_SLACK = 5000         # AP a pilot may have left on one copy more than on another: about one hit, the last one on its way (the same)
+FULL_POINTS = 3         # ranked matches between the same opponents that give all their points, within SAME_OPPONENT; each one more gives half
+SAME_OPPONENT = 86400   # of the one before
 NAME_RE = re.compile(r"[\w .\-]{1,24}")
 TEXT_RE = re.compile(r"[^\w .\-]")
 PART_RE = re.compile(r"[\x20-\x7e]{1,32}")     # (what an AC's part or schematic is called; no quotes, brackets or backslashes: PLAIN_RE)
@@ -97,6 +112,11 @@ PLAIN_RE = re.compile(r'["\\{}\[\]<>]')
 
 def plain(value, n):
     return TEXT_RE.sub("", str(value))[:n]
+
+
+def name_key(name):
+    """What makes two names the same: not capitals, nor letters and spaces that only look different."""
+    return " ".join(unicodedata.normalize("NFKC", name).casefold().split())
 
 
 def whole(value, low, high, default):
@@ -144,6 +164,7 @@ class Limiter:
 
 
 WAITING = "waiting for the other player"
+DISAGREE = "disagreement: not counted"
 COLUMN = {"win": "wins", "loss": "losses", "draw": "draws"}
 
 
@@ -158,6 +179,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS history(match_id TEXT, player_id TEXT, opponent TEXT, outcome TEXT,
                 kills INTEGER, deaths INTEGER, seconds INTEGER, ap INTEGER, at REAL, game TEXT DEFAULT 'ac4');
             CREATE INDEX IF NOT EXISTS history_player ON history(player_id, at);
+            CREATE INDEX IF NOT EXISTS history_match ON history(match_id);
             CREATE INDEX IF NOT EXISTS players_key ON players(key_hash);
             CREATE INDEX IF NOT EXISTS players_name ON players(name COLLATE NOCASE);
             CREATE TABLE IF NOT EXISTS ranked(player_id TEXT, game TEXT, board TEXT, rating INTEGER DEFAULT 1000,
@@ -182,16 +204,54 @@ class Store:
 
     def _upgrade(self):
         """Databases from before the server knew two games kept Armored Core 4's totals in the players table."""
-        if self.db.execute("PRAGMA user_version").fetchone()[0] >= 1:
-            return
-        have = {r[1] for r in self.db.execute("PRAGMA table_info(players)")}
-        old = [c if c in have else "0" for c in ("draws", "kills", "deaths", "seconds", "best_ap")]
-        self.db.execute("INSERT OR IGNORE INTO scores SELECT id,'ac4',rating,wins,losses,%s FROM players WHERE wins+losses+%s>0"
-                        % (",".join(old), old[0]))
-        if "game" not in {r[1] for r in self.db.execute("PRAGMA table_info(history)")}:
-            self.db.execute("ALTER TABLE history ADD COLUMN game TEXT DEFAULT 'ac4'")
-        self.db.execute("PRAGMA user_version=1")
+        version = self.db.execute("PRAGMA user_version").fetchone()[0]
+        if version < 1:
+            have = self._columns("players")
+            old = [c if c in have else "0" for c in ("draws", "kills", "deaths", "seconds", "best_ap")]
+            self.db.execute("INSERT OR IGNORE INTO scores SELECT id,'ac4',rating,wins,losses,%s FROM players WHERE wins+losses+%s>0"
+                            % (",".join(old), old[0]))
+            if "game" not in self._columns("history"):
+                self.db.execute("ALTER TABLE history ADD COLUMN game TEXT DEFAULT 'ac4'")
+            self.db.execute("PRAGMA user_version=1")
+            self.db.commit()
+        if version < 2:
+            self._upgrade_names_and_results()
+
+    def _columns(self, table):
+        return {r[1] for r in self.db.execute("PRAGMA table_info(%s)" % table)}
+
+    def _upgrade_names_and_results(self):
+        """Databases from before pilots' names were unique, and before a result could be taken back: of the pilots with one name the oldest
+        keeps it. What a result changed is written down with it from now on (change: the rating; NULL: a result from before that)."""
+        for table, columns in (("players", ("name_key TEXT", "banned REAL DEFAULT 0", "test INTEGER DEFAULT 0")),
+                               ("history", ("board TEXT DEFAULT ''", "change INTEGER", "shots INTEGER", "flown TEXT"))):
+            have = self._columns(table)
+            for column in columns:
+                if column.split()[0] not in have:
+                    self.db.execute("ALTER TABLE %s ADD COLUMN %s" % (table, column))
+        self.db.execute("UPDATE players SET name_key=NULL")
+        self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS players_one_name ON players(name_key)")
+        everybody = self.db.execute("SELECT id,name FROM players ORDER BY created, rowid").fetchall()
+        again = []
+        for pid, name in everybody:                                  # (first who keeps a name, so that no number takes somebody else's)
+            try:
+                self.db.execute("UPDATE players SET name_key=? WHERE id=?", (name_key(name), pid))
+            except sqlite3.IntegrityError:
+                again.append((pid, name))
+        for pid, name in again:
+            free = self._free_name(name)
+            self.db.execute("UPDATE players SET name=?, name_key=? WHERE id=?", (free, name_key(free), pid))
+            print("pilot %s: the name '%s' was taken, now '%s'" % (pid, name, free), flush=True)
+        self.db.execute("PRAGMA user_version=2")
         self.db.commit()
+
+    def _free_name(self, name):
+        """This name, or with the first number behind it that makes it nobody's."""
+        free, n = name, 1
+        while self.db.execute("SELECT 1 FROM players WHERE name_key=?", (name_key(free),)).fetchone():
+            n += 1
+            free = "%s %d" % (name[:23 - len(str(n))].rstrip(), n)
+        return free
 
     # -- players --
     def register(self, name, ip):
@@ -201,20 +261,23 @@ class Store:
             raise ApiError(503, "too many new players, try again later")
         with self.lock:
             pid, key = secrets.token_hex(8), secrets.token_urlsafe(24)
-            self.db.execute("INSERT INTO players(id,name,key_hash,created) VALUES(?,?,?,?)",
-                            (pid, name, hashlib.sha256(key.encode()).hexdigest(), time.time()))
+            name = self._free_name(name)
+            self.db.execute("INSERT INTO players(id,name,name_key,key_hash,created) VALUES(?,?,?,?,?)",
+                            (pid, name, name_key(name), hashlib.sha256(key.encode()).hexdigest(), time.time()))
             self.db.commit()
-            return pid, key
+            return pid, key, name
 
     def auth(self, key):
         if not key:
             raise ApiError(401, "missing X-Key")
         with self.lock:
-            row = self.db.execute("SELECT id,name FROM players WHERE key_hash=?",
+            row = self.db.execute("SELECT id,name,banned FROM players WHERE key_hash=?",
                                   (hashlib.sha256(key.encode()).hexdigest(),)).fetchone()
         if not row:
             raise ApiError(401, "unknown key")
-        return row
+        if row[2]:
+            raise ApiError(403, "this pilot is banned from this server")
+        return row[:2]
 
     # -- matches --
     def expire(self):
@@ -257,7 +320,7 @@ class Store:
                 version=plain(body.get("version", ""), 16), max_players=whole(body.get("max_players"), 2, MAX_PLAYERS, 2),
                 players=1, participants={pid}, listed=time.time(), expires=time.time() + MATCH_TTL, closed=0, finished=0,
                 counted=False, joined={}, game=game, rematch=body.get("rematch") is True, relay=body.get("relay") is True, open=True, round=0, round_at=0,
-                ranked=group is not None,
+                ranked=group is not None, vouches=body.get("vouches") is True, playing=None, settled=False, ips={pid: {who(ip)}},
                 password="".join(secrets.choice(PASSWORD_LETTERS) for _ in range(PASSWORD_LENGTH)) if body.get("private") is True and not group else "")
             if group:                                                    # (who plays is settled: nobody else can join it or see it)
                 v = self.matches[mid]
@@ -291,6 +354,22 @@ class Store:
                         del v["joined"][p]
             if isinstance(body.get("open"), bool):
                 v["open"] = body["open"]
+            if v["vouches"] and "playing" in body:
+                self._begin(v, body["playing"], body.get("round"))
+
+    def _begin(self, v, playing, number):
+        """The host's game says who is in the match that begins (told again until it is answered: the same number is the same match)."""
+        if not isinstance(playing, list) or not isinstance(number, int) or isinstance(number, bool) or number < 1:
+            raise ApiError(400, "playing: the pilots' ids, round: the match's number")
+        if number <= v["round"]:
+            return
+        there = {self.relay.player_id(p).hex(): p for p in v["participants"] if p != v["host_id"]}
+        pids = {there.get(i) for i in playing if isinstance(i, str)}
+        if not pids or None in pids or len(pids) != len(playing) or len(pids) >= v["max_players"]:
+            raise ApiError(400, "not the pilots of this match")
+        v["playing"], v["settled"] = pids | {v["host_id"]}, False
+        v["round"], v["round_at"] = number, time.time()
+        self.reports.pop(v["id"], None)
 
     def remove(self, mid, pid):
         with self.lock:
@@ -334,13 +413,14 @@ class Store:
             if full and pid not in v["participants"]:
                 raise ApiError(409, "match is full")
             v["participants"].add(pid)
+            v["ips"].setdefault(pid, set()).add(who(ip))
             if pid != v["host_id"]:
                 v["joined"][pid] = time.time()
             if not v["rematch"]:                                         # a full match leaves the list
                 v["players"] = min(v["players"] + 1, v["max_players"]) if v["counted"] else max(v["players"], len(v["participants"]))
             return bool(v["password"]) and v["relay"]
 
-    def report(self, mid, pid, outcome, body=None):
+    def report(self, mid, pid, outcome, body=None, ip=""):
         if outcome not in ("win", "loss", "draw"):
             raise ApiError(400, "outcome must be win, loss or draw")
         body = body or {}
@@ -349,6 +429,12 @@ class Store:
             v = self.matches.get(mid)
             if not v or pid not in v["participants"]:
                 raise ApiError(404, "no such match for this player")
+            if v["vouches"] and not v["playing"]:
+                raise ApiError(409, "the host has not said who plays")
+            if v["vouches"] and pid not in v["playing"]:
+                raise ApiError(403, "the host says this pilot did not play")
+            if ip:
+                v["ips"].setdefault(pid, set()).add(who(ip))
             most = dict(STATS[v["game"]])
             if v["game"] == "ac4":                                       # (one life each)
                 most["kills"] = v["max_players"] - 1
@@ -360,7 +446,12 @@ class Store:
                 raise ApiError(400, "no match ends like that")
             if stats["seconds"] > time.time() - v["listed"] + CLOCK_SLACK:
                 raise ApiError(400, "the match was not listed for that long")
-            stats.update(shots=shots, parts=part_names(body.get("parts")), schematic=(part_names([body.get("schematic")]) or [""])[0])
+            if v["vouches"] and stats["seconds"] > time.time() - v["round_at"] + MATCH_SLACK:
+                raise ApiError(400, "the match did not last that long")
+            stats.update(shots=shots, parts=part_names(body.get("parts")), schematic=(part_names([body.get("schematic")]) or [""])[0],
+                         others=others_seen(body.get("others"), v["max_players"]))
+            if v["vouches"]:
+                return self._report_vouched(v, pid, outcome, stats)
             if v["rematch"]:
                 return self._report_round(v, pid, outcome, stats, whole(body.get("players"), 2, MAX_PLAYERS, 2))
             if self.db.execute("SELECT 1 FROM counted WHERE match_id=?", (mid,)).fetchone():
@@ -370,8 +461,27 @@ class Store:
             reps = self.reports.setdefault(mid, {})
             reps[pid] = (outcome, stats)
             if v["ranked"]:
-                return self._settle(mid, v["game"], reps, len(v["participants"]), "duel" if len(v["participants"]) == 2 else "multi")
-            return self._settle(mid, v["game"], reps, whole(body.get("players"), 2, v["max_players"], 2))
+                return self._settle(mid, v, reps, len(v["participants"]))
+            return self._settle(mid, v, reps, whole(body.get("players"), 2, v["max_players"], 2))
+
+    def _report_vouched(self, v, pid, outcome, stats):
+        """A match whose host has said who plays: every one of them reports once, and nobody else."""
+        rid = "%s#%d" % (v["id"], v["round"]) if v["rematch"] else v["id"]
+        if v["settled"]:
+            return "already counted" if self.db.execute("SELECT 1 FROM counted WHERE match_id=?", (rid,)).fetchone() else DISAGREE
+        if v["ranked"] and v["playing"] != v["participants"]:
+            return "not counted: not everybody who was put together played"
+        if not v["rematch"] and not v["finished"]:
+            v["finished"] = time.time(); v["closed"] = v["closed"] or v["finished"]
+        reps = self.reports.setdefault(v["id"], {})
+        if pid in reps:
+            return WAITING
+        reps[pid] = (outcome, stats)
+        status = self._settle(rid, v, reps, len(v["playing"]))
+        if status != WAITING:
+            v["settled"] = True
+            self.reports.pop(v["id"], None)
+        return status
 
     def _report_round(self, v, pid, outcome, stats, size):
         """A room that stays for several matches. A report belongs to the round in hand, or starts the next one when that
@@ -383,26 +493,32 @@ class Store:
             v["round_at"] = now
             reps = self.reports[v["id"]] = {}
         reps[pid] = (outcome, stats)
-        status = self._settle("%s#%d" % (v["id"], v["round"]), v["game"], reps, size)
+        status = self._settle("%s#%d" % (v["id"], v["round"]), v, reps, size)
         if status != WAITING:
             self.reports.pop(v["id"], None)
         return status
 
-    def _settle(self, rid, game, reps, size, board=None):
+    def _settle(self, rid, v, reps, size):
         """Counts a round once its reports are in and agree: in the pilots' statistics, and on the leaderboard if it was ranked."""
-        who = {o: [p for p, (got, _) in reps.items() if got == o] for o in ("win", "loss", "draw")}
-        if size == 2 and (len(who["win"]) > 1 or len(who["loss"]) > 1):
-            return "disagreement: not counted"
+        game, side = v["game"], {o: [p for p, (got, _) in reps.items() if got == o] for o in ("win", "loss", "draw")}
+        if size == 2 and (len(side["win"]) > 1 or len(side["loss"]) > 1):
+            return DISAGREE
         if len(reps) < size:
             return WAITING
         if sum(st["kills"] for _, st in reps.values()) > sum(st["deaths"] for _, st in reps.values()):
-            return "disagreement: not counted"             # (every kill is somebody's death)
-        if len(who["draw"]) == len(reps):
+            return DISAGREE                                # (every kill is somebody's death)
+        if not same_match(reps):
+            return DISAGREE
+        board = ("duel" if size == 2 else "multi") if v["ranked"] else ""
+        shared = board and self._share_an_address(v, list(reps))
+        if shared:
+            board = ""
+        if len(side["draw"]) == len(reps):
             change = {p: 0 for p in reps}                  # everybody reports a draw: no rating change
-        elif who["win"] and who["loss"] and not who["draw"]:
-            change = self._rating_changes(game, board, who["win"], who["loss"]) if board else {p: 0 for p in reps}
+        elif side["win"] and side["loss"] and not side["draw"]:
+            change = self._rating_changes(game, board, side["win"], side["loss"]) if board else {p: 0 for p in reps}
         else:
-            return "disagreement: not counted"
+            return DISAGREE
         names = {p: self.db.execute("SELECT name FROM players WHERE id=?", (p,)).fetchone()[0] for p in reps}
         for p, (outcome, st) in reps.items():
             self.db.execute("INSERT OR IGNORE INTO scores(player_id,game) VALUES(?,?)", (p, game))
@@ -417,11 +533,31 @@ class Store:
             # (the pilots on the other side; in a draw, everybody else)
             others = [q for q in reps if q != p and (outcome == "draw" or reps[q][0] != outcome)]
             opponent = names[others[0]] + (" +%d" % (len(others) - 1) if len(others) > 1 else "")
-            self.db.execute("INSERT INTO history(match_id,player_id,opponent,outcome,kills,deaths,seconds,ap,at,game) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                            (rid, p, opponent, outcome, st["kills"], st["deaths"], st["seconds"], st["ap"], time.time(), game))
+            self.db.execute("INSERT INTO history(match_id,player_id,opponent,outcome,kills,deaths,seconds,ap,at,game,board,change,shots,flown) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (rid, p, opponent, outcome, st["kills"], st["deaths"], st["seconds"], st["ap"], time.time(), game, board, change[p],
+                             st["shots"], json.dumps({"parts": st["parts"], "schematic": st["schematic"]})))
         self.db.execute("INSERT INTO counted VALUES(?,?)", (rid, time.time()))
         self.db.commit()
-        return "counted"
+        return "counted, but not rated: pilots on one address" if shared else "counted"
+
+    def _share_an_address(self, v, pids):
+        """Whether two pilots of a match are on one address. (Not asked of the server's own test pilots, ac4_admin.py: they play on one PC.)"""
+        if all(self.db.execute("SELECT test FROM players WHERE id=?", (p,)).fetchone()[0] for p in pids):
+            return False
+        seen = set()
+        for p in pids:
+            ips = v["ips"].get(p, set())
+            if ips & seen:
+                return True
+            seen |= ips
+        return False
+
+    def _met(self, game, board, a, b):
+        """How many ranked matches these two have had against each other lately."""
+        return self.db.execute("SELECT COUNT(*) FROM history x JOIN history y ON y.match_id=x.match_id AND y.player_id=? WHERE x.player_id=? AND x.game=? "
+                               "AND x.board=? AND x.at>? AND (x.outcome!=y.outcome OR x.outcome='draw')",
+                               (b, a, game, board, time.time() - SAME_OPPONENT)).fetchone()[0]
 
     def _use(self, pid, game, outcome, st):
         """The statistics that no ranking needs: shots, the AP left on wins, what was flown."""
@@ -446,7 +582,8 @@ class Store:
         def average(side):
             return sum(self.rating_of(p, game, board) for p in side) / len(side)
         expected = 1 / (1 + 10 ** ((average(losers) - average(winners)) / 400))
-        delta = round(24 * (1 - expected))
+        met = max(self._met(game, board, w, l) for w in winners for l in losers)
+        delta = round(24 * (1 - expected) * 0.5 ** max(0, met + 1 - FULL_POINTS))
         change = {p: delta for p in winners}
         change.update({p: -round(delta * len(winners) / len(losers)) for p in losers})
         return change
@@ -483,10 +620,9 @@ class Store:
             return self._profile(name, limit, game)
 
     def _pilot(self, name, game):
-        """The id of the pilot of this name who has played this game (of several, the best ranked)."""
-        r = self.db.execute("SELECT players.id FROM players JOIN scores s ON s.player_id=players.id AND s.game=? LEFT JOIN ranked k ON k.player_id=players.id AND k.game=s.game "
-                            "AND k.board='duel' WHERE name=? COLLATE NOCASE AND s.wins+s.losses+s.draws>0 "
-                            "ORDER BY COALESCE(k.rating,1000) DESC, s.wins DESC, players.id LIMIT 1", (game, name)).fetchone()
+        """The id of the pilot of this name, who has played this game."""
+        r = self.db.execute("SELECT id FROM players JOIN scores s ON s.player_id=id AND s.game=? WHERE name_key=? AND s.wins+s.losses+s.draws>0",
+                            (game, name_key(name))).fetchone()
         if not r:
             raise ApiError(404, "no such pilot")
         return r[0]
@@ -517,7 +653,7 @@ class Store:
     def leaderboard(self, limit, game, board="duel"):
         with self.lock:
             rows = self.db.execute("SELECT name,s.rating,s.wins,s.losses,s.draws,s.kills,s.deaths,s.seconds,s.best_ap FROM ranked s "
-                                   "JOIN players ON id=s.player_id WHERE s.game=? AND s.board=? AND s.wins+s.losses+s.draws>0 "
+                                   "JOIN players ON id=s.player_id WHERE s.game=? AND s.board=? AND s.wins+s.losses+s.draws>0 AND NOT COALESCE(banned,0) "
                                    "ORDER BY s.rating DESC, s.wins DESC LIMIT ?", (game, board, limit)).fetchall()
         return [dict(rank=i + 1, name=n, rating=r, wins=w, losses=l, draws=d, battles=w + l + d, kills=k, deaths=de,
                      seconds=sec, best_ap=ap) for i, (n, r, w, l, d, k, de, sec, ap) in enumerate(rows)]
@@ -618,6 +754,31 @@ def part_names(value):
             if name and name not in out:
                 out.append(name)
     return out
+
+
+def others_seen(value, places):
+    """The other pilots of a match as a report has them, [(outcome, AP left)], or None: a game from before 2026-12-23 does not say."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or not 1 <= len(value) < places or not all(
+            isinstance(o, list) and len(o) == 2 and isinstance(o[0], str) and o[0] in COLUMN and isinstance(o[1], int) and not isinstance(o[1], bool) for o in value):
+        raise ApiError(400, "others: [outcome, ap] of every other pilot")
+    return [tuple(o) for o in value]
+
+
+def same_match(reps):
+    """Whether the reports of a match tell of the same one: its length, and what every pilot had left as the others saw it. (The games list the
+    pilots in an order of their own, each its own first: the others are compared sorted, by outcome and AP.)"""
+    lengths = [st["seconds"] for _, st in reps.values()]
+    if max(lengths) - min(lengths) > LENGTH_SLACK:
+        return False
+    for p, (_, st) in reps.items():
+        if st["others"] is None:
+            continue
+        told, seen = sorted((o, s["ap"]) for q, (o, s) in reps.items() if q != p), sorted(st["others"])
+        if len(told) != len(seen) or any(a != b or abs(x - y) > AP_SLACK for (a, x), (b, y) in zip(told, seen)):
+            return False
+    return True
 
 
 class ApiError(Exception):
@@ -739,8 +900,8 @@ def make_handler(store, trust_proxy, relay, directory=None, about=None):
                     name = name.strip() if isinstance(name, str) else ""
                     if not NAME_RE.fullmatch(name):
                         raise ApiError(400, "name: 1-24 letters, digits, space . _ -")
-                    pid, k = store.register(name, self.ip())
-                    return self.send(201, {"player_id": pid, "key": k})
+                    pid, k, name = store.register(name, self.ip())
+                    return self.send(201, {"player_id": pid, "key": k, "name": name})
                 pid, pname = store.auth(key)
                 if method == "GET" and parts == ["matches"]:         # (hosts' addresses: for players only)
                     listed = store.list_matches((q.get("version") or [""])[0], game, q.get("private") == ["1"])
@@ -794,7 +955,7 @@ def make_handler(store, trust_proxy, relay, directory=None, about=None):
                         keyed = store.join(mid, pid, self.body().get("password"), self.ip())
                         return self.send(200, {"ok": True, **({"key": relay.match_key(mid, pid).hex()} if keyed else {})})
                     if len(parts) == 3 and parts[2] == "result" and method == "POST":
-                        return self.send(200, {"status": store.report(mid, pid, (b := self.body()).get("outcome"), b)})
+                        return self.send(200, {"status": store.report(mid, pid, (b := self.body()).get("outcome"), b, self.ip())})
                 raise ApiError(404, "not found")
             except ApiError as e:
                 self.send(e.code, {"error": e.msg})

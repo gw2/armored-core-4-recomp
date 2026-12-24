@@ -29,7 +29,10 @@ kept = json.load(open(KEPT)) if os.path.exists(KEPT) else {}
 keys = kept.setdefault(host, {})
 for n in NAMES:
     if n not in keys:
-        keys[n] = ask("POST", "/v1/players", {"name": n})["key"]
+        new = ask("POST", "/v1/players", {"name": n})
+        if new["name"] != n:
+            sys.exit("%s is somebody else's name on that server: its key is in another copy of work/board_pilots.json, or `ac4_admin.py new-key %s` gives a new one" % (n, n))
+        keys[n] = new["key"]
         os.makedirs(os.path.dirname(KEPT), exist_ok=True)
         with open(KEPT, "w") as f:
             json.dump(kept, f)
@@ -54,4 +57,6 @@ for i in range(0, 10, 2):
     outcomes = ("draw", "draw") if i == 4 else ("win", "loss")
     for n, o in zip(NAMES[i:i + 2], outcomes):
         said = ask("POST", "/v1/matches/%s/result" % m, {"outcome": o, "seconds": 5}, keys[n])
+    if said["status"] != "counted":
+        sys.exit("%s and %s: %s (they play from one address: `ac4_admin.py test-pilot <name> on` for each)" % (NAMES[i], NAMES[i + 1], said))
     print("%s and %s: %s" % (NAMES[i], NAMES[i + 1], said))

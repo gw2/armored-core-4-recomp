@@ -139,10 +139,32 @@ The server protects itself and its players with a few fixed limits:
   match was listed, more kills, deaths or AP than the game allows, or more than 100000 shots, and a
   round whose pilots report more kills than deaths between them is not
   counted.
-- A result counts when the players' reports agree. Two players who agree to
-  make up matches can still do so: the ranking is for friends, not for prizes.
+- A name is given once. Who asks for one that is taken gets it with a number, "Heero 2"; capitals and extra spaces make no other name.
+- The host's game tells the server who is in the match being played. Only those pilots can report it, each of them once, and a ranked match
+  counts only if everybody the server put together is in it. (Versions of the games that do not tell yet are served as before.)
+- A result counts when the players' reports agree: on who won, on the length (within 5 seconds), and on the AP each pilot had left.
+- A ranked match between pilots on one address is not rated. It still counts in their statistics.
+- The first 3 ranked matches against the same opponent within 24 hours change the rating in full, the 4th by half, the 5th by a quarter, and
+  so on.
+- Two players at two addresses who agree to make up matches can still do so, for fewer and fewer points: see below for taking results back.
 
 The numbers are at the top of `ac4_server.py`.
+
+## Looking after it
+
+`ac4_admin.py` works on the database while the server runs: `docker compose exec ac4-server python -I ac4_admin.py <command>` (without
+Docker: `python -I ac4_admin.py --db leaderboard.db <command>`).
+
+| Command | What it does |
+|---|---|
+| `pilots [text]` | Lists the pilots whose name has the text in it, with their ids |
+| `results <pilot>` | The pilot's last 20 matches, with their ids |
+| `ban <pilot>`, `unban <pilot>` | A banned pilot is refused everything and is on no leaderboard. The player can still sign up again as a new pilot |
+| `remove-result <match id>` | Takes a match back for everybody in it: totals, statistics and rating. The ratings of later matches are not worked out again |
+| `new-key <pilot>` | For a player who lost `online_key.txt`: a new key, shown once, with the line to put in that file. The old key stops working |
+| `test-pilot <pilot> on`, `off` | Ranked matches in which every pilot is marked like this are rated although they come from one address: for tests on one PC |
+
+Be sure who is asking before you give out a new key: whoever has it is that pilot.
 
 ## Pointing the game at it
 
@@ -158,7 +180,7 @@ the player's key only ever goes to the address that was typed. The game remember
 
 Each game keeps its key for one server address. Changing the address, even
 to another one of the same server, signs the player up again
-as a new pilot with the same name.
+as a new pilot, whose name then gets a number.
 
 ## Backups and upgrades
 
@@ -183,6 +205,9 @@ which is harmless.
   games upgrades an older database the first time it starts (its totals and
   history become Armored Core 4's), and an older server would not see results
   counted after that.
+- The first start of the server with unique names (2026-12-23) goes through the names once: where several pilots have one, the oldest keeps it
+  and the others get a number. Back up before: an older server does not know the new columns. Results counted before it can be taken back,
+  but what they did to the ratings and to the shots and parts is not known and stays.
 - For Answer before 0.5.23 does not send the player's key with the match list,
   and gets no list from this server.
 
@@ -197,6 +222,6 @@ which is harmless.
 | A running server, through the address players use | `python -I check_server.py https://mygame.duckdns.org` (`--fingerprint` for a self-signed one) |
 | Damaged and impossible data sent to a running server | `python -I test_bad_data.py mygame.duckdns.org` |
 
-`check_server.py` signs up two test pilots, CheckHost and CheckJoin, and plays a match for
-each game, so they stay in that server's rankings. The bad-data test
+`check_server.py` signs up two test pilots, CheckHost and CheckJoin, and plays an unranked match for
+each game: they stay in that server's database, on no leaderboard. The bad-data test
 signs up pilots called BadData... that stay too, and prints their ids.
