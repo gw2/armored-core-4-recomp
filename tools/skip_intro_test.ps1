@@ -51,6 +51,7 @@ foreach ($k in $copies.Keys) {
     Remove-Item "$dir\$k*.png" -ErrorAction SilentlyContinue
     $argv = @("--log_file=`"$($log -replace '\\', '/')`"", '--log_level=debug', '--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', "--user_data_root=$(Nav-TestData -Copy $k)") + $copies[$k]   # (each copy its own folder, never the player's: tools\nav.ps1)
     $procs[$k] = Start-Process -FilePath $exe -WorkingDirectory $script:Build -ArgumentList $argv -PassThru
+    Keep-Log $log $k $procs[$k].Id   # (a failed test's logs are kept: tools\keep_logs.ps1)
 }
 $t0 = Get-Date
 Nav-Mute @($procs.Values | ForEach-Object { $_.Id })

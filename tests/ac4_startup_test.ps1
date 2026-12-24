@@ -36,6 +36,7 @@ function Start-Copy([string[]]$Until, [string[]]$More = @(), [int]$Seconds = 60)
     Remove-Item "$mine\logs" -Recurse -Force -ErrorAction SilentlyContinue
     $in = "$root\work\input_$env:NAV_COPY"; New-Item -ItemType Directory -Force $in | Out-Null
     $script:p = Start-Process "$script:Build\ac4.exe" -WorkingDirectory $script:Build -PassThru -ArgumentList (@("--ac4_test_saved_games=`"$($saved -replace '\\', '/')`"", "--ac4_test_pad=$($slots[0])", "--ac4_test_input=`"$($in -replace '\\', '/')`"") + $More)
+    Keep-Log "$mine\logs" $env:NAV_COPY $script:p.Id -Folder   # (a failed test's logs are kept: tools\keep_logs.ps1)
     Nav-Mute $script:p.Id; Nav-PlaceOnce $script:p.Id
     $end = (Get-Date).AddSeconds($Seconds)
     $pressed = Get-Date
@@ -132,10 +133,10 @@ try {
     $null = Ac4-FocusTo '232F' 'up'; Nav-Keys 'space'
     $asks = Ac4-WaitLog 'a setting needs a restart; asking' 8; $null = Ac4-WaitFocus @('1', '2') 8; Start-Sleep -Milliseconds 700
     Result 'start 4: ANTI-ALIASING to FXAA and OK: the game asks whether to restart' ($fx -and $asks -and (Ac4-Focus) -in '1', '2') "FXAA: $fx, asked: $asks, highlight on $(Ac4-Focus)"
-    Copy-Item $env:NAV_LOG "$work\start4.log"
+    Copy-Item $env:NAV_LOG "$work\start4.log"; Keep-Log $env:NAV_LOG "${env:NAV_COPY}_before_restart" -Copy2
     $old = Nav-Game; $null = $old.Handle; $null = Ac4-FocusTo '1' 'left' 3; Nav-Keys 'space'
     $gone = $old.WaitForExit(20000); $new = $null; $end = (Get-Date).AddSeconds(30); while (-not $new -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 300; $new = Nav-Game }
-    if ($new) { Nav-Mute $new.Id; Nav-PlaceOnce $new.Id }
+    if ($new) { Keep-Log $env:NAV_LOG "${env:NAV_COPY}_restarted" $new.Id; Nav-Mute $new.Id; Nav-PlaceOnce $new.Id }
     Result 'start 4: OK closes it in order (exit code 0), and it starts again by itself' ($gone -and $old.ExitCode -eq 0 -and $new -and $new.Id -ne $old.Id) "closed: $gone, exit code $(if ($gone) { $old.ExitCode }), again: $([bool]$new)"
     $why = Ac4-PassTitle 90
     Result 'and it is at the title menu again, with FXAA kept' (-not $why -and (Get-Content "$mine\ac4.toml" -Raw) -match '(?m)^swap_post_effect\s*=\s*"fxaa"') "$why; $(Get-Content "$mine\ac4.toml" | Where-Object { $_ -match 'swap_post' })"

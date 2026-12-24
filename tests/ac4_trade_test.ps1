@@ -103,7 +103,7 @@ try {
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=127.0.0.$n",
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_trade$n" -replace '\\', '/')`"",
             "--ac4_online_name=Team$n", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$n"   # (the kept pilots of the team test)
-        $id[$n] = $p.Id
+        $id[$n] = $p.Id; Keep-Log (Log-Of $n) "trade$n" $p.Id   # (a failed test's logs are kept: tools\keep_logs.ps1)
     }
     Nav-MultiLayout $id[1], $id[2]; Nav-Mute $id[1], $id[2]
     $run = @(foreach ($n in $all) { $w = Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput "$work\boot$n.txt" -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Worker', $n, '-CopyPid', $id[$n]; $null = $w.Handle; $w })

@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 208
+$Declared = 216
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -280,6 +280,39 @@ $ms | Where-Object { $_ -match '^(ok|FAIL|  )' }
 $script:checks += @($ms | Where-Object { $_ -match '^(ok|FAIL)' }).Count
 $script:fails += @($ms | Where-Object { $_ -match '^FAIL' }).Count
 
+
+# --- a failed test's logs are kept (tools\keep_logs.ps1, the same in both games; For Answer's log of the 0:00 draw of 2026-12-15 was deleted by the next run) ---
+$kd = "$root\work\run_tests_selftest_logs"; Remove-Item $kd -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force "$kd\copy" | Out-Null
+$was = $env:RUN_TESTS_LOGS; $env:RUN_TESTS_LOGS = "$kd\logs\duel"
+# (a game's log, still open and written to while it gets its second name; then two more starts, each deleting the last one's log)
+$fs = New-Object IO.FileStream("$kd\copy\run.log", [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite); $sw1 = New-Object IO.StreamWriter($fs); $sw1.WriteLine('start 1'); $sw1.Flush()
+Keep-Log "$kd\copy\run.log" 'a'; $sw1.WriteLine('player 2 is not reached'); $sw1.Dispose()
+foreach ($i in 2, 3) { Remove-Item "$kd\copy\run.log"; Set-Content "$kd\copy\run.log" "start $i"; Keep-Log "$kd\copy\run.log" 'a' }
+Remove-Item "$kd\copy\run.log"
+$got = @(Get-ChildItem "$kd\logs\duel" | Sort-Object LastWriteTime, Name | ForEach-Object { (Get-Content $_.FullName) -join '/' })
+Check 'every start''s log stays when the next start deletes it, with what was written after it was kept' ($got.Count -eq 3 -and $got -contains 'start 1/player 2 is not reached' -and $got -contains 'start 2' -and $got -contains 'start 3') ($got -join ' | ')
+Set-Content "$kd\duel.txt" 'MATCH BAD: a draw'; $day = [datetime]'2026-12-24 01:02:03'
+$k1 = Close-Logs $kd 'duel' "$kd\logs\duel" "$kd\duel.txt" 'FAIL' 'a draw' $day
+Check 'a failed test: a dated folder with its logs, its output and why it failed' ((Split-Path $k1 -Leaf) -eq '2026-12-24_010203_duel' -and @(Get-ChildItem $k1 -Filter *.log).Count -eq 3 -and (Get-Content "$k1\duel.txt") -eq 'MATCH BAD: a draw' -and (Get-Content "$k1\why.txt")[1] -eq 'a draw') "$k1"
+Set-Content "$kd\copy\run.log" 'start 4'; Keep-Log "$kd\copy" 'a' -Folder
+$k2 = Close-Logs $kd 'duel' "$kd\logs\duel" "$kd\duel.txt" 'FAIL' 'again' $day
+Set-Content "$kd\copy\run.log" 'written over'
+Check 'failing again never touches the last one''s folder, not even in the same second, and a log written over later stays as it was' ((Get-Content (Get-ChildItem $k2 -Filter *.log).FullName) -eq 'start 4' -and $k2 -ne $k1 -and @(Get-ChildItem $k1 -Filter *.log).Count -eq 3 -and @(Get-ChildItem $k2 -Filter *.log).Count -eq 1) "$k2"
+Keep-Log "$kd\copy\run.log" 'a'; $k3 = Close-Logs $kd 'duel' "$kd\logs\duel" "$kd\duel.txt" 'PASS' ''
+Check 'a passed test leaves none, and the kept ones stay' (-not $k3 -and -not (Test-Path "$kd\logs\duel") -and @(Get-ChildItem "$kd\failed").Count -eq 2) "$k3"
+Remove-Item Env:RUN_TESTS_LOGS; Keep-Log "$kd\copy\run.log" 'a'
+Check 'a copy started outside a test keeps nothing' (-not (Test-Path "$kd\logs\duel"))
+if ($was) { $env:RUN_TESTS_LOGS = $was }
+$rtk = Get-Content $rt -Raw
+Check 'the runner gives every test a folder for its logs and closes it at the test''s end, before the test is said to be finished' ($rtk -match '(?s)\$mine\.RUN_TESTS_LOGS = "\$dir\\logs\\\$name".*?Submit-Job.*?Close-Logs \$dir \$name "\$dir\\logs\\\$name" \$log \$rows\[\$name\]\.State.*?Write-Status "finished \$name"')
+Remove-Item $kd -Recurse -Force -ErrorAction SilentlyContinue
+# (and no start of the game by a test is left out: every script of a test that starts it, or sees it start itself again, keeps its log)
+$missing = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Object { $_.Name -notin 'run_tests_selftest.ps1', 'boot_test.ps1', 'download_timing.ps1', 'stall_test.ps1' } | ForEach-Object {   # (those three: run by hand, not by run_tests)
+    $l = @(Get-Content $_.FullName | Where-Object { $_ -notmatch '^\s*#' }); $s = @($l -match 'Start-Process (@launch|\$exe|-FilePath \$exe|"\$script:Build\\ac4\.exe")').Count
+    if ($s -and ([regex]::Matches(($l -join "`n"), '(?<!function )\bKeep-Log ').Count -lt $s)) { $_.Name } })
+Check 'every start of the game by a test keeps its log' ($missing.Count -eq 0 -and (Get-Content "$root\tools\nav.ps1" -Raw) -match '(?s)Start-Process @launch -PassThru.*?Keep-Log') "not in $($missing -join ', ')"
+$other = "$root\..\fa_online\tools\keep_logs.ps1"
+Check 'keep_logs.ps1 is the same in both games' (-not (Test-Path $other) -or ((Get-Content $other -Raw) -replace "`r") -eq ((Get-Content "$root\tools\keep_logs.ps1" -Raw) -replace "`r")) $other
 
 # --- muting: the helper of a test with two copies takes both and stays while they run (2026-12-14 to 20 it quit at once: two copies were never muted) ---
 $muteFor = @(1..2 | ForEach-Object { Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' })
