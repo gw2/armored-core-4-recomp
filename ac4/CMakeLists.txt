@@ -37,6 +37,7 @@ set(AC4_SOURCES
     src/ac4_netlog.cpp
     src/ac4_online.cpp
     src/ac4_perf_overlay.cpp
+    src/ac4_frameprof.cpp
     src/ac4_profiles.cpp
     src/ac4_relaunch.cpp
     src/ac4_video_menu.cpp

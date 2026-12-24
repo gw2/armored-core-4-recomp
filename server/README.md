@@ -1,6 +1,6 @@
 # Matchmaking and leaderboard server
 
-An optional server for ONLINE play. It lists matches so players can find
+The server ONLINE play goes through. It lists matches so players can find
 each other without typing addresses, and it keeps the leaderboards and
 pilot pages. It also brings the players of a match together, so that none of them has to
 forward a port: only whoever runs the server does. The match then goes directly from player to player; where their routers
@@ -108,10 +108,10 @@ the network. The UDP port (`--relay-port`) is for the players: outside it needs 
   addresses. That is right for them, but players on the internet need the
   server to see the host's public address: run it somewhere they all reach
   over the internet, or all play over the same virtual LAN.
-- The host of a match still has to let its game's UDP port (the PORT, 5003 by
-  default) through its own router, as for ONLINE by address (see [PLAYING.md](../PLAYING.md)). Game
-  traffic between players does not go through the server and is not part of
-  its HTTPS.
+- Nobody who plays has to forward a port, the host of a match included. Game
+  traffic goes directly between the players, or through the server where their
+  routers do not allow that. It is not part of the server's HTTPS: the players'
+  games encrypt it themselves, and the server cannot read it.
 
 ## Limits and what players can see
 
