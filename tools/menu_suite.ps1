@@ -717,7 +717,7 @@ while ($true) {
                 # (the whole game log at a group's first failure: the cause is often well before the case, and the next boot deletes it)
                 $keep = "$root\work\fail_$($g.Name -replace '\W', '_').log"
                 if (-not $savedLogs[$keep]) { $savedLogs[$keep] = $true; Copy-Item $log $keep -Force -ErrorAction SilentlyContinue } }
-            Say ("    {0}  {1}{4}{3}{2}" -f $(if ($ok) { 'ok  ' } elseif ($known) { 'KNOWN' } else { 'FAIL' }), $c.Name, $(if ($ok) { '' } else { "`n          " + ($problems -join "`n          ") }), $(if ($late -gt 1.5) { ('   (the game took {0:N1} s to answer)' -f $late) } else { '' }), $diffNote)
+            Say ("    {0}  {1}{4}{3}{2}" -f $(if ($ok) { 'ok  ' } elseif ($known) { 'KNOWN' } else { 'FAIL' }), $c.Name, $(if ($ok) { '' } else { "`n          " + ($problems -join "`n          ") }), $(if ($late -le 1.5) { '' } elseif ($ok) { '   (the game took {0:N1} s to answer)' -f $late } else { '   (checked again for {0:N1} s, still not right)' -f $late }), $diffNote)
             if ($c.Show) { Say ("          buttons: " + (Last-Buttons)) }
             # (MENU_CASE_LOG: a reading aid, not a check: the game's own [ac4] lines of each case that compares a picture, lets a click hit
             # nothing or checks nothing, to give it a check on the log)
