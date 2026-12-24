@@ -12,6 +12,11 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch keep-failed-logs)
+
+- Tests only: every failed test keeps the logs of all its game copies, its output and why it failed, in a dated folder that no later
+  run deletes (`work\run_tests\failed`). Until now the next test could delete them.
+
 ## Not released yet (branch display-mode-wording)
 
 - Correction: a DISPLAY MODE change does not freeze the game for 25 s, as BUGS.md said. That was the time the menu suite checks a failed case

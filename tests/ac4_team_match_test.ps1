@@ -67,7 +67,7 @@ try {
             # (each copy its own pilot on the server, signed up once and kept: Team1 to Team4)
             New-Item -ItemType Directory -Force "$env:USERPROFILE\ac4_team_online\$n" | Out-Null
             "--ac4_online_name=Team$n", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$n" }) + @(Nav-GameArgs $n))   # (run_tests.ps1 -GameArgs)
-        $id[$n] = $p.Id
+        $id[$n] = $p.Id; Keep-Log (Log-Of $n) "team$n" $p.Id   # (a failed test's logs are kept: tools\keep_logs.ps1)
     }
     foreach ($n in $all) { Nav-Mute $id[$n]; $h = Nav-WindowOf $id[$n]; $at = Nav-Place ($n - 1); if ($at) { Nav-PlaceVisible $h $at[0] $at[1] | Out-Null } }
     $run = @(foreach ($n in $all) { $w = Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput "$work\boot$n.txt" -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Players', $Players, '-Worker', $n, '-CopyPid', $id[$n]) + $(if ($Online) { '-Online' })); $null = $w.Handle; $w })

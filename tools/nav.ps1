@@ -275,6 +275,7 @@ function Nav-GameArgs([int]$n) {
     $sets = @("$env:NAV_GAME_ARGS" -split '\|'); $set = if ($sets.Count -eq 1) { $sets[0] } elseif ($n -le $sets.Count) { $sets[$n - 1] } else { '' }
     @($set -split '\s+' | Where-Object { $_ })
 }
+. "$PSScriptRoot\keep_logs.ps1"
 function Nav-Launch([string[]]$GameArgs = @()) {
     Nav-Stop
     Start-Sleep -Milliseconds 500
@@ -309,6 +310,11 @@ function Nav-Launch([string[]]$GameArgs = @()) {
     $launch = @{ FilePath = "$script:Build\$script:Game.exe"; WorkingDirectory = $script:Build }
     if ($GameArgs.Count) { $launch.ArgumentList = $GameArgs }
     $game = Start-Process @launch -PassThru
+    # (a failed test's logs are kept: tools\keep_logs.ps1. Its log is the one named here, or else the game's own in the copy's data folder)
+    $named = { param($o) $a = @($GameArgs | Where-Object { $_ -like "$o=*" }) | Select-Object -Last 1; if ($a) { ($a -replace '^[^=]*=', '').Trim('"') -replace '/', '\' } }
+    if ($f = & $named '--log_file') { Keep-Log $f $script:TestCopy $game.Id }
+    elseif ($f = & $named '--ac4_test_saved_games') { Keep-Log "$f\Armored Core 4\logs" $script:TestCopy $game.Id -Folder }
+    else { Keep-Log "$(& $named '--user_data_root')\logs" $script:TestCopy $game.Id -Folder }
     Nav-Mute $game.Id
     if ($GameArgs -notcontains '--fullscreen=true' -and -not $env:NAV_NO_PLACE) { Nav-PlaceOnce $game.Id }   # (a fullscreen window is never moved: tests\ac4_display_test.ps1)
 }
