@@ -16,14 +16,15 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 
 - Nothing says any more that ONLINE joins by a host's address, or that a host has to forward a port (since 0.5.42 every match goes through the
   matchmaking server): ONLINE's help line in the MULTIPLAYER menu, the README and the server's guide. SYSTEM LINK is unchanged.
-- Test: the menu suite reads the help line from the game's log. Written, not run yet.
+- Test: the menu suite reads the help line from the game's log. Passed 2026-12-23, with the rest of its group (title menu and MULTIPLAYER, 43 of 43,
+  mouse tests on, against the matchmaking server over HTTPS). The rest of the menu suite was not run.
 
 ## Not released yet (branch frame-profiler)
 
 - For Answer's frame profiler, for whoever tests: with `--ac4_log_fps=true` the game logs once a second its frame rate, the time step its main loop
   works with and how long the last frame was held back (`ac4_frameprof.cpp`). Off unless asked for; the performance overlay is as it was. This game has no
   frame limiter of its own to read, as For Answer has: the wait logged is the port's, which holds menus and videos to 60 at a higher FRAME RATE.
-- Test: `-Fps` measures FRAME RATE 60 and 90 in the mission menu and in a mission. Written, not run yet.
+- Test: `-Fps` measures FRAME RATE 60 and 90 in the mission menu and in a mission. Passed 2026-12-23, 14 of 14, one copy.
 
 ## Not released yet (branch graphics-speed)
 

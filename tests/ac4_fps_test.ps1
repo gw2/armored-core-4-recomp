@@ -6,7 +6,8 @@
 #   the mission menu   60 a second whatever the rate (menus and videos are held to 60), the time step a sixtieth of a second
 #   the mission        the rate chosen, the time step one over it, and no frame held back
 #   at 90              frames held back in the menu (the limiter's sleep is above 0)
-# Within 3 percent (the time step: 5). A rate the PC does not reach in that mission fails here: the PC's limit, not the game's.
+# Within 3 percent (the time step: 5). The step logged is one frame's, and single frames come up to some 15 percent early or late: so it is averaged
+# over 20 readings in the menu and 30 in a mission (8 were too few: 5.05 percent off on 2026-12-23, at a steady 90 a second). A rate the PC does not reach in that mission fails here: the PC's limit, not the game's.
 #
 #   powershell -File tools\run_tests.ps1 -Fps        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
@@ -20,7 +21,7 @@ $env:NAV_LOG = "$env:USERPROFILE\ac4_fps_test.log"
 $script:n = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:n++; if ($ok) { "PASS  $name$(if ($why) { "  ($why)" })" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 # $Take readings of the place asked for ('menu' or 'mission') from now on, the first two left out; fewer if they do not come in time.
-function Measure-Fps([string]$Where, [int]$Take = 6) {
+function Measure-Fps([string]$Where, [int]$Take) {
     $had = @(Get-Content $env:NAV_LOG).Count; $rx = "fps: ([0-9.]+) \($Where\) step ([0-9.]+), the limiter's last sleep (\d+) us"
     $end = (Get-Date).AddSeconds($Take + 12)
     do { Start-Sleep -Milliseconds 300; $m = @(Get-Content $env:NAV_LOG | Select-Object -Skip $had | Select-String $rx) } while ($m.Count -lt $Take + 2 -and (Get-Date) -lt $end)
@@ -40,7 +41,7 @@ try {
         $up = Ac4-WaitLog 'buttons: .*(^|\s)BC2@' 20
         Result "FRAME RATE ${rate}: the mission menu is up" $up
         Start-Sleep -Seconds 5   # (the mission menu takes no input for a few seconds after it appears)
-        $r = Measure-Fps 'menu'
+        $r = Measure-Fps 'menu' 20
         Result "FRAME RATE ${rate}: the mission menu runs at 60" ($r.N -and (Near $r.Fps 60 0.03)) $r.Text
         Result "FRAME RATE ${rate}: its time step is a sixtieth of a second" ($r.N -and (Near $r.Step (1 / 60) 0.05)) $r.Text
         if ($rate -gt 60) { Result "FRAME RATE ${rate}: the menu's frames are held back, and the log says how long" ($r.Sleep -gt 0) $r.Text }
@@ -50,7 +51,7 @@ try {
         Nav-Keys 'left'; Start-Sleep -Seconds 1; Nav-Keys 'space'
         $on = Ac4-WaitLog 'picture: gameplay' 90
         Result "FRAME RATE ${rate}: a mission starts" $on "highlight on $(Ac4-Focus)"
-        $r = Measure-Fps 'mission' 8
+        $r = Measure-Fps 'mission' 30
         Result "FRAME RATE ${rate}: the mission runs at $rate" ($r.N -and (Near $r.Fps $rate 0.03)) $r.Text
         Result "FRAME RATE ${rate}: its time step is 1/$rate of a second, and no frame is held back" ($r.N -and (Near $r.Step (1 / $rate) 0.05) -and $r.Sleep -eq 0) $r.Text
         Copy-Item $env:NAV_LOG "$root\work\fps_$rate.log"
