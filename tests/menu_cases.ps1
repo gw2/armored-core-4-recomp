@@ -348,7 +348,7 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'OK leaves for the SYSTEM menu'; Steps = 'press 197,682 500; waitbtn:2328,15'; Buttons = @('2328', '2400'); Shot = 'vo_ok' }
             # (OK applied the defaults: DISPLAY MODE BORDERLESS and RESOLUTION AUTO, the screen's size. The copy is put back to WINDOWED,
             # kept with OK, then started again, so it comes back at its own 1152x648 in the test layout: the menu has no 1152x648, and
-            # AUTO in a window is 1280x720. A display mode change freezes the game for about 25 s (BUGS.md): the waits allow for it)
+            # AUTO in a window is 1280x720)
             @{ Name = 'VIDEO OPTIONS again (3)'; Steps = 'press 210,432 2500'; Buttons = @('2410') }
             @{ Name = 'DISPLAY MODE back to WINDOWED'; Steps = 'focus 400,177 700; pad:a,wait:2'; LogRx = '(?m)state: value 2410 WINDOWED\s*$' }
             @{ Name = 'OK keeps it and leaves for the SYSTEM menu'; Steps = 'press 197,682 500; waitbtn:2328,40'; Buttons = @('2328', '2400') }
