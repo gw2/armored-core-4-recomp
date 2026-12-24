@@ -19,8 +19,10 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - The server: names are given once ("Heero 2"), ranked matches from one address are not rated, fewer points for the same opponent within 24
   hours, and reports have to agree on the match's length and on the AP. `server/ac4_admin.py` bans a pilot, takes a result back and gives a new key.
 - Tested 2026-12-23 in the game, through the matchmaking server over HTTPS: matches of two, three and four, ranked matches, two copies on one
-  save, and the new `ranked-address` (1 VS 1 between two players on one address: counted, not rated). Also the server's own tests,
-  damaged data, a hostile client and the admin commands. Not tried: two players at two addresses. No test in the games checks the fewer points.
+  save, and the new `ranked-address` (1 VS 1 between two players on one address: counted, not rated)
+  and `ranked-points` (four ranked matches against the same opponent: the fourth gives half the points). The security tests passed too.
+  Also the server's own tests,
+  damaged data, a hostile client and the admin commands. Not tried: two players at two addresses.
 
 ## Not released yet (branch online-messages)
 

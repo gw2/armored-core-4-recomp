@@ -37,8 +37,8 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (39: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, team-3, team-4, online-3, online-4, online-4of8, quick, draw, trade, ranked, ranked-address, ranked-4 and server-hostile)' ($all.Count -eq 39) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 39)
+Check 'with no switch every test is listed (40: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, team-3, team-4, online-3, online-4, online-4of8, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 40) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 40)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'),
                     @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-Fps', 'fps'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-Draw', 'draw'), @('-Trade', 'trade'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
