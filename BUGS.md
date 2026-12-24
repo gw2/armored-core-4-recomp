@@ -12,8 +12,8 @@ Each one says when it was found, what was run, and what was seen. Fixed ones are
 
 ## Server: a pilot's page by name shows only one of two pilots with the same name
 
-- Fixed in the code 2026-12-23 (branch anti-cheat): the server gives a name once, a second "Heero" becomes "Heero 2", also those already
-  there. The server's own tests pass. Not tried in the games or on the NAS yet: `-SameSave` and `-Draw` check it.
+- Fixed 2026-12-23 (branch anti-cheat): the server gives a name once, a second "Heero" becomes "Heero 2", also those already
+  there. Checked in the games through the server on the NAS by `samesave-online` and `draw`.
 - Found 2026-12-15 by `tools\same_save_test.ps1 -Server acmp.duckdns.org` (two copies on one PC on the same save, both registered as
   "Heero", through the real menus and the server on the NAS over HTTPS).
 - The leaderboard lists both pilots called "Heero" (rank 6, rating 1012, 1 win; rank 10, rating 988, 1 loss), but

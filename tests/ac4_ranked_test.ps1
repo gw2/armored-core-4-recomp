@@ -3,18 +3,23 @@
 # themselves; they fight; the result counts for one leaderboard and not for the other, and for the pilots' statistics (shots, parts, schematic); then
 # LEADERBOARDS shows it in the game. Everything is judged by the copies' logs and by what the server says when it is asked.
 #   -Kind duel   1 VS 1            -Kind four   4 PILOTS (a TEAM MATCH 4), for the leaderboard of matches with more than two pilots
+#   -Kind address   1 VS 1 between two pilots who are not marked as test pilots (House1 and 2, kept too), as two players in one house: the server counts
+#                   it in their statistics, says that it is not rated, and neither leaderboard changes
 #
 #   powershell -File tools\run_tests.ps1 -Ranked        (this file is run by it, once for each kind)
 #   ... -Count   prints how many results it gives, and runs nothing
-param([ValidateSet('duel', 'four')][string]$Kind = 'duel', [string]$Server = 'acmp.duckdns.org', [switch]$Count, [int]$Worker = 0, [int]$CopyPid = 0)
-$Declared = @{ duel = 14; four = 12 }[$Kind]
+param([ValidateSet('duel', 'four', 'address')][string]$Kind = 'duel', [string]$Server = 'acmp.duckdns.org', [switch]$Count, [int]$Worker = 0, [int]$CopyPid = 0)
+$Declared = @{ duel = 14; four = 12; address = 11 }[$Kind]
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
 $Players = if ($Kind -eq 'four') { 4 } else { 2 }
 $match = if ($Kind -eq 'four') { '4 PILOTS' } else { '1 VS 1' }
 $board = if ($Kind -eq 'four') { 'multi' } else { 'duel' }; $other = if ($Kind -eq 'four') { 'duel' } else { 'multi' }
-function Log-Of([int]$n) { "$env:USERPROFILE\ac4_team$n.log" }
+# (the pilots and the copies' folders: Team1 to 4 are marked on the server as test pilots; House1 and 2 are not, so the server treats them as any two players)
+$crew = if ($Kind -eq 'address') { 'house' } else { 'team' }; $Pilot = if ($Kind -eq 'address') { 'House' } else { 'Team' }
+function Kept-Of([int]$n) { "$env:USERPROFILE\ac4_team_online\$(if ($Kind -eq 'address') { 'house' })$n" }   # (where a pilot's key is kept, for both games)
+function Log-Of([int]$n) { "$env:USERPROFILE\ac4_$crew$n.log" }
 # Everything pressed from here on goes to copy $n.
 function Use-Copy([int]$n, [int]$id) { $env:NAV_PID = "$id"; $env:NAV_PAD = "$n"; $env:NAV_LOG = (Log-Of $n); $script:who = "copy $n" }
 function Go([string]$Id, [string[]]$Then = @(), [int]$Seconds = 20, [string]$Key = 'down') {
@@ -49,10 +54,12 @@ $work = "$root\work\ranked"; New-Item -ItemType Directory -Force $work | Out-Nul
 function On-Copy([int]$n) { Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n }
 function Last-In([int]$n, [string]$rx) { Select-String -LiteralPath (Log-Of $n) -Pattern $rx | Select-Object -Last 1 | ForEach-Object { $_.Matches[0] } }
 function Wait-In([int]$n, [string]$rx, [int]$Seconds) { $end = (Get-Date).AddSeconds($Seconds); do { $m = Last-In $n $rx; if ($m) { return $m }; Start-Sleep -Milliseconds 300 } while ((Get-Date) -lt $end); $null }
-function Key-Of([int]$n) { [regex]::Match((Get-Content "$env:USERPROFILE\ac4_team_online\$n\online_key.txt" -Raw), '[A-Za-z0-9_-]{32}').Value }
+function Key-Of([int]$n) { [regex]::Match((Get-Content "$(Kept-Of $n)\online_key.txt" -Raw), '[A-Za-z0-9_-]{32}').Value }
 function Ask([string]$path) { try { Invoke-RestMethod -Uri "https://$Server$path" -Headers @{ 'X-Key' = (Key-Of 2) } -TimeoutSec 15 | ForEach-Object { $_ } } catch { "  asking for ${path}: $_" | Write-Host; $null } }
 # How many results each pilot has on a leaderboard, as the server has it now.
-function Sums([string]$which) { $rows = @(Ask "/v1/leaderboard?game=ac4&limit=100&board=$which"); $s = @($all | ForEach-Object { $n = $_; $r = $rows | Where-Object { $_.name -eq "Team$n" } | Select-Object -First 1; [int]$r.wins + [int]$r.losses + [int]$r.draws }); ,$s }
+function Sums([string]$which) { $rows = @(Ask "/v1/leaderboard?game=ac4&limit=100&board=$which"); $s = @($all | ForEach-Object { $n = $_; $r = $rows | Where-Object { $_.name -eq "$Pilot$n" } | Select-Object -First 1; [int]$r.wins + [int]$r.losses + [int]$r.draws }); ,$s }
+# The same pilots' points and results on both leaderboards, in one line; nothing if the server did not answer.
+function Points { $s = @(foreach ($which in $board, $other) { $rows = @(Ask "/v1/leaderboard?game=ac4&limit=100&board=$which"); if (-not $rows.Count) { return '' }; foreach ($n in $all) { $r = $rows | Where-Object { $_.name -eq "$Pilot$n" } | Select-Object -First 1; "$which ${Pilot}${n}: $(if ($r) { "$($r.rating) points, $($r.wins)/$($r.losses)/$($r.draws)" } else { 'not on it' })" } }); $s -join ', ' }
 # The ranked form: the server typed on it if it is not there yet; MATCH is its second row, right on it goes to the next kind.
 function Ranked-Form {
     $end = (Get-Date).AddSeconds(15); while ((Get-Date) -lt $end -and (Ac4-Overlay) -notmatch '^ranked form, row') { Start-Sleep -Milliseconds 100 }
@@ -73,14 +80,14 @@ function Ranked-Form {
 try {
     $slots = @(Nav-PadsStart $Players)
     foreach ($n in $all) {
-        $dir = Nav-TestData -Copy "team$n"; Remove-Item (Log-Of $n) -ErrorAction SilentlyContinue
-        New-Item -ItemType Directory -Force "$root\work\input_team$n" | Out-Null
+        $dir = Nav-TestData -Copy "$crew$n"; Remove-Item (Log-Of $n) -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force "$root\work\input_$crew$n" | Out-Null
         $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=127.0.0.$n",
-            "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_team$n" -replace '\\', '/')`"") + $(
+            "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_$crew$n" -replace '\\', '/')`"") + $(
             # (each copy its own pilot on the server, signed up once and kept: Team1 to Team4)
-            New-Item -ItemType Directory -Force "$env:USERPROFILE\ac4_team_online\$n" | Out-Null
-            "--ac4_online_name=Team$n", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$n"))
+            New-Item -ItemType Directory -Force (Kept-Of $n) | Out-Null
+            "--ac4_online_name=$Pilot$n", "--ac4_online_dir=$((Kept-Of $n) -replace '\\', '/')"))
         $id[$n] = $p.Id
     }
     foreach ($n in $all) { Nav-Mute $id[$n]; $h = Nav-WindowOf $id[$n]; $at = Nav-Place ($n - 1); if ($at) { Nav-PlaceVisible $h $at[0] $at[1] | Out-Null } }
@@ -88,7 +95,7 @@ try {
     $run | Wait-Process -Timeout 150 -ErrorAction SilentlyContinue
     foreach ($n in $all) { Get-Content "$work\boot$n.txt" | ForEach-Object { "  $_" } }
     Result "all $Players copies reach ONLINE" (-not @($run | Where-Object { -not $_.HasExited -or $_.ExitCode }).Count)
-    $before = @{ $board = (Sums $board); $other = (Sums $other) }; "  results on the server before: $board $($before[$board] -join ' '), $other $($before[$other] -join ' ')"
+    $points = Points; $before = @{ $board = (Sums $board); $other = (Sums $other) }; "  results on the server before: $board $($before[$board] -join ' '), $other $($before[$other] -join ' ')"
     # --- all choose RANKED MATCH ---
     foreach ($n in $all) { On-Copy $n; Go '1B6C' @() 20 'up'; Ranked-Form; "  copy ${n}: $(Ac4-Overlay)" }
     foreach ($n in $all) { On-Copy $n; Nav-Keys 'enter'; if ($n -lt $Players) { $null = Wait-In $n 'ranked: waiting for a match of' 20 } }
@@ -127,17 +134,23 @@ try {
     $knows = @($all | ForEach-Object { Last-In $_ "the server knows the $Players pilots of match \d+: status 200" }).Count; $saw = @($all | Where-Object { (Last-In $_ 'match over: the others: (.*)$').Value -match "^match over: the others: (win|loss|draw) \d+(, (win|loss|draw) \d+){$($Players - 2)}\s*$" })
     Result 'the host tells the server who plays, and every copy says what it saw of the others' ($knows -eq 1 -and $saw.Count -eq $Players) "copies that told the server: $knows; copies that saw all the others: $($saw -join ', ')"
     $told = @(foreach ($n in $all) { "$((Wait-In $n 'online: result \w+ reported for match .*$' 40).Value)" })
-    Result 'every copy reports it, and the server counts it once' (@($told -match 'status 200').Count -eq $Players -and @($told -match '"counted"').Count -eq 1) ($told -join ' | ')
+    $counts = if ($Kind -eq 'address') { '"counted, but not rated: pilots on one address"' } else { '"counted"' }
+    Result "every copy reports it, and the server counts it once$(if ($Kind -eq 'address') { ', but does not rate it: the pilots are on one address' })" (@($told -match 'status 200').Count -eq $Players -and @($told -match $counts).Count -eq 1) ($told -join ' | ')
     $after = @{ $board = (Sums $board); $other = (Sums $other) }; "  results on the server after: $board $($after[$board] -join ' '), $other $($after[$other] -join ' ')"
+    if ($Kind -eq 'address') {
+        $now = Points; "  points before: $points"; "  points after:  $now"
+        Result 'neither leaderboard has a result or a point more' ($now -and $now -ceq $points) "before $points; after $now"
+    } else {
     $one = @($all | Where-Object { $after[$board][$_ - 1] -eq $before[$board][$_ - 1] + 1 })
     Result "each pilot has one result more on the $match leaderboard" ($one.Count -eq $Players) "before $($before[$board] -join ' '), after $($after[$board] -join ' ')"
     Result 'and none on the other' (-not (Compare-Object $before[$other] $after[$other] -SyncWindow 0)) "before $($before[$other] -join ' '), after $($after[$other] -join ' ')"
+    }
     # --- the statistics: the shots each copy says it counted, and what it flew ---
     $bad = @(foreach ($n in $all) {
         $f = Last-In $n "match over: flown '([^']*)', (\d+) shots, (\d+) parts: (.*)$"
         $said = @(Select-String -LiteralPath (Log-Of $n) -Pattern 'state: shot (\d+) ').Count
         "  copy ${n}: $($f.Value)" | Write-Host
-        $s = Ask "/v1/pilots/Team$n/statistics?game=ac4"
+        $s = Ask "/v1/pilots/$Pilot$n/statistics?game=ac4"
         if (-not $f) { "copy ${n}: nothing flown" } elseif ([int]$f.Groups[2].Value -lt 1 -or -not $said) { "copy ${n}: $($f.Groups[2].Value) shots" }
         elseif ([int]$f.Groups[3].Value -lt 11) { "copy ${n}: $($f.Groups[3].Value) parts" }
         elseif (-not $s -or $s.shots -lt [int]$f.Groups[2].Value -or -not @($s.parts).Count -or @($s.schematics | ForEach-Object { $_.name }) -cnotcontains $f.Groups[1].Value) { "copy ${n}: the server has $($s | ConvertTo-Json -Compress -Depth 4)" }

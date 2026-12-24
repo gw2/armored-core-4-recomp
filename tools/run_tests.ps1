@@ -28,7 +28,8 @@
 #                 (tests\ac4_own_board_test.ps1)
 #     -TeamMatch  three copies, and four, in a TEAM MATCH 4, by SYSTEM LINK on the test LAN and ONLINE through the server; four in a TEAM MATCH 8 ONLINE
 #                 (tests\ac4_team_match_test.ps1): all four window spots
-#     -Ranked     RANKED MATCH through the server, 1 VS 1 and 4 PILOTS, to its leaderboard and the pilots' statistics (tests\ac4_ranked_test.ps1)
+#     -Ranked     RANKED MATCH through the server, 1 VS 1 and 4 PILOTS, to its leaderboard and the pilots' statistics; and 1 VS 1 between two
+#                 players on one address, which is not rated (tests\ac4_ranked_test.ps1)
 #     -Trade      ONLINE's TRADE through the server: two copies trade schematics, from the menu and from a match's lobby (tests\ac4_trade_test.ps1)
 #     -Draw       a match that ends in a draw, reported by both copies and counted by the server (tests\ac4_draw_test.ps1)
 #     -CleanBuild the port built from a clean folder by the README's steps, as a release, and played past the title menu (tests\ac4_clean_build_test.ps1).
@@ -144,6 +145,7 @@ $tests = @(
     @{ Name = 'draw'; Row = 'Multiplayer'; On = $Draw; File = 'tests\ac4_draw_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_draw_test.ps1' } }
     @{ Name = 'cleanbuild'; Row = 'Core'; On = $CleanBuild; Asked = $true; File = 'tests\ac4_clean_build_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_clean_build_test.ps1' } }
     @{ Name = 'ranked'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_test.ps1'; Args = @('-Kind', 'duel', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_test.ps1' @('-Kind', 'duel') } }
+    @{ Name = 'ranked-address'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_test.ps1'; Args = @('-Kind', 'address', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_test.ps1' @('-Kind', 'address') } }
     @{ Name = 'ranked-4'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_test.ps1'; Args = @('-Kind', 'four', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_test.ps1' @('-Kind', 'four') } }
     @{ Name = 'lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight', '-Result', '-Again'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
        Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there (tools\test_lan.ps1 adds it)' } } }
