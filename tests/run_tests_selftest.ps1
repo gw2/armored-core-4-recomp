@@ -313,7 +313,9 @@ $missing = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Obje
     $l = @(Get-Content $_.FullName | Where-Object { $_ -notmatch '^\s*#' }); $s = @($l -match 'Start-Process (@launch|\$exe|-FilePath \$exe|"\$script:Build\\ac4\.exe")').Count
     if ($s -and ([regex]::Matches(($l -join "`n"), '(?<!function )\bKeep-Log ').Count -lt $s)) { $_.Name } })
 Check 'every start of the game by a test keeps its log' ($missing.Count -eq 0 -and (Get-Content "$root\tools\nav.ps1" -Raw) -match '(?s)Start-Process @launch -PassThru.*?Keep-Log') "not in $($missing -join ', ')"
-$other = "$root\..\fa_online\tools\keep_logs.ps1"
+# (For Answer's folder on the same branch, when it has one: the two are changed, and merged, together)
+$branch = git -C $root rev-parse --abbrev-ref HEAD; $trees = @(git -C "$root\..\fa_online" worktree list --porcelain 2>$null); $at = [array]::IndexOf($trees, "branch refs/heads/$branch")
+$other = "$(if ($at -ge 2) { $trees[$at - 2] -replace '^worktree ' } else { "$root\..\fa_online" })\tools\keep_logs.ps1"
 Check 'keep_logs.ps1 is the same in both games' (-not (Test-Path $other) -or ((Get-Content $other -Raw) -replace "`r") -eq ((Get-Content "$root\tools\keep_logs.ps1" -Raw) -replace "`r")) $other
 
 # --- muting: the helper of a test with two copies takes both and stays while they run (2026-12-14 to 20 it quit at once: two copies were never muted) ---
