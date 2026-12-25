@@ -1,13 +1,13 @@
 # ONLINE > PLAYER MATCH > CUSTOM MATCH: the list of matches, through the real menus and the matchmaking server. Copy A hosts a match (CREATE MATCH);
 # two more are put on the server's list beside it (tests\list_rooms.py), so there is something to choose from; copy B opens the list and goes
 # through it with its pad, its mouse with the wheel, and its keyboard: the rows, REFRESH, BACK, and JOIN, which brings it into A's lobby.
-# Each row shows the ping of the match's host to the server: A's own, the 37 ms one of the two says, and "-" for the other, which says none.
+# Each row shows the ping of the match's host to the server: A's own, the 9999 ms one of the two says (its host has the widest name there can be: 24 times W), and "-" for the other, which says none.
 # Every screen says its state in the log ("overlay: match list, row 1, button -1"). The two pads, mice and keyboards are the copies' own.
 #
 #   powershell -File tools\run_tests.ps1 -MatchList        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([string]$Server = 'acmp.duckdns.org', [switch]$Count)
-$Declared = 28
+$Declared = 29
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $script:n = 0; $script:fails = 0
@@ -52,7 +52,10 @@ try {
     Result 'the row of A''s match shows the ping A measured to the server' ($p -and $of -contains $p) "the row shows '$p', A measured: $($of -join ', ')"
     Result 'its texts are in the game''s own font' (Wait-New 'overlay font: match list: [1-9]\d* texts in the game''s font, 0 in another') "$(@(New-Lines) -match 'overlay font')"
     Step 'pad: down goes to the second' { Nav-Keys 'down' } (Row 1)
-    $p = Row-Ping; Result 'a host that says 37 ms is shown with 37 ms' ($p -ceq '37 ms') "the row shows '$p'"
+    $p = Row-Ping; Result 'a host that says 9999 ms is shown with 9999 ms' ($p -ceq '9999 ms') "the row shows '$p'"
+    $fit = @(Get-Content $env:NAV_LOG) -match "overlay fit: 'W{24}' drawn ([\d.]+) wide, its column is ([\d.]+)" | Select-Object -Last 1
+    $ok = "$fit" -match "drawn ([\d.]+) wide, its column is ([\d.]+)"
+    Result 'the widest name is shown whole and ends before the ping' ($ok -and [double]$Matches[1] -gt 0 -and [double]$Matches[1] -le [double]$Matches[2] + 0.5) "the log says: '$fit'"
     Step 'pad: down goes to the third' { Nav-Keys 'down' } (Row 2)
     $p = Row-Ping; Result 'a host whose game sends no ping is shown with -' ($p -ceq '-') "the row shows '$p'"
     Mark; Nav-Keys 'down'; Start-Sleep -Milliseconds 700

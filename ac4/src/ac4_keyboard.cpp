@@ -402,6 +402,14 @@ void LogOverlayState(const Session& ses) {
   g_overlay_state = st;
 }
 
+// For the tests (ac4_log_state): how wide a list's name was drawn that is too long for its column, and how wide the column is.
+void LogFittedName(const std::string& name, float drawn, float room) {
+  static std::string s_told;
+  if (name == s_told || !REXCVAR_GET(ac4_log_state)) return;
+  s_told = name;
+  REXLOG_INFO("[ac4] overlay fit: '{}' drawn {:.1f} wide, its column is {:.1f}", name, drawn, room);
+}
+
 // For the tests (ac4_log_state): each of our screens says once, after its first frame, in which font its texts were drawn.
 void LogOverlayFont() {
   static std::string s_told;
@@ -938,7 +946,11 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
           continue;
         }
         const Ac4ListRow& e = ses.list.rows[size_t(m)];
-        font.Draw(dl, fs, ImVec2(rect.first.x + 16 * sc, ty), white, e.name.c_str());
+        // (a name that would run into the second column is drawn smaller, whole)
+        const float name_x = rect.first.x + 16 * sc, room = P(610, 0).x - 16 * sc - name_x, wide = font.CalcTextSizeA(fs, 1e9f, 0.0f, e.name.c_str()).x;
+        const float ns = !e.middle.empty() && wide > room ? fs * room / wide : fs;
+        font.Draw(dl, ns, ImVec2(name_x, (rect.first.y + rect.second.y - ns) * 0.5f), white, e.name.c_str());
+        if (ns < fs) LogFittedName(e.name, font.CalcTextSizeA(ns, 1e9f, 0.0f, e.name.c_str()).x / sc, room / sc);
         font.Draw(dl, fs, ImVec2(P(610, 0).x, ty), white, e.middle.c_str());
         const ImVec2 ws = font.CalcTextSizeA(fs, 1e9f, 0.0f, e.right.c_str());
         font.Draw(dl, fs, ImVec2(rect.second.x - 20 * sc - ws.x, ty), white, e.right.c_str());
