@@ -7,7 +7,7 @@
 #   ... -Cheats ap,speed   only these     ... -Count   prints how many checks it makes, and runs nothing
 #
 # First the build (1 check). Then each round (6): both in the lobby; the match played to its end on both; the cheat began; the honest copy saw
-# that cheat; the cheating copy saw nothing wrong with the honest one; the server did not count the match, knew whose game it was, and both
+# that cheat; the cheating copy saw nothing wrong with the honest one (but see below for speed and blade); the server did not count the match, knew whose game it was, and both
 # players were told in the lobby. Only the host can send a false result, so A cheats there, and B elsewhere. The honest pilot fires, or, when
 # the cheat hides where the cheating AC is, the cheating one, so that the match ends.
 # Prints each check and "n checks, n failed" (work\ac4_cheat_test.txt); the exit code is the number of failures. Each round's logs are kept
@@ -18,8 +18,9 @@ $Declared = 1 + $Cheats.Count * 6
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $logs = @{ A = "$root\ac4\run.log"; B = "$env:USERPROFILE\ac4_prof_b\b.log" }
-$out = "$root\work\ac4_cheat_test.txt"; $keep = "$root\work\ac4_cheat"; New-Item -ItemType Directory -Force $keep | Out-Null
+$out = "$root\work\ac4_cheat_test$(if ($Cheats.Count -eq 1) { "_$Cheats" }).txt"; $keep = "$root\work\ac4_cheat"; New-Item -ItemType Directory -Force $keep | Out-Null
 $res = @(); $fails = 0
+function Asked { [bool](Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Windows Security' }) }   # (a Windows Security question is open: the window itself, the launcher's words do not always tell)
 function Check([string]$name, [bool]$ok, [string]$why = '') { if ($ok) { $l = "ok    $name" } else { $script:fails++; $l = "FAIL  $name : $why" }; $script:res += $l; $l }
 function Last([string]$copy, [string]$pattern) { "$(Select-String -LiteralPath $logs[$copy] -Pattern $pattern -ErrorAction SilentlyContinue | Select-Object -Last 1 | ForEach-Object { $_.Matches[0].Value })" }
 function Stop-Copies { . "$root\tools\ac4_pad.ps1"; foreach ($i in @(Get-Content "$root\work\mp2_pids.txt" -ErrorAction SilentlyContinue)) { Get-Process -Id ([int]$i) -ErrorAction SilentlyContinue | Where-Object ProcessName -eq 'ac4' | Stop-Process -Force -ErrorAction SilentlyContinue }; Nav-PadsStop }
@@ -35,20 +36,21 @@ foreach ($cheat in $Cheats) {
     "cheat: $cheat"
     $names = 'both are in the lobby through ONLINE and the server', 'the match is played to its end on both', 'the cheat began', 'the honest copy saw it', 'the cheating copy saw nothing wrong with the honest one',
              'the server did not count the match, knew whose game it was, and both players were told'
-    if (-not $ok) { foreach ($n in $names) { Check "${cheat}: $n" $false 'no build' }; continue }
+    if (-not $ok) { foreach ($n in $names) { Check "${cheat}: $n" $false 'no build, or Windows'' question is still open' }; continue }
     $cheater, $honest = if ($cheat -eq 'result') { 'A', 'B' } else { 'B', 'A' }
     $said = @(); $procs = @()
     try {
         $mp2 = @{ Online = $true; Server = $Server; ShortTime = $true; Ready = $true; Fight = $true; Exe = $exe; "GameArgs$cheater" = @("--ac4_cheat=$cheat"); Shooter = $(if ($cheat -in 'speed', 'blade') { $cheater } else { $honest }) }
-        # (a build of its own is a new program to Windows, whose firewall asks about it once: the question is the user's to answer. The round
+        # (a build of its own is a new program to Windows, whose firewall asks about it once: the question is the user's to answer, also one about the other game. The round
         # waits for that, up to 15 minutes, with its copies left up, or the question would go with them, and is then played from its start)
-        for ($try = 1; $try -le 2; $try++) {
+        for ($try = 1; $try -le 4; $try++) {
             $said = @(try { & "$root\tools\mp2.ps1" @mp2 2>&1 | ForEach-Object { "$_" } } catch { "$_" })
-            if ($try -eq 2 -or -not ($said -match 'Windows Security question')) { break }
+            if ($try -eq 4 -or -not (Asked)) { break }
             Write-Host '      Windows'' firewall asks about the test build: waiting for the user''s answer'
             $until = (Get-Date).AddMinutes(15)
-            while ((Get-Date) -lt $until -and (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Windows Security' })) { Start-Sleep -Seconds 2 }
+            while ((Get-Date) -lt $until -and (Asked)) { Start-Sleep -Seconds 2 }
         }
+        if (Asked) { $ok = $false; '      the question is still open: no other cheat is tried' }
         $said | ForEach-Object { "      $_" }
         $procs = @(Get-Content "$root\work\mp2_pids.txt" | ForEach-Object { Get-Process -Id ([int]$_) -ErrorAction SilentlyContinue })
         $other = @($procs | Where-Object { $_.Path -ne $exe }); if ($other.Count) { throw "a copy runs another build, not the test's: $($other[0].Path)" }
@@ -70,7 +72,9 @@ foreach ($cheat in $Cheats) {
     $seen = Last $honest 'watch: the pilot at \d+: .*$'; $back = Last $cheater 'watch: the pilot at \d+: .*$'
     "      $honest saw: $seen"; "      $cheater saw: $back"
     Check "${cheat}: $($names[3])" ($seen -match 'CHEATING \(([^)]*)\)' -and ($Matches[1] -split ', ') -contains $cheat) $seen
-    Check "${cheat}: $($names[4])" ($back -match ': nothing wrong: ') $back
+    # (speed, blade: that copy lies about where it is, so what it hits on its own screen the honest pilot never felt. "shield" is then what it must see
+    # after enough hits, and only that; the server's caught list shows both, and by whom)
+    Check "${cheat}: $($names[4])" ($back -match ': nothing wrong: ' -or ($cheat -in 'speed', 'blade' -and $back -match ': CHEATING \(shield\): ')) $back
     $told = @{}; foreach ($c in 'A', 'B') { $told[$c] = Last $c '(result \w+ reported for match|\w+ reported for room|asked again about \w+) .*"caught".*$'; "      ${c}: the server: $($told[$c])" }
     $words = @('A', 'B' | Where-Object { Last $_ 'told the player: This match does not count' })
     Check "${cheat}: $($names[5])" ($told[$cheater] -match '"who": ?"you"' -and $told[$honest] -match '"who": ?"other"' -and $words.Count -eq 2) "told in the lobby: $($words -join ', '); $cheater`: $($told[$cheater]); $honest`: $($told[$honest])"

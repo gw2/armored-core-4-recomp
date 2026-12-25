@@ -93,7 +93,7 @@ if ($SameSave) {   # (A's folder is a throwaway copy: B's save is copied over it
     Copy-Item "$env:USERPROFILE\ac4_prof_b\B13EBABEBABEBABE" "$env:USERPROFILE\ac4_prof_a\B13EBABEBABEBABE" -Recurse
 }
 Start-Sleep -Seconds 1
-Remove-Item "$root\ac4\run.log", "$env:USERPROFILE\ac4_prof_b\b.log", "$env:USERPROFILE\ac4_prof_a\a.log" -ErrorAction SilentlyContinue
+. "$PSScriptRoot\keep_logs.ps1"; Clear-OldLog "$root\ac4\run.log", "$env:USERPROFILE\ac4_prof_b\b.log", "$env:USERPROFILE\ac4_prof_a\a.log"
 $common = '--fullscreen=false', '--window_width=1152', '--window_height=648', '--ac4_log_net=true', '--ac4_log_mouse_menu=true', '--ac4_log_state=true'
 $common += $GameArgs
 if ($Online -and -not $Server) { throw 'ONLINE goes through a matchmaking server: give -Server' }

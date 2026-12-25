@@ -169,7 +169,7 @@ void Ac4WatchMatch(PPCContext& ctx, uint8_t* base, uint32_t scene) {
 }
 
 Ac4Watched Ac4WatchOver(uint8_t* base, uint32_t results, uint32_t match, uint32_t own_slot) {
-  constexpr uint32_t kFirst = 4, kSize = 20;                                                      // of the results: a slot's outcome, its AP left
+  constexpr uint32_t kFirst = 4, kSize = 20, kSeconds = 0xA4;                                     // of the results: a slot's outcome, its AP left; the match's time
   constexpr uint32_t kRecords = 0x228, kRecordSize = 0x1EB4, kNoAc = 0x80, kTuning = 0xA0 + 0x4E, kTuningSize = 32;  // of the match's data
   Ac4Watched out;
   std::lock_guard<std::mutex> lock(g_mutex);
@@ -191,7 +191,7 @@ Ac4Watched Ac4WatchOver(uint8_t* base, uint32_t results, uint32_t match, uint32_
     pilot.Over(duel);
     host_lies = host_lies || pilot.MoreThanSaid(ap_left(slot));
     if (g_watch.own_ap >= 0 && (duel || place == g_watch.host))
-      host_lies = host_lies || match_watch::HostLies(outcome(own_slot), ap_left(own_slot), g_watch.own_ap, false, duel, pilot);
+      host_lies = host_lies || match_watch::HostLies(outcome(own_slot), ap_left(own_slot), LoadFloat(base, results + kSeconds), g_watch.own_ap, false, duel, pilot);
   }
   if (const auto host = g_watch.pilots.find(g_watch.host); host_lies && host != g_watch.pilots.end()) host->second.Found(match_watch::Cheat::kResult);
 

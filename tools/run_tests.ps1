@@ -161,7 +161,9 @@ $tests = @(
     @{ Name = 'samesave-online'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Server', $ServerName); Pass = $passLines; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
     # (two copies of the test's own build, tools\fuzz_build.ps1, made or brought up to date first; B damages what it receives)
     @{ Name = 'fuzz'; Row = 'Network code'; On = $Fuzz; File = 'tests\ac4_fuzz_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_fuzz_test.ps1' } }
-    @{ Name = 'cheats'; Row = 'Network code'; On = $Cheats; File = 'tests\ac4_cheat_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_cheat_test.ps1' } }
+    foreach ($cheat in 'ap', 'shield', 'speed', 'clock', 'result', 'tuning', 'blade') {
+        @{ Name = "cheats-$cheat"; Row = 'Network code'; On = $Cheats; File = 'tests\ac4_cheat_test.ps1'; Args = @('-Cheats', $cheat, '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_cheat_test.ps1' @('-Cheats', 'ap') } }   # (every cheat has as many checks)
+    }
     @{ Name = 'watch'; Row = 'Network code'; On = $Cheats; File = 'tools\test_watch.bat'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tools\test_watch.bat' } }
     @{ Name = 'tunnel'; Row = 'Network code'; On = $Tunnel; File = 'tools\test_tunnel.bat'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tools\test_tunnel.bat' } }
     @{ Name = 'https'; Row = 'Network code'; On = $Https; File = 'tools\test_https.bat'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'tools\test_https.bat' } }

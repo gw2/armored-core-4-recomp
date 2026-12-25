@@ -279,7 +279,7 @@ function Nav-GameArgs([int]$n) {
 function Nav-Launch([string[]]$GameArgs = @()) {
     Nav-Stop
     Start-Sleep -Milliseconds 500
-    Remove-Item "$script:Root\$script:Game\run.log" -ErrorAction SilentlyContinue
+    Clear-OldLog "$script:Root\$script:Game\run.log"
     # (--ac4_test_saved_games: a folder instead of Windows' Saved Games, tests\ac4_startup_test.ps1: the copy's data and settings are in it)
     if (-not @($GameArgs | Where-Object { $_ -like '--user_data_root=*' -or $_ -like '--ac4_test_saved_games=*' }).Count) {
         # (NAV_KEEP_DATA: a planned restart inside a case, an option kept after a restart: the copy's folder as the last launch left it)
