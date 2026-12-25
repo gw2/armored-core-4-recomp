@@ -19,7 +19,9 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   above the limit, and blade hits from far away. The match then does not count for anybody in it, its players are told why, and the
   server writes it down (`server/ac4_admin.py caught`). Nobody is banned by it.
 - It does not see aiming aids, endless energy, small changes, shields in matches of more than two pilots, or forbidden parts.
-- Not tested in the game yet.
+- Test: `cheats` (new), two copies through the real menus and the real server: a match for each of seven cheats in one room, each noticed, told to
+  both players and written down, and not counted. Passed 2026-12-25 with every ONLINE, SYSTEM LINK and damaged-data test; honest matches
+  accuse nobody.
 
 ## Not released yet (branch default-server)
 
