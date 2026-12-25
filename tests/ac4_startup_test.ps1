@@ -18,6 +18,7 @@ if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $env:NAV_COPY) { $env:NAV_COPY = 'startup' }
 . "$root\tools\nav.ps1"
+$script:Build = Test-Build $script:Build   # (tests run it from a fixed folder: tools\test_build.ps1)
 $saved = "$env:USERPROFILE\ac4_test_$env:NAV_COPY"; $mine = "$saved\Armored Core 4"
 $work = "$root\work\startup"; New-Item -ItemType Directory -Force $work | Out-Null
 $link = "$work\game link"   # (another name of the game's folder: the log's says it was the settings file that named it)

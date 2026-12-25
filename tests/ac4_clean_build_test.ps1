@@ -43,7 +43,7 @@ try {
         $slot = @(Nav-PadsStart 1)[0]; $env:NAV_PAD = '1'
         & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\menu_test.ps1" -Tag clean -KeepRunning -GameArgs "--log_file=$($env:NAV_LOG -replace '\\', '/'),--ac4_log_state=true,--ac4_log_mouse_menu=true,--ac4_test_pad=$slot" | Out-Null
         $p = Nav-Game; if ($p) { $null = $p.Handle }
-        Result 'it is this build that runs' ($p -and $p.Path -eq "$env:NAV_BUILD\ac4.exe") "$(if ($p) { $p.Path })"
+        Result 'it is this build that runs' ($p -and $p.Path -eq "$(Test-Build $env:NAV_BUILD)\ac4.exe") "$(if ($p) { $p.Path })"
         Result 'START reaches the title menu' (Ac4-WaitLog 'title: scene state 8\b' 5)
         Result 'LOAD GAME reaches the mission menu' (Ac4-WaitLog 'buttons: .*(^|\s)BC2@' 20)
         Start-Sleep -Seconds 5   # (the mission menu takes no input for a few seconds after it appears)

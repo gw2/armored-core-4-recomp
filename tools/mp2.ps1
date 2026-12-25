@@ -77,7 +77,7 @@ if ($Phase) {
         exit 0
     } catch { "$_"; exit 1 }
 }
-$dir = Split-Path $exe
+. "$PSScriptRoot\test_build.ps1"; $dir = Test-Build (Split-Path $exe); $exe = "$dir\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 $user = $env:USERPROFILE -replace '\\', '/'
 # Only the copies this script started last time are stopped, never a game the player has open.
 Get-Content "$root\work\mp2_pids.txt" -ErrorAction SilentlyContinue | ForEach-Object {
