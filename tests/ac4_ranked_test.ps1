@@ -51,6 +51,7 @@ if ($Worker) {   # --- one copy's way to ONLINE's menu, all copies at the same t
 $script:results = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_pad.ps1"
+$exe = "$(Test-Build (Split-Path $exe))\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 $all = 1..$Players; $id = @{}
 $work = "$root\work\ranked"; New-Item -ItemType Directory -Force $work | Out-Null
 function On-Copy([int]$n) { Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n }

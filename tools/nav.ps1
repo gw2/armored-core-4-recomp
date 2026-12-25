@@ -276,6 +276,7 @@ function Nav-GameArgs([int]$n) {
     @($set -split '\s+' | Where-Object { $_ })
 }
 . "$PSScriptRoot\keep_logs.ps1"
+. "$PSScriptRoot\test_build.ps1"
 function Nav-Launch([string[]]$GameArgs = @()) {
     Nav-Stop
     Start-Sleep -Milliseconds 500
@@ -307,6 +308,7 @@ function Nav-Launch([string[]]$GameArgs = @()) {
         Nav-PadConnect
         $GameArgs = @($GameArgs) + "--ac4_test_pad=$(Get-Content "$script:PadsDir\slots.txt" | Select-Object -First 1)"
     }
+    $script:Build = Test-Build $script:Build   # (tests run it from a fixed folder: tools\test_build.ps1)
     $launch = @{ FilePath = "$script:Build\$script:Game.exe"; WorkingDirectory = $script:Build }
     if ($GameArgs.Count) { $launch.ArgumentList = $GameArgs }
     $game = Start-Process @launch -PassThru

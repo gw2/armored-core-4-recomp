@@ -23,7 +23,7 @@ if ($Part) { $env:NAV_COPY = $Part }   # (one copy, named as its folder, ac4_tes
 $dir = "$root\work\skip_intro"
 New-Item -ItemType Directory -Force $dir | Out-Null
 $out = "$root\work\skip_intro_test$(if ($Part) { "_$Part" }).txt"
-$exe = "$script:Build\ac4.exe"
+$script:Build = Test-Build $script:Build; $exe = "$script:Build\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 
 function Read-Log([string]$path) {
     if (-not (Test-Path $path)) { return @() }

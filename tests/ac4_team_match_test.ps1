@@ -49,6 +49,7 @@ if ($Worker) {   # --- one copy's way to the SYSTEM LINK page, all copies at the
 $script:results = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_pad.ps1"
+$exe = "$(Test-Build (Split-Path $exe))\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 $all = 1..$Players; $id = @{}
 $tag = "p$Players$(if ($Online) { "_online_$Rules" })"
 # The match as the server's list has it now, for anybody who asks (as the hostile client's kept pilot, work\hostile_pilots.json): its line, or nothing.
