@@ -1,7 +1,7 @@
 """Matches on the running matchmaking server's list, for tests of the CUSTOM MATCH list (tests\\ac4_match_list_test.ps1): nobody plays in them.
     python -I tests/list_rooms.py <address> <file>
 <file> holds how many there shall be (0 to 2; a third is the host copy's: the server takes three from one address). They come and go as the file
-changes, and all go when it says 0 or is gone: then this ends. It lists them as the hostile client's kept pilot (work/hostile_pilots.json)."""
+changes, and all go when it says 0 or is gone: then this ends. The first says its host's ping is 37 ms, the second none, as an older game. It lists them as the hostile client's kept pilot (work/hostile_pilots.json)."""
 import http.client, json, os, ssl, sys, time
 
 host, wanted = sys.argv[1:3]
@@ -35,7 +35,7 @@ try:
         except (OSError, ValueError):
             n = 0
         while len(rooms) < n:
-            code, r = ask("POST", "/v1/matches", {"port": 5003, "version": "5", "max_players": 2, "relay": True, "sealed": 2}, key)
+            code, r = ask("POST", "/v1/matches", dict({"port": 5003, "version": "5", "max_players": 2, "relay": True, "sealed": 2}, **({} if rooms else {"host_ping": 37})), key)
             if code != 201:
                 sys.exit("not listed: %s %s" % (code, r))
             rooms.append(r["id"])

@@ -20,14 +20,17 @@ Run:  python ac4_server.py [--port 8080] [--relay-port 8080] [--db leaderboard.d
 API (JSON):
   POST   /v1/players                 {name}                      -> {player_id, key, name}   (no two pilots have one name: a taken
                                                                  one gets a number, "Heero 2")
-  POST   /v1/matches      (X-Key)    {port, name, rules, max_players, version, game, rematch, relay, sealed: 2, vouches}
+  POST   /v1/matches      (X-Key)    {port, name, rules, max_players, version, game, rematch, relay, sealed: 2, vouches, host_ping}
                                                                  -> {id, ttl, relay, room_key}
-  PUT    /v1/matches/<id> (X-Key)    {players, open}             heartbeat (host), keeps the listing alive; open: false hides it
+                                                                 (host_ping: the host's own to this server, in milliseconds, as its game
+                                                                 measured it; the list passes it on. Older games send none)
+  PUT    /v1/matches/<id> (X-Key)    {players, open, host_ping}  heartbeat (host), keeps the listing alive; open: false hides it
                                     {playing, round}             (a host that listed with vouches: true, as each match begins) the pilots in
                                                                  it but the host, by the ids PEER gave for them, and the number of the match,
                                                                  from 1: reports are taken from them and the host alone
   DELETE /v1/matches/<id> (X-Key)                                host removes the listing
-  GET    /v1/matches?version=V&game=G (X-Key)                    -> [{id, host, port, name, rules, players, max_players, host_name, key}]
+  GET    /v1/matches?version=V&game=G (X-Key)                    -> [{id, host, port, name, rules, players, max_players, host_name, host_ping, key}]
+                                                                 (no host_ping: the host's game did not send one)
                                                                  (relay: true: the match is joined through ac4_relay.py only; the reply
                                                                  has the host's token for it, and the list does not show the address.
                                                                  room_key and key: what the games make the match's keys with, see
@@ -125,6 +128,7 @@ def whole(value, low, high, default):
 
 
 MAX_LISTINGS_PER_IP = 3
+MAX_PING = 9999             # milliseconds
 REGISTER_PER_IP_HOUR = 20
 REGISTER_PER_HOUR = 500     # from all addresses together
 
@@ -322,6 +326,7 @@ class Store:
                 counted=False, joined={}, game=game, rematch=body.get("rematch") is True, relay=body.get("relay") is True, open=True, round=0, round_at=0,
                 ranked=group is not None, vouches=body.get("vouches") is True, playing=None, settled=False, ips={pid: {who(ip)}},
                 password="".join(secrets.choice(PASSWORD_LETTERS) for _ in range(PASSWORD_LENGTH)) if body.get("private") is True and not group else "")
+            self.matches[mid]["ping"] = whole(body.get("host_ping"), 0, MAX_PING, None)
             if group:                                                    # (who plays is settled: nobody else can join it or see it)
                 v = self.matches[mid]
                 v["participants"], v["max_players"], v["rematch"] = set(group.pids), len(group.pids), False
@@ -352,6 +357,7 @@ class Store:
                     v["participants"] -= gone
                     for p in gone:
                         del v["joined"][p]
+            v["ping"] = whole(body.get("host_ping"), 0, MAX_PING, v["ping"])
             if isinstance(body.get("open"), bool):
                 v["open"] = body["open"]
             if v["vouches"] and "playing" in body:
@@ -387,7 +393,7 @@ class Store:
             self.expire()
             return [dict(id=v["id"], host="" if v["relay"] else v["ip"], port=0 if v["relay"] else v["port"], name=v["name"], rules=v["rules"],
                          players=v["players"], max_players=v["max_players"], host_name=v["host_name"], version=v["version"],
-                         **({"private": True} if v["password"] else {}))
+                         **({"private": True} if v["password"] else {}), **({} if v["ping"] is None else {"host_ping": v["ping"]}))
                     for v in self.matches.values()
                     if v["game"] == game and v["open"] and not v["ranked"] and (private or not v["password"]) and not v["closed"] and v["players"] < v["max_players"] and (not version or v["version"] == version)]
 

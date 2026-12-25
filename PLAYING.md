@@ -77,6 +77,8 @@ ONLINE match goes through a matchmaking server.
   For another one, type its name (mygame.duckdns.org) or its IP address, or
   choose it in SERVER LIST: the game keeps it from then on. CREATE MATCH asks for the SERVER and the
   PORT this PC listens on; the match is always listed on the server.
+- CUSTOM MATCH's list shows, for each match, the ping of its host to the server
+  ("-": the host plays an older version of the port).
 - **RANKED MATCH:** choose 1 VS 1, 4 PILOTS or 8 PILOTS, and the server looks for
   opponents of about your rating. Everybody is then taken into the lobby. Only
   these matches count for LEADERBOARDS; for the next one, leave the lobby and

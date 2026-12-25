@@ -281,7 +281,7 @@ class BadData(unittest.TestCase):
             path = rng.choice(("players/x", "matches", "matches/" + mid, "matches/%s/join" % mid, "matches/%s/result" % mid, "relay", "leaderboard?limit=%s" % rng.choice(("-1", "x", "9" * 40, "%ff")),
                                "pilots/%ff", "matches?game=%00", "x"))
             body = rng.randbytes(rng.randrange(300)) if rng.random() < 0.4 else json.dumps(
-                {k: rng.choice(values) for k in ("name", "port", "game", "players", "open", "outcome", "kills", "deaths", "seconds", "ap", "rules", "version", "max_players", "relay")}).encode()
+                {k: rng.choice(values) for k in ("name", "port", "game", "players", "open", "outcome", "kills", "deaths", "seconds", "ap", "rules", "version", "max_players", "relay", "host_ping")}).encode()
             method = rng.choice(("GET", "POST", "PUT", "POST"))
             code, r = ask(method, "/v1/" + path, key=self.a["key"], raw=body)
             if code >= 500:

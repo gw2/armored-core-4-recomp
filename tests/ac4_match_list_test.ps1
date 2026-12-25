@@ -1,12 +1,13 @@
 # ONLINE > PLAYER MATCH > CUSTOM MATCH: the list of matches, through the real menus and the matchmaking server. Copy A hosts a match (CREATE MATCH);
 # two more are put on the server's list beside it (tests\list_rooms.py), so there is something to choose from; copy B opens the list and goes
 # through it with its pad, its mouse with the wheel, and its keyboard: the rows, REFRESH, BACK, and JOIN, which brings it into A's lobby.
+# Each row shows the ping of the match's host to the server: A's own, the 37 ms one of the two says, and "-" for the other, which says none.
 # Every screen says its state in the log ("overlay: match list, row 1, button -1"). The two pads, mice and keyboards are the copies' own.
 #
 #   powershell -File tools\run_tests.ps1 -MatchList        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([string]$Server = 'acmp.duckdns.org', [switch]$Count)
-$Declared = 25
+$Declared = 28
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $script:n = 0; $script:fails = 0
@@ -33,6 +34,9 @@ try {
     # One step: does it, and wants this line of the log after it.
     function Step([string]$Name, [scriptblock]$Do, [string]$Rx, [int]$Seconds = 6) { Mark; & $Do | Out-Null; $ok = Wait-New $Rx $Seconds; Result $Name $ok "wanted '$Rx', the list says: $(Last-Overlay)" }
     function Row([int]$r, [string]$b = '-1') { "overlay: MATCH LIST, row $r, button $b, of " }
+    # The ping the row chosen last shows, and the ones A measured (when it was listed, and with every heartbeat).
+    function Row-Ping { if ((Last-Overlay) -match ", of \d+: '.*' '([^']*)' '[^']*'$") { $Matches[1] } }
+    function A-Pings { @(Select-String -LiteralPath "$root\ac4\run.log" -Pattern "matchmaking: this host's ping to the server is (\d+) ms" | ForEach-Object { "$($_.Matches[0].Groups[1].Value) ms" }) }
     $anyRow = 'overlay: MATCH LIST, row \d+, button -?\d+'
     function Point([double]$x, [double]$y) { $p = Nav-ClientPoint $x $y; "move $($p[0]) $($p[1])" }
     $rowY = { param($i) 236 + 48 * $i }; $btnX = @{ JOIN = 344; REFRESH = 564; BACK = 784 }; $btnY = 593
@@ -44,9 +48,13 @@ try {
     Step 'pad: the server typed on it, START shows the server''s three matches' { Ac4-Form 'connect' $Server } 'matchmaking: 3 matches listed' 20
     $up = Wait-New (Row 0)
     Result 'pad: the list opens on its first row' $up (Last-Overlay)
+    $p = Row-Ping; $of = A-Pings
+    Result 'the row of A''s match shows the ping A measured to the server' ($p -and $of -contains $p) "the row shows '$p', A measured: $($of -join ', ')"
     Result 'its texts are in the game''s own font' (Wait-New 'overlay font: match list: [1-9]\d* texts in the game''s font, 0 in another') "$(@(New-Lines) -match 'overlay font')"
     Step 'pad: down goes to the second' { Nav-Keys 'down' } (Row 1)
+    $p = Row-Ping; Result 'a host that says 37 ms is shown with 37 ms' ($p -ceq '37 ms') "the row shows '$p'"
     Step 'pad: down goes to the third' { Nav-Keys 'down' } (Row 2)
+    $p = Row-Ping; Result 'a host whose game sends no ping is shown with -' ($p -ceq '-') "the row shows '$p'"
     Mark; Nav-Keys 'down'; Start-Sleep -Milliseconds 700
     Result 'pad: down on the last row stays there' (-not (@(New-Lines) -match '\[ac4\] overlay: ')) (Last-Overlay)
     Step 'pad: up goes back' { Nav-Keys 'up' } (Row 1)
