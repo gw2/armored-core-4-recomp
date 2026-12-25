@@ -39,6 +39,7 @@ if ($Worker) {   # --- one copy's way to the ONLINE menu, both at the same time
 $script:results = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_pad.ps1"
+$exe = "$(Test-Build (Split-Path $exe))\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 $all = 1, 2; $id = @{}
 $gives = @{ 1 = 'FROM ONE', 'ONE AGAIN'; 2 = 'FROM TWO', 'TWO AGAIN' }   # (the schematics each copy trades: from the menu, from the lobby)
 $work = "$root\work\trade"; New-Item -ItemType Directory -Force $work | Out-Null
