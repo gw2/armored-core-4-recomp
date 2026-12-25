@@ -75,6 +75,8 @@ try {
         Step "pad: A opens the page of $($board[$i - 1].name)" { Nav-Keys 'space' } $p.Line 15
         Step 'mouse: a click on BACK closes it' { $null = Wait-New 'overlay: pilot page'; Start-Sleep -Milliseconds 500; Nav-Input @((Point 344 593), 'wait 300', 'click left') } 'overlay: closed'
         Start-Sleep -Milliseconds 800
+        # (the pad's up put the chosen row in the middle of the view, as the game does: back to the top with the wheel, or the first row shown is another)
+        Nav-Input @((Point 640 (& $rowAt 3)), 'wait 300') | Out-Null; 1..$board.Count | ForEach-Object { Nav-Input @('wheel 1', 'wait 150') | Out-Null }; Start-Sleep -Milliseconds 500
         Mark; Nav-Input @((Point 640 (& $rowAt 0))) | Out-Null; $null = Wait-New (Board 0)
         $p = Page-Of $board[0].name
         Step "keyboard: Enter opens the page of $($board[0].name)" { Nav-Keys 'kb:enter' } $p.Line 15
