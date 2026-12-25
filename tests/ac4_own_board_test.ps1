@@ -42,13 +42,11 @@ try {
     # MULTIPLAYER, "Load game progress data?" NO, ONLINE, LEADERBOARDS
     if (Ac4-TitleTo '1F6') { Nav-Keys 'space' }; Start-Sleep -Seconds 3
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\seq.ps1" -Steps 'go 731,382 3000; go 210,163 3000' | Out-Null
-    # (a new player has no server yet: LEADERBOARDS says so, and CUSTOM MATCH's form is where it is typed)
-    $null = Ac4-FocusTo '1B6F'
-    Step 'LEADERBOARDS with no server yet opens a list that says where to enter one' { Open-Board } 'overlay: leaderboard, row' 10
-    Start-Sleep -Milliseconds 800; Nav-Keys 'backspace'; Start-Sleep -Milliseconds 1500
+    # (a new player: CUSTOM MATCH's form has the server for everybody. LEADERBOARDS before any form is tests\ac4_default_server_test.ps1's)
     $null = Ac4-FocusTo '1B6D' 'up'; Nav-Keys 'space'; $null = Ac4-WaitFocus @('1B7A', '1B76', '1B77') 15; Start-Sleep -Milliseconds 800
     $null = Ac4-FocusTo '1B76'
-    Step 'the server typed on CUSTOM MATCH''s form with the pad: it answers' { Nav-Keys 'space'; Ac4-Form 'connect' $Server } 'matchmaking: (\d+|No) matches listed' 90
+    Step 'CUSTOM MATCH''s form of a new player has the server for everybody' { Nav-Keys 'space' } 'overlay: connect form, row \d col \d, server ''acmp\.duckdns\.org''' 10
+    Step 'the server on that form: it answers' { Ac4-Form 'connect' $Server } 'matchmaking: (\d+|No) matches listed' 90
     # (B: from the list to the form, from the form to PLAYER MATCH, from there to the ONLINE menu)
     Start-Sleep -Seconds 1; Nav-Keys 'backspace'; Start-Sleep -Milliseconds 1500; if ((Ac4-Overlay) -notmatch '^closed') { Nav-Keys 'backspace'; Start-Sleep -Milliseconds 1500 }
     Nav-Keys 'backspace'; $null = Ac4-WaitFocus @('1B6C', '1B6D', '1B6E', '1B6F') 10; Start-Sleep -Milliseconds 800

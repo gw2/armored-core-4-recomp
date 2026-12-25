@@ -111,7 +111,7 @@ $extraB += $GameArgsB
 if ($Online -and $NoForm) { $extraA += '--ac4_online_ask=false'; $extraB += '--ac4_online_ask=false' }
 # -Server host:port#fingerprint: MATCHMAKING. A lists its match on the server (CREATE MATCH), B's QUICK / CUSTOM MATCH takes the server's first match
 # (the server brings the two together, so they listen on every address of this PC). With -NoForm the server setting is used at once, otherwise the form is used.
-if ($Online -and $Server -and ($NoForm -or $Trust -or $Mouse -or $NoDrive)) { $extraA += "--ac4_online_server=$Server"; $extraB += "--ac4_online_server=$Server" }   # (otherwise the form is empty the first time, as a player's, and the server is typed with the pad)
+if ($Online -and $Server -and ($NoForm -or $Trust -or $Mouse -or $NoDrive)) { $extraA += "--ac4_online_server=$Server"; $extraB += "--ac4_online_server=$Server" }   # (otherwise the form has the server for everybody the first time, as a player's, and -Server is typed with the pad if it is another)
 if ($Online -and $Server) { $extraA += "--ac4_online_name=$(if ($SameSave) { 'Heero' } else { 'PilotA' })"; $extraB += "--ac4_online_name=$(if ($SameSave) { 'Heero' } else { 'PilotB' })" }   # (-SameSave: one name for both, as two players with the same name)
 # -DefaultA: copy A also runs on a default profile (%USERPROFILE%\ac4_prof_a, a copy of B's), so both start with the same preset AC (a draw test needs equal AP)
 if ($DefaultA) { $extraA += "--user_data_root=$user/ac4_prof_a", "--log_file=$user/ac4_prof_a/a.log", '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', "--ac4_online_dir=$user/ac4_prof_a$same" }
@@ -178,7 +178,7 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
     }
     # Buttons: MULTIPLAYER 1B58 ONLINE, 1B59 SYSTEM LINK. ONLINE 1B6D PLAYER MATCH; its page 1B7A QUICK MATCH, 1B76 CUSTOM MATCH, 1B77 CREATE MATCH.
     # The form's OK 1B84. SYSTEM LINK 1B78 ENTER MATCH, 1B79 CREATE MATCH. Lobby 1B8A READY, then START.
-    # The connect form (without -NoForm): it comes up over the page, with the server used last or none; $Server is typed with the pad, START accepts it.
+    # The connect form (without -NoForm): it comes up over the page, with the server used last or the one for everybody; $Server is typed with the pad if it is another, START accepts it.
     function Accept-Form([string]$name) {
         if ($Server -and -not $Trust) { Ac4-Form $(if ($name -eq 'host') { 'host' } else { 'connect' }) $Server; return }
         Start-Sleep -Seconds 2

@@ -12,6 +12,13 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch default-server)
+
+- ONLINE starts with a server: acmp.duckdns.org, the server for everybody, is on every form that asks for one, and LEADERBOARDS shows its ranking,
+  so a new player types nothing. Before, SERVER was empty and somebody had to give the player an address. A server typed, or chosen in
+  SERVER LIST, stays the player's from then on, as before, and `ac4_online_server` in `ac4.toml` still comes before both.
+- Test: `default-server`, one copy through the real menus and the real server, started three times (new). Not run yet.
+
 ## Not released yet (branch keep-failed-logs)
 
 - Tests only: every failed test keeps the logs of all its game copies, its output and why it failed, in a dated folder that no later

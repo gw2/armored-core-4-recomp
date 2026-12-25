@@ -35,7 +35,7 @@ $SeqLibrary = $true
 . "$PSScriptRoot\seq.ps1"   # (the mouse steps run in this process: Seq-Run. Before $gameArgs, which seq.ps1's own parameters would overwrite.)
 $log = $env:NAV_LOG
 $out = if ($Worker) { "$root\work\menu_suite_w$Worker.txt" } else { "$root\work\menu_suite.txt" }
-$gameArgs = "--ac4_log_mouse_menu=true --ac4_log_state=true --log_file=$($log -replace '\\', '/') --fullscreen=false --ac4_online_dir=$($script:TestDir -replace '\\', '/')"   # (no server given: a player types it on the ONLINE form, the step server:<name>; the copy's own folder for its online files: the player's were read before)
+$gameArgs = "--ac4_log_mouse_menu=true --ac4_log_state=true --log_file=$($log -replace '\\', '/') --fullscreen=false --ac4_online_dir=$($script:TestDir -replace '\\', '/')"   # (no server given: the ONLINE forms have the one for everybody, as a new player's; the step server:<name> types it if the form has another; the copy's own folder for its online files: the player's were read before)
 
 
 $script:Ac4Log = $log
