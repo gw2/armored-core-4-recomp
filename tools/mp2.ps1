@@ -245,9 +245,9 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
             else { "NAMES BAD: ${which}'s lobby does not name '$other'" }
         }
     }
-    if ($Fight -and -not $NoEnter) {   # (the map where two pilots who walk forward meet, and with -ShortTime the shortest time: the match's length in the results says so)
-        Ac4-LobbyRules @('A', 'B') $on -Time:$ShortTime
-        "map: PARABOLIC GROVE$(if ($ShortTime) { ', time: the shortest' })"
+    if (($Fight -or $ShortTime) -and -not $NoEnter) {   # (-Fight: the map where two pilots who walk forward meet, and with -ShortTime the shortest time: the match's length in the results says so)
+        Ac4-LobbyRules @('A', 'B') $on -Time:$ShortTime -NoMap:(-not $Fight)
+        @(if ($Fight) { 'map: PARABOLIC GROVE' }; if ($ShortTime) { 'time: the shortest' }) -join ', '
     }
     } else {   # (-Next: what the lobby had to say about the last match is closed first, as a player does)
         foreach ($c in 'A', 'B') {

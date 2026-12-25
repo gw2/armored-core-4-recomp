@@ -57,10 +57,10 @@ function Ac4-FocusTo([string]$Id, [string]$Key = 'down', [int]$Max = 16) {
     return ((Ac4-Focus) -eq $Id)
 }
 # In the lobby: the map PARABOLIC GROVE (1B90, 7 right of DESERT), where two pilots who walk forward meet, and with -Time the shortest time, 3 MIN
-# (1B91, one left of 5). Each change comes up on every copy, which says OK. $On makes a copy the one that is driven. Nothing is waited for longer
+# (1B91, one left of 5); -NoMap: the map stays. Each change comes up on every copy, which says OK. $On makes a copy the one that is driven. Nothing is waited for longer
 # than the game takes (2026-12-25: with fixed waits these two took 25 s of every match test).
-function Ac4-LobbyRules([object[]]$Copies, [scriptblock]$On, [switch]$Time) {
-    foreach ($r in @(@('1B90', 'right', 7, 'map'), @('1B91', 'left', 1, 'time')) | Select-Object -First $(if ($Time) { 2 } else { 1 })) {
+function Ac4-LobbyRules([object[]]$Copies, [scriptblock]$On, [switch]$Time, [switch]$NoMap) {
+    foreach ($r in @(@('1B90', 'right', 7, 'map'), @('1B91', 'left', 1, 'time')) | Where-Object { if ($_[3] -eq 'map') { -not $NoMap } else { $Time } }) {
         . $On $Copies[0]
         if (-not (Ac4-FocusTo $r[0])) { throw "the host's lobby: could not reach $($r[0]) (highlight on $(Ac4-Focus))" }
         Nav-Keys 'space'
