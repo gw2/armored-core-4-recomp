@@ -638,6 +638,71 @@ class ServerTest(unittest.TestCase):
         self.store.matches[m]["round_at"] = time.time() - 20                                     # begun 20 s ago, and it lasted 70?
         self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/result", dict(win, outcome="win"), ka)[0], 400)
 
+    def say(self, mid, key, outcome, **body):
+        code, reply = call(self.base, "POST", f"/v1/matches/{mid}/result", dict(body, outcome=outcome), key)
+        self.assertEqual(code, 200, reply)
+        return reply
+
+    def test_a_cheater_in_a_duel(self):
+        ka, kb, kc = (self.player(n)[1] for n in ("Alpha", "Bravo", "Cheater"))
+        m, begin = self.vouched([ka, kb, kc])
+        begin(1, [kc])
+        self.assertEqual(self.say(m, kc, "win", place=1), {"status": "waiting for the other player", "again": "yes"})
+        self.assertEqual(self.say(m, ka, "loss", place=0, caught=[[1, "shield"], [1, "speed"]]), {"status": "not counted: cheating was seen", "caught": "shield", "who": "other"})
+        self.assertEqual(self.say(m, kc, "win", place=1), {"status": "not counted: cheating was seen", "caught": "shield", "who": "you"})   # (asked again)
+        begin(2, [kc])                                                                           # the one who saw it is the first, or the only one, to report
+        self.assertEqual(self.say(m, ka, "loss", place=0, caught=[[1, "speed"]])["who"], "other")
+        begin(3, [kb])                                                                           # the next match counts as ever
+        self.assertEqual(self.say(m, ka, "loss", place=0)["status"], "waiting for the other player")
+        self.assertEqual(self.say(m, kb, "win", place=1), {"status": "counted"})
+        self.assertEqual(call(self.base, "GET", "/v1/pilots/Cheater")[0], 404)                   # (no match of theirs counted)
+        self.assertEqual(self.store.profile("Alpha", 5, "ac4")["losses"], 1)
+        out = self.admin("caught")[1]
+        self.assertIn("Cheater", out)
+        self.assertIn("in 2 matches, seen by 1 pilots: shield, speed", out)
+        self.assertEqual(self.admin("caught", "Cheater")[1].count("seen by Alpha"), 3)
+        self.assertEqual(self.admin("caught", "Bravo"), (0, ""))
+
+    def test_a_cheater_among_four(self):
+        keys = [self.player(n)[1] for n in ("Alpha", "Bravo", "Charlie", "Delta")]
+        a, b, c, d = keys
+        m, begin = self.vouched(keys)
+        written = lambda: sorted(self.store.db.execute("SELECT name,cheat FROM caught LEFT JOIN players ON id=player_id WHERE match_id=?", ("%s#%d" % (m, n),)).fetchall(), key=str)
+        n = 1
+        begin(n, [b, c, d])                                                                      # Charlie is at place 2, and says so later
+        self.assertEqual(self.say(m, a, "win", place=0, caught=[[2, "ap"]])["who"], "other")
+        self.assertEqual(written(), [(None, "ap")])
+        self.assertEqual(self.say(m, b, "win", place=1)["who"], "other")
+        self.assertEqual(self.say(m, c, "loss", place=2)["who"], "you")
+        self.assertEqual(self.say(m, d, "loss", place=3, caught=[[2, "ap"]])["who"], "other")
+        self.assertEqual(written(), [("Charlie", "ap")] * 2)
+        n = 2
+        begin(n, [b, c, d])                                                                      # Charlie never reports: the others are all somewhere else
+        for k, place in ((a, 0), (b, 1), (d, 3)):
+            self.say(m, k, "loss", place=place, caught=[[2, "clock"]])
+        self.assertEqual(written(), [("Charlie", "clock")] * 3)
+        n = 3
+        begin(n, [b, c, d])                                                                      # Charlie says to be where Bravo is: nobody is named
+        for k, place in ((a, 0), (b, 1), (c, 1), (d, 3)):
+            self.assertEqual(self.say(m, k, "loss", place=place, caught=[[1, "clock"]] if k == a else [])["status"], "not counted: cheating was seen")
+        self.assertEqual(written(), [(None, "clock")])
+
+    def test_what_a_report_may_say_of_cheating(self):
+        ka, kb = (self.player(n)[1] for n in ("Alpha", "Bravo"))
+        m, begin = self.vouched([ka, kb])
+        begin(1, [kb])
+        for bad in ({"place": -1}, {"place": 8}, {"place": True}, {"place": "0"}, {"caught": "x"}, {"caught": [[1]]}, {"caught": [[1, "AP"]]}, {"caught": [[1, "ap", 2]]},
+                    {"caught": [["1", "ap"]]}, {"caught": [[1, "x" * 17]]}, {"caught": [[1, "<b>"]]}, {"place": 1, "caught": [[1, "ap"]]}, {"caught": [[1, "ap"]] * 65}, {"caught": None}):
+            self.assertEqual(call(self.base, "POST", f"/v1/matches/{m}/result", dict(bad, outcome="win"), ka)[0], 400, bad)
+        self.assertEqual(self.store.db.execute("SELECT COUNT(*) FROM caught").fetchone()[0], 0)
+
+    def test_cheating_in_a_match_nobody_vouches_for(self):
+        ka, kb = (self.player(n)[1] for n in ("Alpha", "Bravo"))
+        m, (host, other) = self.ranked([ka, kb])
+        self.assertEqual(self.say(m, host, "win"), {"status": "waiting for the other player"})
+        self.assertEqual(self.say(m, other, "loss", caught=[[0, "result"]])["status"], "not counted: cheating was seen")
+        self.assertEqual(self.board(), {})
+
     def test_four_pilots_seen_in_any_order(self):
         keys = [self.player(n)[1] for n in ("A", "B", "C", "D")]
         m, begin = self.vouched(keys)

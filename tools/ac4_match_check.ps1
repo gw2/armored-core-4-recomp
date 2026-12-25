@@ -8,6 +8,7 @@
 #   Ac4-ReadAp $log         the AP lines of one copy's match: @{ Mine; Other }, lists, the first to the last
 #   Ac4-JudgeFight $a $b    what is wrong with the fight by both copies' AP lines: both pilots hit, and one shot down step by step (a pilot who
 #                           walks off the battlefield goes from the AP they have to 0 at once; every match until 2026-12-19 ended so)
+#   Ac4-JudgeWatch $log 'A' what is wrong with the cheat detection's word about the other pilots, who are honest
 #   Ac4-JudgeResults $a $b  what is wrong with two results (no game: tests\run_tests_selftest.ps1 tries it)
 # The game's line (ac4\src\ac4_online.cpp): "match over...: slot 0 of 2: win, AP 31692, 1 destroyed, 142 s", ONLINE always, SYSTEM LINK with
 # ac4_log_state.
@@ -57,6 +58,11 @@ function Ac4-JudgeFight($A, $B) {
         if ($down -ne 1) { "$down pilots were destroyed by $($c[0])'s log, not 1" }
     }
 }
+function Ac4-JudgeWatch([string]$Log, [string]$Copy) {   # (the cheat detection, on honest pilots: it must have watched, and seen nothing wrong)
+    $w = @(Select-String -LiteralPath $Log -Pattern 'watch: the pilot at \d+: .*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Matches[0].Value })
+    if (-not $w.Count) { "$Copy did not watch the other pilot for cheating" }
+    foreach ($l in @($w | Where-Object { $_ -match 'CHEATING' })) { "$Copy says an honest pilot cheats: $l" }
+}
 function Ac4-MatchResult([string]$LogA, [string]$LogB, [int]$Minutes = 6, [int[]]$Pids = @()) {
     $has = { param($log, $what) [bool](Select-String -LiteralPath $log -SimpleMatch $what -Quiet -ErrorAction SilentlyContinue) }
     $end = (Get-Date).AddMinutes($Minutes); $gone = $false
@@ -69,7 +75,7 @@ function Ac4-MatchResult([string]$LogA, [string]$LogB, [int]$Minutes = 6, [int[]
     foreach ($c in @(@('A', $LogA), @('B', $LogB))) { if (-not (& $has $c[1] 'picture: gameplay')) { "$($c[0]) never showed the match" } }
     $a = Ac4-ReadResult $LogA; $b = Ac4-ReadResult $LogB
     foreach ($r in @(@('A', $a), @('B', $b))) { if ($r[1]) { Write-Host "  $($r[0])'s result: $($r[1].Outcome), AP $($r[1].Ap), $($r[1].Kills) destroyed, $($r[1].Seconds) s" } }
-    $wrong = @(Ac4-JudgeResults $a $b) + @(Ac4-JudgeFight (Ac4-ReadAp $LogA) (Ac4-ReadAp $LogB))
+    $wrong = @(Ac4-JudgeResults $a $b) + @(Ac4-JudgeFight (Ac4-ReadAp $LogA) (Ac4-ReadAp $LogB)) + @(Ac4-JudgeWatch $LogA 'A') + @(Ac4-JudgeWatch $LogB 'B')
     if ($wrong.Count) { $t = Get-Date -Format HHmmss; Copy-Item $LogA "$PSScriptRoot\..\work\bad_match_${t}_A.log"; Copy-Item $LogB "$PSScriptRoot\..\work\bad_match_${t}_B.log" }   # (for the cause: the next start of the game deletes them)
     $wrong
 }

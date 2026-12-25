@@ -5,6 +5,7 @@
 #   Ac4-WaitFocus <ids> [sec]    $true once it is one of these
 #   Ac4-FocusTo <id> [key]       press <key> (default down) until it is
 #   Ac4-WaitLog <regex> [sec]    $true once the log has such a line
+#   Ac4-LobbyRules <copies> <on> the host (the first copy) picks the map and the time for a short fight; every copy says OK to both
 . "$PSScriptRoot\nav.ps1"
 # A line of its own in a test's output, for whatever a test got past without failing: RETRY (something was pressed a second time because
 # the game did not answer the first) and SLOW (the game answered late, or stood still). tools\run_tests.ps1 counts them for each test and
@@ -54,6 +55,28 @@ function Ac4-FocusTo([string]$Id, [string]$Key = 'down', [int]$Max = 16) {
         Start-Sleep -Milliseconds 350
     }
     return ((Ac4-Focus) -eq $Id)
+}
+# In the lobby: the map PARABOLIC GROVE (1B90, 7 right of DESERT), where two pilots who walk forward meet, and with -Time the shortest time, 3 MIN
+# (1B91, one left of 5); -NoMap: the map stays. Each change comes up on every copy, which says OK. $On makes a copy the one that is driven. Nothing is waited for longer
+# than the game takes (2026-12-25: with fixed waits these two took 25 s of every match test).
+function Ac4-LobbyRules([object[]]$Copies, [scriptblock]$On, [switch]$Time, [switch]$NoMap) {
+    foreach ($r in @(@('1B90', 'right', 7, 'map'), @('1B91', 'left', 1, 'time')) | Where-Object { if ($_[3] -eq 'map') { -not $NoMap } else { $Time } }) {
+        . $On $Copies[0]
+        if (-not (Ac4-FocusTo $r[0])) { throw "the host's lobby: could not reach $($r[0]) (highlight on $(Ac4-Focus))" }
+        Nav-Keys 'space'
+        if (-not (Ac4-WaitFocus @('1C84') 10)) { throw "the host's lobby: the list for the $($r[3]) did not come up (highlight on $(Ac4-Focus))" }
+        Start-Sleep -Milliseconds 400
+        foreach ($i in 1..$r[2]) { Nav-Keys $r[1]; Start-Sleep -Milliseconds 150 }
+        Nav-Keys 'space'
+        foreach ($c in $Copies) {
+            . $On $c
+            if (-not (Ac4-WaitFocus @('1') 15)) { throw "copy ${c}: no message about the new $($r[3]) (highlight on $(Ac4-Focus))" }
+            Start-Sleep -Milliseconds 300
+            Nav-Keys 'space'
+            if (-not (Ac4-WaitFocus @('1B8A', $r[0]) 4) -and (Ac4-Focus) -eq '1') { Ac4-Note RETRY "copy ${c}: OK on the new $($r[3]) did nothing in 4 s: pressed again"; Nav-Keys 'space' }
+            if (-not (Ac4-WaitFocus @('1B8A', $r[0]) 15)) { throw "copy ${c}: not back in the lobby after the new $($r[3]) (highlight on $(Ac4-Focus))" }
+        }
+    }
 }
 function Ac4-WaitLog([string]$Pattern, [int]$Seconds = 30) {
     $end = (Get-Date).AddSeconds($Seconds)

@@ -18,13 +18,12 @@ if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $env:NAV_COPY) { $env:NAV_COPY = 'startup' }
 . "$root\tools\nav.ps1"
-$script:Build = Test-Build $script:Build   # (tests run it from a fixed folder: tools\test_build.ps1)
 $saved = "$env:USERPROFILE\ac4_test_$env:NAV_COPY"; $mine = "$saved\Armored Core 4"
 $work = "$root\work\startup"; New-Item -ItemType Directory -Force $work | Out-Null
 $link = "$work\game link"   # (another name of the game's folder: the log's says it was the settings file that named it)
 $script:n = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:n++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
-function Look { "$(@(Get-ChildItem "$root\game" -Recurse -File | ForEach-Object { "$($_.FullName) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" }) -join '|')" + "$(@(Get-ChildItem $script:Build -File | ForEach-Object { "$($_.Name) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" }) -join '|')" }
+function Look { "$(@(Get-ChildItem "$root\game" -Recurse -File | ForEach-Object { "$($_.FullName) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" }) -join '|')" + "$(@(Get-ChildItem (Test-Build $script:Build) -File | ForEach-Object { "$($_.Name) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" }) -join '|')" }
 function The-Log { Get-ChildItem "$mine\logs" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 }
 function Lines { $f = The-Log; if (-not $f) { return @() }
     try { $s = New-Object IO.FileStream($f.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)); $r = New-Object IO.StreamReader($s, [Text.Encoding]::UTF8); $t = $r.ReadToEnd(); $r.Dispose(); return @($t -split "`r?`n") } catch { return @() } }
@@ -36,6 +35,7 @@ function Start-Copy([string[]]$Until, [string[]]$More = @(), [int]$Seconds = 60)
     Nav-Stop
     Remove-Item "$mine\logs" -Recurse -Force -ErrorAction SilentlyContinue
     $in = "$root\work\input_$env:NAV_COPY"; New-Item -ItemType Directory -Force $in | Out-Null
+    $script:Build = Test-Build $script:Build   # (tests run it from a fixed folder: tools\test_build.ps1. Asked at every start: the helpers, read in again on the way, name the build's own folder again)
     Start-Turn   # (never two in the same moment: tools\test_build.ps1)
     $script:p = Start-Process "$script:Build\ac4.exe" -WorkingDirectory $script:Build -PassThru -ArgumentList (@("--ac4_test_saved_games=`"$($saved -replace '\\', '/')`"", "--ac4_test_pad=$($slots[0])", "--ac4_test_input=`"$($in -replace '\\', '/')`"") + $More)
     Keep-Log "$mine\logs" $env:NAV_COPY $script:p.Id -Folder   # (a failed test's logs are kept: tools\keep_logs.ps1)

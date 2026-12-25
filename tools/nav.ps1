@@ -171,7 +171,7 @@ function Nav-Mute([int[]]$Ids) {
 # test that held it stops or fails. -InMatch: held only while the logs (the copies') say the game shows no menu, and nothing otherwise:
 # held in a menu, a stick and triggers go through it on their own.
 $script:InMatch = 'state: top=.* focus=0\s*$'   # (what this game's "state:" line says during a match)
-function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$Pattern = '', [int]$Seconds = 180, [switch]$InMatch, [string]$Then = '', [double]$After = 0) {
+function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$Pattern = '', [int]$Seconds = 180, [switch]$InMatch, [string]$Then = '', [double]$After = 0, [long[]]$Behind = @()) {
     $nothing = $State -match '^[0\s]*$'
     if (-not $InMatch -or $nothing) {
         for ($try = 0; $try -lt 30; $try++) {   # (the pads' own program reads the file now and then)
@@ -184,6 +184,7 @@ function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$
     if ($Pattern) { $argv += '-Pattern', "`"$Pattern`"" }
     if ($InMatch) { $argv += '-State', "`"$State`"", '-InMatch', "`"$script:InMatch`"" }
     if ($Then) { $argv += '-Then', "`"$Then`"", '-After', "$After" }   # (a fight: forward, then standing and firing; tools\pads_letgo.ps1)
+    if ($Behind) { $argv += '-Behind', "`"$($Behind -join '|')`"" }   # (the length of each log before this match, when it is not the first in them)
     Start-Process powershell -WindowStyle Hidden -ArgumentList $argv | Out-Null
 }
 # Whether the pads of the folder are really there. (Their slots.txt alone says nothing: pads ended by force leave it, and their numbers are given to another
@@ -286,7 +287,7 @@ function Nav-GameArgs([int]$n) {
 function Nav-Launch([string[]]$GameArgs = @()) {
     Nav-Stop
     Start-Sleep -Milliseconds 500
-    Remove-Item "$script:Root\$script:Game\run.log" -ErrorAction SilentlyContinue
+    Clear-OldLog "$script:Root\$script:Game\run.log"
     # (--ac4_test_saved_games: a folder instead of Windows' Saved Games, tests\ac4_startup_test.ps1: the copy's data and settings are in it)
     if (-not @($GameArgs | Where-Object { $_ -like '--user_data_root=*' -or $_ -like '--ac4_test_saved_games=*' }).Count) {
         # (NAV_KEEP_DATA: a planned restart inside a case, an option kept after a restart: the copy's folder as the last launch left it)

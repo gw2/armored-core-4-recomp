@@ -131,13 +131,7 @@ try {
         Result 'and takes it again: the list is as it was before' (-not $back -and [bool]$on -eq [bool]$wants -and (-not $wants -or $on.players -eq $wants)) "$back; the list has: $($on | ConvertTo-Json -Compress)"
     }
     # --- the map (PARABOLIC GROVE, 7 right of DESERT) and the time (3 MIN, one left of 5): each change asks for OK on every copy ---
-    foreach ($c in @(@('1B90', 'right', 7), @('1B91', 'left', 1))) {
-        Use-Copy 1 $id[1]; $script:Ac4Log = Log-Of 1
-        Go $c[0]; Start-Sleep -Seconds 1
-        foreach ($i in 1..$c[2]) { Nav-Keys $c[1]; Start-Sleep -Milliseconds 500 }
-        Nav-Keys 'space'
-        foreach ($n in $all) { Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n; if (-not (Ac4-WaitFocus @('1') 15)) { throw "copy ${n}: no message about the changed rules (highlight on $(Ac4-Focus))" }; Start-Sleep -Milliseconds 700; Go '1' @('1B8A', '1B90', '1B91') 15 }
-    }
+    Ac4-LobbyRules (@(1) + @($all | Where-Object { $_ -ne 1 })) { param($n) Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n } -Time
     # --- READY on all, START on the host ---
     foreach ($n in $all) { Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n; Go '1B8A'; Start-Sleep -Milliseconds 500; "  copy $n after READY: highlight on $(Ac4-Focus)" }
     Use-Copy 1 $id[1]; $script:Ac4Log = Log-Of 1; Start-Sleep -Seconds 2

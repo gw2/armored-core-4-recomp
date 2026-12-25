@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 229
+$Declared = 230
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -37,13 +37,15 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (41: testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 41) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 41)
+Check 'with no switch every test is listed (43: cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 43) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 43)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'),
                     @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-Fps', 'fps'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-DefaultServer', 'default-server'), @('-Draw', 'draw'), @('-Trade', 'trade'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
     Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
 }
+$l = @(Run-List @('-Cheats'))
+Check '-Cheats picks the matches with a cheating copy and the judging alone' ($l.Count -eq 2 -and $l[0] -match '^cheats\s.*-Server acmp\.duckdns\.org' -and $l[1] -match '^watch\s') ($l -join ' | ')
 $l = @(Run-List @('-TeamMatch'))
 Check '-TeamMatch plays SYSTEM LINK with three copies and with four, and ONLINE with three, four, and four in a TEAM MATCH 8' ($l.Count -eq 5 -and @($l -match '-Online -Server acmp\.duckdns\.org|-Online -Rules 8 -Server acmp\.duckdns\.org').Count -eq 3 -and $l[0] -match '^team-3\s.*-Players 3$' -and $l[1] -match '^team-4\s.*-Players 4$') ($l -join ' | ')
 $l = @(Run-List @('-Online'))
@@ -311,7 +313,9 @@ $missing = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Obje
     $l = @(Get-Content $_.FullName | Where-Object { $_ -notmatch '^\s*#' }); $s = @($l -match 'Start-Process (@launch|\$exe|-FilePath \$exe|"\$script:Build\\ac4\.exe")').Count
     if ($s -and ([regex]::Matches(($l -join "`n"), '(?<!function )\bKeep-Log ').Count -lt $s)) { $_.Name } })
 Check 'every start of the game by a test keeps its log' ($missing.Count -eq 0 -and (Get-Content "$root\tools\nav.ps1" -Raw) -match '(?s)Start-Process @launch -PassThru.*?Keep-Log') "not in $($missing -join ', ')"
-$other = "$root\..\fa_online\tools\keep_logs.ps1"
+# (For Answer's folder on the same branch, when it has one: the two are changed, and merged, together)
+$branch = git -C $root rev-parse --abbrev-ref HEAD; $trees = @(git -C "$root\..\fa_online" worktree list --porcelain 2>$null); $at = [array]::IndexOf($trees, "branch refs/heads/$branch")
+$other = "$(if ($at -ge 2) { $trees[$at - 2] -replace '^worktree ' } else { "$root\..\fa_online" })\tools\keep_logs.ps1"
 Check 'keep_logs.ps1 is the same in both games' (-not (Test-Path $other) -or ((Get-Content $other -Raw) -replace "`r") -eq ((Get-Content "$root\tools\keep_logs.ps1" -Raw) -replace "`r")) $other
 
 # --- every test runs the game from the same fixed folders, so Windows' firewall asks about them once (tools\test_build.ps1, the same in both games) ---
@@ -352,7 +356,8 @@ Remove-Item Env:TEST_GAMES_DIR; if ($wasLogs) { $env:RUN_TESTS_LOGS = $wasLogs }
 Remove-Item $fb -Recurse -Force -ErrorAction SilentlyContinue
 # (and no test is left out: every script that starts the game, or names a build of it, asks for the fixed folder)
 $notFixed = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Object { $_.Name -notin 'test_build.ps1', 'run_tests_selftest.ps1', 'fuzz_build.ps1', 'stack_dump.ps1', 'boot_test.ps1', 'download_timing.ps1', 'stall_test.ps1' } | Where-Object {   # (the builder, a reader of symbols, and three run by hand)
-    $l = @(Get-Content $_.FullName | Where-Object { $_ -notmatch '^\s*#' }); @($l -match 'Start-Process.*(@launch|\$exe\b|\$script:Build)|out\\build\\[^"]*\\ac4\.exe').Count -and -not @($l -match '\bTest-Build ').Count } | ForEach-Object { $_.Name })
+    $l = @(Get-Content $_.FullName | Where-Object { $_ -notmatch '^\s*#' }); (@($l -match 'Start-Process.*(@launch|\$exe\b|\$script:Build)|out\\build\\[^"]*\\ac4\.exe').Count -and -not @($l -match '\bTest-Build ').Count) -or @(for ($i = 0; $i -lt $l.Count; $i++) { if ($l[$i] -match 'Start-Process.*"\$script:Build' -and -not (@($l[[math]::Max(0, $i - 3)..$i]) -match '\bTest-Build ')) { $i } }).Count } | ForEach-Object { $_.Name })
+# (and it asks right before the start: the helpers, read in again, name the build's own folder again)
 Check 'every test that starts the game runs it from the fixed folder' ($notFixed.Count -eq 0) "not in $($notFixed -join ', ')"
 $branchNow = git -C $root rev-parse --abbrev-ref HEAD; $treesNow = @(git -C "$root\..\fa_online" worktree list --porcelain 2>$null); $atNow = [array]::IndexOf($treesNow, "branch refs/heads/$branchNow")
 $otherBuild = "$(if ($atNow -ge 2) { $treesNow[$atNow - 2] -replace '^worktree ' } else { "$root\..\fa_online" })\tools\test_build.ps1"

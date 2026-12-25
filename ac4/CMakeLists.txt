@@ -28,6 +28,7 @@ set(AC4_SOURCES
     src/ac4_control_menu.cpp
     src/ac4_crashlog.cpp
     src/ac4_keys_menu.cpp
+    src/ac4_match_watch.cpp
     src/ac4_menu_patch.cpp
     src/ac4_mouse_look.cpp
     src/ac4_mouse_menu.cpp
@@ -46,6 +47,7 @@ set(AC4_SOURCES
     src/tunnel.cpp
     src/tunnel_core.cpp
     src/match_crypto.cpp
+    src/match_watch.cpp
     src/relay_core.cpp
 )
 
@@ -59,11 +61,11 @@ rexglue_setup_target(ac4 GPU_PLUGINS xenos)
 
 target_compile_definitions(ac4 PRIVATE AC4_RECOMP_VERSION="${AC4_RECOMP_VERSION}")
 
-# Testing: a copy that damages what other players send it (src/ac4_net_fuzz.cpp). Not for playing.
+# Testing: a copy that damages what other players send it (src/ac4_net_fuzz.cpp), or cheats (src/ac4_cheat_test.cpp). Not for playing.
 option(AC4_NET_FUZZ "Build the test of the game's network code in" OFF)
 if(AC4_NET_FUZZ)
-    target_sources(ac4 PRIVATE src/ac4_net_fuzz.cpp)
-    set_property(SOURCE src/ac4_net_checks.cpp APPEND PROPERTY COMPILE_DEFINITIONS AC4_NET_FUZZ)
+    target_sources(ac4 PRIVATE src/ac4_net_fuzz.cpp src/ac4_cheat_test.cpp)
+    set_property(SOURCE src/ac4_net_checks.cpp src/ac4_match_watch.cpp APPEND PROPERTY COMPILE_DEFINITIONS AC4_NET_FUZZ)
 endif()
 
 if(WIN32)
