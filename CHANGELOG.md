@@ -16,6 +16,7 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 
 - The list of matches shows each host's ping to the server, in ms. The host's game measures it when the match is listed and every 20 seconds
   while others can join. A host with an older version of the port is shown with "-".
+- Test: `match-list` (28 results now), through the real menus and the real server. Passed 2026-12-25.
 
 ## Not released yet (branch default-server)
 
