@@ -171,7 +171,7 @@ function Nav-Mute([int[]]$Ids) {
 # test that held it stops or fails. -InMatch: held only while the logs (the copies') say the game shows no menu, and nothing otherwise:
 # held in a menu, a stick and triggers go through it on their own.
 $script:InMatch = 'state: top=.* focus=0\s*$'   # (what this game's "state:" line says during a match)
-function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$Pattern = '', [int]$Seconds = 180, [switch]$InMatch, [string]$Then = '', [double]$After = 0) {
+function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$Pattern = '', [int]$Seconds = 180, [switch]$InMatch, [string]$Then = '', [double]$After = 0, [long[]]$Behind = @()) {
     $nothing = $State -match '^[0\s]*$'
     if (-not $InMatch -or $nothing) {
         for ($try = 0; $try -lt 30; $try++) {   # (the pads' own program reads the file now and then)
@@ -184,14 +184,21 @@ function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$
     if ($Pattern) { $argv += '-Pattern', "`"$Pattern`"" }
     if ($InMatch) { $argv += '-State', "`"$State`"", '-InMatch', "`"$script:InMatch`"" }
     if ($Then) { $argv += '-Then', "`"$Then`"", '-After', "$After" }   # (a fight: forward, then standing and firing; tools\pads_letgo.ps1)
+    if ($Behind) { $argv += '-Behind', "`"$($Behind -join '|')`"" }   # (the length of each log before this match, when it is not the first in them)
     Start-Process powershell -WindowStyle Hidden -ArgumentList $argv | Out-Null
+}
+# Whether the pads of the folder are really there. (Their slots.txt alone says nothing: pads ended by force leave it, and their numbers are given to another
+# test's pads: two copies then listened to one controller, 2026-12-25)
+function Nav-PadsAlive {
+    if (-not (Test-Path "$script:PadsDir\slots.txt")) { return $false }
+    return [bool]@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine -match 'pads\.ps1"' -and $_.CommandLine.Contains("-Dir `"$script:PadsDir`"") }).Count
 }
 function Nav-PadConnect {
     if ($env:NAV_PAD) { $script:Pad = 'pads'; return }
     if ($script:Pad) { return }
     if (Nav-PadServerAlive) { $script:Pad = 'server'; return }
     # (a script that made no pads of its own, as the menu scripts run by hand: one private controller, until the script ends)
-    if (-not (Test-Path "$script:PadsDir\slots.txt")) { Nav-PadsStart 1 | Out-Null }
+    if (-not (Nav-PadsAlive)) { Nav-PadsStart 1 | Out-Null }
     $env:NAV_PAD = '1'; $script:Pad = 'pads'
 }
 function Nav-PadDisconnect {
@@ -276,10 +283,11 @@ function Nav-GameArgs([int]$n) {
     @($set -split '\s+' | Where-Object { $_ })
 }
 . "$PSScriptRoot\keep_logs.ps1"
+. "$PSScriptRoot\test_build.ps1"
 function Nav-Launch([string[]]$GameArgs = @()) {
     Nav-Stop
     Start-Sleep -Milliseconds 500
-    Remove-Item "$script:Root\$script:Game\run.log" -ErrorAction SilentlyContinue
+    Clear-OldLog "$script:Root\$script:Game\run.log"
     # (--ac4_test_saved_games: a folder instead of Windows' Saved Games, tests\ac4_startup_test.ps1: the copy's data and settings are in it)
     if (-not @($GameArgs | Where-Object { $_ -like '--user_data_root=*' -or $_ -like '--ac4_test_saved_games=*' }).Count) {
         # (NAV_KEEP_DATA: a planned restart inside a case, an option kept after a restart: the copy's folder as the last launch left it)
@@ -307,8 +315,10 @@ function Nav-Launch([string[]]$GameArgs = @()) {
         Nav-PadConnect
         $GameArgs = @($GameArgs) + "--ac4_test_pad=$(Get-Content "$script:PadsDir\slots.txt" | Select-Object -First 1)"
     }
+    $script:Build = Test-Build $script:Build   # (tests run it from a fixed folder: tools\test_build.ps1)
     $launch = @{ FilePath = "$script:Build\$script:Game.exe"; WorkingDirectory = $script:Build }
     if ($GameArgs.Count) { $launch.ArgumentList = $GameArgs }
+    Start-Turn   # (never two in the same moment: tools\test_build.ps1)
     $game = Start-Process @launch -PassThru
     # (a failed test's logs are kept: tools\keep_logs.ps1. Its log is the one named here, or else the game's own in the copy's data folder)
     $named = { param($o) $a = @($GameArgs | Where-Object { $_ -like "$o=*" }) | Select-Object -Last 1; if ($a) { ($a -replace '^[^=]*=', '').Trim('"') -replace '/', '\' } }

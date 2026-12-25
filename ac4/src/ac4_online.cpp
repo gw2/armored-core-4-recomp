@@ -58,7 +58,9 @@
 #include "ac4_hooks.h"
 #include "ac4_keep_registers.h"
 #include "ac4_keyboard.h"
+#include "ac4_match_watch.h"
 #include "ac4_mouse_menu.h"
+#include "match_watch.h"
 #include "ac4_userdata.h"
 #include "server_http.h"
 #include "tunnel.h"
@@ -229,7 +231,9 @@ std::string Trim(std::string s) {
 
 std::atomic<bool> g_ranked{false};   // the match this copy hosts or enters is one the server made (RANKED MATCH)
 std::atomic<int> g_ranked_pilots{2}; // for how many
-std::atomic<int> g_notice{0};        // to be said once the player is in the lobby (1: the ranked match is over; 2: the others are gone)
+std::atomic<int> g_notice{0};        // to be said once the player is in the lobby (1: the ranked match is over; 2: the others are gone; 3: only g_not_counted)
+std::mutex g_not_counted_mutex;
+std::string g_not_counted;           // ... and before it: why the last match does not count (cheating was seen)
 std::string g_ticket;                // hosting a ranked match: this copy's ticket for it (g_mutex)
 std::atomic<bool> g_trade{false};    // the form and the list are TRADE's, and the room hosted is a trade
 std::atomic<bool> g_quick{false};    // the search is QUICK MATCH (the first match) and not CUSTOM MATCH (a list)
@@ -395,7 +399,19 @@ struct MatchResult {
   uint32_t seconds = 0, ap = 0, kills = 0, deaths = 0, players = 2, shots = 0;
   std::vector<std::string> parts;
   std::vector<std::pair<std::string, uint32_t>> others;  // the other pilots as this copy saw them: outcome, AP left (empty: one of them has no result)
+  Ac4Watched watched;                                    // cheating this copy saw
 };
+// The player is told, in the lobby, that the match does not count, and what was seen. `own`: in this copy's own game, by the others'.
+void SayNotCounted(const std::string& cheat, bool own) {
+  const std::string what = match_watch::InWords(cheat);
+  if (what.empty()) return;
+  {
+    std::lock_guard<std::mutex> lock(g_not_counted_mutex);
+    g_not_counted = std::string("This match does not count: cheating was seen.\n") + (own ? "By your game, the others say: " : "By another pilot's game: ") + what + ".";
+  }
+  int none = 0;
+  g_notice.compare_exchange_strong(none, 3);
+}
 void ReportResult(const MatchResult& mine) {
   std::string server, key, id;
   {
@@ -418,10 +434,21 @@ void ReportResult(const MatchResult& mine) {
   for (size_t i = 0; i < mine.parts.size() && i < 40; ++i) body += (i ? ", " : "") + quoted(mine.parts[i]);
   body += "]";
   for (size_t i = 0; i < mine.others.size(); ++i) body += (i ? ", [\"" : ", \"others\": [[\"") + mine.others[i].first + "\", " + std::to_string(mine.others[i].second) + "]";
-  body += mine.others.empty() ? "}" : "]}";
+  if (!mine.others.empty()) body += "]";
+  if (mine.watched.place >= 0) body += ", \"place\": " + std::to_string(mine.watched.place);
+  for (size_t i = 0; i < mine.watched.caught.size(); ++i)
+    body += (i ? ", [" : ", \"caught\": [[") + std::to_string(mine.watched.caught[i].first) + ", \"" + mine.watched.caught[i].second + "\"]";
+  body += mine.watched.caught.empty() ? "}" : "]}";
   std::thread([server, key, id, outcome = mine.outcome, body]() {
-    const HttpReply r = Http("POST", server, "/v1/matches/" + id + "/result", key, body);
-    REXLOG_INFO("[ac4] online: result {} reported for match {}: status {} {}", outcome, id, r.status, r.body);
+    // (the server asks a game to say it again while the others' reports are not in, so that everybody hears how the match was counted)
+    for (int i = 0; i < 6; ++i) {
+      if (i) std::this_thread::sleep_for(std::chrono::seconds(4));
+      const HttpReply r = Http("POST", server, "/v1/matches/" + id + "/result", key, body);
+      if (i) REXLOG_INFO("[ac4] online: the server asked again about match {}: status {} {}", id, r.status, r.body);
+      else REXLOG_INFO("[ac4] online: result {} reported for match {}: status {} {}", outcome, id, r.status, r.body);
+      if (const std::string cheat = JsonValue(r.body, "caught"); !cheat.empty()) SayNotCounted(cheat, JsonValue(r.body, "who") == "you");
+      if (r.status != 200 || JsonValue(r.body, "again").empty()) break;
+    }
   }).detach();
 }
 
@@ -1200,6 +1227,7 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
   for (const auto& [outcome, ap] : result.others) seen += fmt::format("{}{} {}", seen.empty() ? "" : ", ", outcome, ap);
   REXLOG_INFO("[ac4] match over: the others: {}", seen.empty() ? "not all have a result" : seen);
   WhatWasFlown(ctx, base, match, slot, &result);
+  result.watched = Ac4WatchOver(base, results, match, slot);
   std::string parts;
   for (const std::string& one : result.parts) parts += (parts.empty() ? "" : ", ") + one;
   REXLOG_INFO("[ac4] {}: slot {} of {}: {}, AP {}, {} destroyed, {} s", online ? "online: match over" : "match over (SYSTEM LINK or split screen: nothing reported)",
@@ -1228,6 +1256,7 @@ REX_HOOK_RAW(sub_824BED28) {
     g_battle_pilots = players;
     g_battle_at = now;
   }
+  Ac4WatchMatch(ctx, base, scene);
   if (!REXCVAR_GET(ac4_log_state)) return;
   const Ac4KeepRegisters keep(ctx);
   std::string line;
@@ -1794,13 +1823,24 @@ static void SayNotice(uint8_t* base, uint32_t scene) {
   }
   if (Load32(base, scene + kPageWord) != kLobbyPage || Load32(base, scene + kSystemLinkFlag) != 0) return;
   const int what = g_notice.exchange(0);
+  std::string not_counted;
+  {
+    std::lock_guard<std::mutex> lock(g_not_counted_mutex);
+    not_counted.swap(g_not_counted);
+  }
   Ac4ListScreen screen;
-  screen.title = "RANKED MATCH";
+  screen.title = g_ranked.load() ? "RANKED MATCH" : "MATCH NOT COUNTED";
   screen.refresh = false;
-  screen.nothing = what == 1 ? "This match is over. For the next one, leave the lobby and choose RANKED MATCH again."
-                             : "Your opponents are gone. Leave the lobby and choose RANKED MATCH again.";
-  REXLOG_INFO("[ac4] online: ranked: {}", screen.nothing);
-  if (!Ac4ListRequest(std::move(screen), [](int) {})) g_notice = what;
+  screen.nothing = what == 1   ? "This match is over. For the next one, leave the lobby and choose RANKED MATCH again."
+                   : what == 2 ? "Your opponents are gone. Leave the lobby and choose RANKED MATCH again."
+                               : "";
+  if (!not_counted.empty()) screen.nothing = not_counted + (screen.nothing.empty() ? "" : "\n" + screen.nothing);
+  if (screen.nothing.empty()) return;
+  REXLOG_INFO("[ac4] online: told the player: {}", screen.nothing);
+  if (Ac4ListRequest(std::move(screen), [](int) {})) return;
+  std::lock_guard<std::mutex> lock(g_not_counted_mutex);
+  g_not_counted = not_counted;
+  g_notice = what;
 }
 
 // ---- TRADE ----

@@ -51,6 +51,7 @@ if ($Worker) {   # --- one copy's way to ONLINE's menu, all copies at the same t
 $script:results = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_pad.ps1"
+$exe = "$(Test-Build (Split-Path $exe))\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 $all = 1..$Players; $id = @{}
 $work = "$root\work\ranked"; New-Item -ItemType Directory -Force $work | Out-Null
 function On-Copy([int]$n) { Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n }
@@ -84,6 +85,7 @@ try {
     foreach ($n in $all) {
         $dir = Nav-TestData -Copy "$crew$n"; Remove-Item (Log-Of $n) -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Force "$root\work\input_$crew$n" | Out-Null
+        Start-Turn   # (never two in the same moment: tools\test_build.ps1)
         $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=127.0.0.$n",
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_$crew$n" -replace '\\', '/')`"") + $(
@@ -113,13 +115,7 @@ try {
     Result 'the room is on nobody else''s list' ($room -and -not $public.Count) "room '$room'"
     if ($in.Count -ne $Players) { throw 'not everybody is in the lobby' }
     # --- the map (PARABOLIC GROVE, 7 right of DESERT) and the time (3 MIN, one left of 5): each change asks for OK on every copy ---
-    foreach ($c in @(@('1B90', 'right', 7), @('1B91', 'left', 1))) {
-        Use-Copy $hostCopy $id[$hostCopy]; $script:Ac4Log = Log-Of $hostCopy
-        Go $c[0]; Start-Sleep -Seconds 1
-        foreach ($i in 1..$c[2]) { Nav-Keys $c[1]; Start-Sleep -Milliseconds 500 }
-        Nav-Keys 'space'
-        foreach ($n in $all) { Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n; if (-not (Ac4-WaitFocus @('1') 15)) { throw "copy ${n}: no message about the changed rules (highlight on $(Ac4-Focus))" }; Start-Sleep -Milliseconds 700; Go '1' @('1B8A', '1B90', '1B91') 15 }
-    }
+    Ac4-LobbyRules (@($hostCopy) + @($all | Where-Object { $_ -ne $hostCopy })) { param($n) Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n } -Time
     # --- READY on all, START on the host ---
     foreach ($n in $all) { On-Copy $n; Go '1B8A'; Start-Sleep -Milliseconds 500; "  copy $n after READY: highlight on $(Ac4-Focus)" }
     On-Copy $hostCopy; Start-Sleep -Seconds 2; Nav-Keys 'space'

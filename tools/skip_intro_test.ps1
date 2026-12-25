@@ -23,7 +23,7 @@ if ($Part) { $env:NAV_COPY = $Part }   # (one copy, named as its folder, ac4_tes
 $dir = "$root\work\skip_intro"
 New-Item -ItemType Directory -Force $dir | Out-Null
 $out = "$root\work\skip_intro_test$(if ($Part) { "_$Part" }).txt"
-$exe = "$script:Build\ac4.exe"
+$script:Build = Test-Build $script:Build; $exe = "$script:Build\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 
 function Read-Log([string]$path) {
     if (-not (Test-Path $path)) { return @() }
@@ -50,6 +50,7 @@ foreach ($k in $copies.Keys) {
     Remove-Item $log -ErrorAction SilentlyContinue
     Remove-Item "$dir\$k*.png" -ErrorAction SilentlyContinue
     $argv = @("--log_file=`"$($log -replace '\\', '/')`"", '--log_level=debug', '--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', "--user_data_root=$(Nav-TestData -Copy $k)") + $copies[$k]   # (each copy its own folder, never the player's: tools\nav.ps1)
+    Start-Turn   # (never two in the same moment: tools\test_build.ps1)
     $procs[$k] = Start-Process -FilePath $exe -WorkingDirectory $script:Build -ArgumentList $argv -PassThru
     Keep-Log $log $k $procs[$k].Id   # (a failed test's logs are kept: tools\keep_logs.ps1)
 }

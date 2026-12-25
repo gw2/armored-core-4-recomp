@@ -38,6 +38,8 @@
 #                 Only when asked for, not with -All: it builds everything, on all processors, which would slow the game tests beside it
 #     -Fuzz       damaged online data, from the inside: two copies of the test's own build (tools\fuzz_build.ps1, never the one for
 #                 playing) through ONLINE and the matchmaking server, B damaging what it receives, 3 matches (tests\ac4_fuzz_test.ps1)
+#     -Cheats     cheating in a match is seen: two copies of the test's own build through ONLINE and the matchmaking server, one of them
+#                 cheating, a match for each cheat in one room (tests\ac4_cheat_test.ps1; -Cheat ap,speed: only these); and the judging alone, without the game (tools\test_watch.bat)
 #     -Tunnel     ONLINE's protocol (tools\test_tunnel.bat)
 #     -Https      the HTTPS client (tools\test_https.bat)
 #     -Server     the matchmaking server's own tests (python -I server\test_server.py, test_relay.py, test_https_keeper.py)
@@ -67,8 +69,8 @@
 #
 # Every game copy these tests start listens to a private controller of its own (tools\pads.ps1, --ac4_test_pad; Windows has none), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
-param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$Display, [switch]$Fps, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$DefaultServer, [switch]$TeamMatch, [switch]$Ranked, [switch]$Trade, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
-      [switch]$Https, [switch]$Server, [switch]$BadData, [switch]$Hostile, [switch]$All, [string]$Only = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
+param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$DefaultServer, [switch]$Display, [switch]$Fps, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Ranked, [switch]$Trade, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Cheats, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
+      [switch]$Https, [switch]$Server, [switch]$BadData, [switch]$Hostile, [switch]$All, [string]$Only = '', [string]$Cheat = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [string]$GameArgs = '', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
 $env:NAV_GAME_ARGS = $GameArgs   # (the queue hands NAV_ settings on to each test: tools\mp2.ps1, tests\ac4_team_match_test.ps1)
@@ -162,6 +164,8 @@ $tests = @(
     @{ Name = 'samesave-online'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Server', $ServerName); Pass = $passLines; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
     # (two copies of the test's own build, tools\fuzz_build.ps1, made or brought up to date first; B damages what it receives)
     @{ Name = 'fuzz'; Row = 'Network code'; On = $Fuzz; File = 'tests\ac4_fuzz_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_fuzz_test.ps1' } }
+    @{ Name = 'cheats'; Row = 'Network code'; On = $Cheats; File = 'tests\ac4_cheat_test.ps1'; Args = @($(if ($Cheat) { '-Cheats', $Cheat }) + @('-Server', $ServerName)); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_cheat_test.ps1' $(if ($Cheat) { '-Cheats', $Cheat } else { @() }) } }
+    @{ Name = 'watch'; Row = 'Network code'; On = $Cheats; File = 'tools\test_watch.bat'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tools\test_watch.bat' } }
     @{ Name = 'tunnel'; Row = 'Network code'; On = $Tunnel; File = 'tools\test_tunnel.bat'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tools\test_tunnel.bat' } }
     @{ Name = 'https'; Row = 'Network code'; On = $Https; File = 'tools\test_https.bat'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'tools\test_https.bat' } }
     @{ Name = 'server'; Row = 'Server'; On = $Server; File = 'server\test_server.py'; Args = @(); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_server.py' } }

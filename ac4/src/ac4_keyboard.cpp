@@ -943,7 +943,15 @@ class KeyboardOverlay : public rex::ui::ImGuiDialog {
         const ImVec2 ws = font.CalcTextSizeA(fs, 1e9f, 0.0f, e.right.c_str());
         font.Draw(dl, fs, ImVec2(rect.second.x - 20 * sc - ws.x, ty), white, e.right.c_str());
       }
-      if (!ses.rows()) font.Draw(dl, 22.0f * sc, P(262, 232), grey, ses.is_board ? (ses.note.empty() ? "No results are on the server yet. REFRESH to look again." : ses.note.c_str()) : ses.list.nothing.c_str());
+      if (!ses.rows()) {
+        const std::string text = !ses.is_board ? ses.list.nothing : ses.note.empty() ? "No results are on the server yet. REFRESH to look again." : ses.note;
+        float y = 232;
+        for (size_t at = 0; at <= text.size(); y += 34) {
+          const size_t end = std::min(text.find('\n', at), text.size());
+          font.Draw(dl, 22.0f * sc, P(262, y), grey, text.substr(at, end - at).c_str());
+          at = end + 1;
+        }
+      }
       if (ses.list_top > 0) font.Draw(dl, 18.0f * sc, P(1010, 200), grey, "^");
       if (ses.list_top + kVisible < int(ses.rows())) font.Draw(dl, 18.0f * sc, P(1010, btn_y - 22), grey, "v");
       for (int c = 0; c < 3; ++c) {

@@ -12,6 +12,17 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch match-cheat-check)
+
+- ONLINE, cheat detection inside the match: each game watches what the others' games say of their ACs. It sees AP above what the AC has or
+  going up, hits that take no AP (matches of two), a speed no AC reaches, a game that runs too fast, a false result from the host, tuning
+  above the limit, and blade hits from far away. The match then does not count for anybody in it, its players are told why, and the
+  server writes it down (`server/ac4_admin.py caught`). Nobody is banned by it.
+- It does not see aiming aids, endless energy, small changes, shields in matches of more than two pilots, or forbidden parts.
+- Test: `cheats` (new), two copies through the real menus and the real server: a match for each of seven cheats in one room, each noticed, told to
+  both players and written down, and not counted. Passed 2026-12-25 with every ONLINE, SYSTEM LINK and damaged-data test; honest matches
+  accuse nobody.
+
 ## Not released yet (branch default-server)
 
 - ONLINE starts with a server: acmp.duckdns.org, the server for everybody, is on every form that asks for one, and LEADERBOARDS shows its ranking,

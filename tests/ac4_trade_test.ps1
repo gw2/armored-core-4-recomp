@@ -39,6 +39,7 @@ if ($Worker) {   # --- one copy's way to the ONLINE menu, both at the same time
 $script:results = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_pad.ps1"
+$exe = "$(Test-Build (Split-Path $exe))\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 $all = 1, 2; $id = @{}
 $gives = @{ 1 = 'FROM ONE', 'ONE AGAIN'; 2 = 'FROM TWO', 'TWO AGAIN' }   # (the schematics each copy trades: from the menu, from the lobby)
 $work = "$root\work\trade"; New-Item -ItemType Directory -Force $work | Out-Null
@@ -99,6 +100,7 @@ try {
         foreach ($k in 0, 1) { $at = 8 + 0x1EB0 * $k; [Array]::Clear($bytes, $at, 48); $letters = [Text.Encoding]::BigEndianUnicode.GetBytes($gives[$n][$k]); [Array]::Copy($letters, 0, $bytes, $at, $letters.Length) }
         [IO.File]::WriteAllBytes($file, $bytes)
         New-Item -ItemType Directory -Force "$root\work\input_trade$n", "$env:USERPROFILE\ac4_team_online\$n" | Out-Null
+        Start-Turn   # (never two in the same moment: tools\test_build.ps1)
         $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList '--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=127.0.0.$n",
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_trade$n" -replace '\\', '/')`"",
