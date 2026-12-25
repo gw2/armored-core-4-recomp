@@ -72,8 +72,10 @@ F10 quits. F11 switches between fullscreen and a window.
 There is no Xbox Live. MULTIPLAYER's online button is **ONLINE**, and every
 ONLINE match goes through a matchmaking server.
 
-- Under QUICK MATCH or CUSTOM MATCH the form asks for the **SERVER**: its name
-  (mygame.duckdns.org) or its IP address. CREATE MATCH asks for the SERVER and the
+- Under QUICK MATCH or CUSTOM MATCH the form asks for the **SERVER**. It starts
+  with acmp.duckdns.org, the server for everybody, so there is nothing to type.
+  For another one, type its name (mygame.duckdns.org) or its IP address, or
+  choose it in SERVER LIST: the game keeps it from then on. CREATE MATCH asks for the SERVER and the
   PORT this PC listens on; the match is always listed on the server.
 - **RANKED MATCH:** choose 1 VS 1, 4 PILOTS or 8 PILOTS, and the server looks for
   opponents of about your rating. Everybody is then taken into the lobby. Only
@@ -89,7 +91,7 @@ ONLINE match goes through a matchmaking server.
   empty, there is no list.
 - **Nobody who plays has to forward a port:** the server brings the players
   together, and passes the match on itself where their routers do not let them
-  reach each other. Someone has to run the server ([how](server/README.md)); one
+  reach each other. Anyone can run a server of their own ([how](server/README.md)); one
   server also does for the Armored Core: For Answer port. The game speaks HTTPS
   with it and nothing else. A server that made its own certificate shows its
   fingerprint the first time: compare it with the one its host gives you, and
