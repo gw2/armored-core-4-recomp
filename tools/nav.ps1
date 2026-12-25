@@ -317,6 +317,7 @@ function Nav-Launch([string[]]$GameArgs = @()) {
     $script:Build = Test-Build $script:Build   # (tests run it from a fixed folder: tools\test_build.ps1)
     $launch = @{ FilePath = "$script:Build\$script:Game.exe"; WorkingDirectory = $script:Build }
     if ($GameArgs.Count) { $launch.ArgumentList = $GameArgs }
+    Start-Turn   # (never two in the same moment: tools\test_build.ps1)
     $game = Start-Process @launch -PassThru
     # (a failed test's logs are kept: tools\keep_logs.ps1. Its log is the one named here, or else the game's own in the copy's data folder)
     $named = { param($o) $a = @($GameArgs | Where-Object { $_ -like "$o=*" }) | Select-Object -Last 1; if ($a) { ($a -replace '^[^=]*=', '').Trim('"') -replace '/', '\' } }
