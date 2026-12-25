@@ -70,8 +70,8 @@ REXCVAR_DEFINE_INT32(ac4_native_board_fake, 0, "AC4", "Test: pad the native boar
 REXCVAR_DEFINE_BOOL(ac4_native_board, true, "AC4", "LEADERBOARDS shows the game's own ranking scene (fed by our server); false: our own list (with the pilot page)");
 REXCVAR_DEFINE_INT32(ac4_debug_page, -1, "AC4", "Testing: once the MULTIPLAYER menu is up, ask the game's match-select scene for this page (1 = the Xbox Live submenu); -1: off");
 REXCVAR_DEFINE_INT32(ac4_online_port, 0, "AC4", "ONLINE: the port the form starts with / testing: used when ac4_online_ask is false (0: 5003)");
-REXCVAR_DEFINE_STRING(ac4_online_server, "", "AC4", "ONLINE: the matchmaking server the form starts with (a name or an IP address, asked over HTTPS; :port if it is not 443; #fingerprint for a server with a certificate of its own); testing: with ac4_online_ask=false it is used at once");
-REXCVAR_DEFINE_STRING(ac4_online_directory, "acmp.duckdns.org", "AC4", "ONLINE: where SERVER LIST comes from: the server that keeps the list of matchmaking servers (empty: no list)");
+REXCVAR_DEFINE_STRING(ac4_online_server, "", "AC4", "ONLINE: the matchmaking server the form starts with (a name or an IP address, asked over HTTPS; :port if it is not 443; #fingerprint for a server with a certificate of its own; empty: the last one used, at first the server for everybody); testing: with ac4_online_ask=false it is used at once");
+REXCVAR_DEFINE_STRING(ac4_online_directory, server_http::kCentral, "AC4", "ONLINE: where SERVER LIST comes from: the server that keeps the list of matchmaking servers (empty: no list)");
 REXCVAR_DEFINE_STRING(ac4_online_name, "Pilot", "AC4", "ONLINE: the name the matchmaking server knows this player by");
 REXCVAR_DEFINE_STRING(ac4_online_dir, "", "AC4", "Testing: keep online.txt and online_key.txt in this folder instead of next to the saves (two copies on one PC)");
 REXCVAR_DEFINE_BOOL(ac4_online_direct, true, "AC4",
@@ -183,7 +183,7 @@ std::filesystem::path HostFile() {
   const auto root = OnlineDir();
   return root.empty() ? std::filesystem::path() : root / "online.txt";
 }
-// What the form starts with: the last server and port.
+// What the form starts with: the last server and port. A player who has not chosen a server yet has the one for everybody.
 Ac4ConnectResult LoadLast() {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (!g_last_loaded) {
@@ -202,6 +202,7 @@ Ac4ConnectResult LoadLast() {
     }
   }
   Ac4ConnectResult r = g_last;
+  if (r.server.empty()) r.server = server_http::kCentral;
   r.error.clear();
   return r;
 }

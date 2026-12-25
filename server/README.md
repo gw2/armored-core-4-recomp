@@ -174,7 +174,8 @@ Be sure who is asking before you give out a new key: whoever has it is that pilo
 
 ## Pointing the game at it
 
-In MULTIPLAYER, ONLINE, choose the matchmaking server and type its address:
+The games start with acmp.duckdns.org, the server for everybody. For yours, players choose it in SERVER LIST on any form of MULTIPLAYER,
+ONLINE that asks for a server, or type its address there:
 
 - `mygame.duckdns.org`, or the server's public IP address. `https://` and port 443 need not be typed.
 - `192.168.1.20:8444#<fingerprint>` for a self-signed certificate, or without the `#` part to be shown the fingerprint and asked.
