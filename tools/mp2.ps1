@@ -132,10 +132,12 @@ $extraA += "--ac4_test_pad=$($slots[0])"; $extraB += "--ac4_test_pad=$($slots[1]
 foreach ($c in 'a', 'b') { New-Item -ItemType Directory -Force "$root\work\input_mp2$c" | Out-Null }
 $extraA += "--ac4_test_input=`"$($root -replace '\\', '/')/work/input_mp2a`""; $extraB += "--ac4_test_input=`"$($root -replace '\\', '/')/work/input_mp2b`""
 if (-not $DefaultA) { $extraA += "--log_file=`"$($root -replace '\\','/')/ac4/run.log`"", '--log_level=debug' }   # (on the player's own settings the log would be with the saves)
+Start-Turn   # (never two in the same moment: tools\test_build.ps1)
 $a = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + "--ac4_net_ip=$ipA" + $extraA)
 # -ViaB a.b.c.d:port: B's UDP for the matchmaking server goes there instead (tests\tunnel\path_proxy.py: somebody on the way;
 # the test setting AC_TEST_SERVER_VIA, read by tunnel.cpp, for B only; with --ac4_online_direct=false in -GameArgs)
 if ($ViaB) { $env:AC_TEST_SERVER_VIA = $ViaB }
+Start-Turn   # (never two in the same moment: tools\test_build.ps1)
 $b = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru -ArgumentList ($common + "--user_data_root=$user/ac4_prof_b", "--log_file=$user/ac4_prof_b/b.log", '--log_level=debug', '--gpu_plugin=xenos', '--input_backend=xinput', '--video_mode_width=1280', '--video_mode_height=720', "--ac4_net_ip=$ipB" + $(if (-not ($Lan -or $Online)) { '--ac4_xuid_offset=1' }) + $extraB)
 Remove-Item Env:AC_TEST_SERVER_VIA -ErrorAction SilentlyContinue
 Keep-Log $(if ($DefaultA) { "$env:USERPROFILE\ac4_prof_a\a.log" } else { "$root\ac4\run.log" }) 'A' $a.Id; Keep-Log "$env:USERPROFILE\ac4_prof_b\b.log" 'B' $b.Id   # (a failed test's logs are kept: tools\keep_logs.ps1)

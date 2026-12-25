@@ -36,6 +36,7 @@ function Start-Copy([string[]]$Until, [string[]]$More = @(), [int]$Seconds = 60)
     Nav-Stop
     Remove-Item "$mine\logs" -Recurse -Force -ErrorAction SilentlyContinue
     $in = "$root\work\input_$env:NAV_COPY"; New-Item -ItemType Directory -Force $in | Out-Null
+    Start-Turn   # (never two in the same moment: tools\test_build.ps1)
     $script:p = Start-Process "$script:Build\ac4.exe" -WorkingDirectory $script:Build -PassThru -ArgumentList (@("--ac4_test_saved_games=`"$($saved -replace '\\', '/')`"", "--ac4_test_pad=$($slots[0])", "--ac4_test_input=`"$($in -replace '\\', '/')`"") + $More)
     Keep-Log "$mine\logs" $env:NAV_COPY $script:p.Id -Folder   # (a failed test's logs are kept: tools\keep_logs.ps1)
     Nav-Mute $script:p.Id; Nav-PlaceOnce $script:p.Id

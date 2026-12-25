@@ -100,6 +100,7 @@ try {
         foreach ($k in 0, 1) { $at = 8 + 0x1EB0 * $k; [Array]::Clear($bytes, $at, 48); $letters = [Text.Encoding]::BigEndianUnicode.GetBytes($gives[$n][$k]); [Array]::Copy($letters, 0, $bytes, $at, $letters.Length) }
         [IO.File]::WriteAllBytes($file, $bytes)
         New-Item -ItemType Directory -Force "$root\work\input_trade$n", "$env:USERPROFILE\ac4_team_online\$n" | Out-Null
+        Start-Turn   # (never two in the same moment: tools\test_build.ps1)
         $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList '--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=127.0.0.$n",
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_trade$n" -replace '\\', '/')`"",

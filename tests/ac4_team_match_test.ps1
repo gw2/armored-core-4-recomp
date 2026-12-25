@@ -62,6 +62,7 @@ try {
     foreach ($n in $all) {
         $dir = Nav-TestData -Copy "team$n"; Remove-Item (Log-Of $n) -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Force "$root\work\input_team$n" | Out-Null
+        Start-Turn   # (never two in the same moment: tools\test_build.ps1)
         $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=$(if ($Online) { "127.0.0.$n" } else { "10.250.0.$n" })",
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_team$n" -replace '\\', '/')`"") + $(if ($Online) {
