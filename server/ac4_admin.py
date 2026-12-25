@@ -5,11 +5,14 @@
 
   pilots [text]              the pilots whose name has the text in it (all, without one)
   results <pilot>            the pilot's last matches, with their ids
+  caught [pilot]             who was seen cheating by the other pilots' games, and by how many of them (with a pilot: match by match)
   ban <pilot>                the pilot can no longer use the server, and is off the leaderboards
   unban <pilot>              undoes that
   remove-result <match id>   takes a match back: every pilot's totals, statistics and rating are as if it had not been counted
   new-key <pilot>            gives the pilot a new key, shown once; the old one no longer works
   test-pilot <pilot> on|off  ranked matches count although the pilots are on one address, if all of them are marked like this
+
+One pilot's word that another cheated proves little: their own game may be the changed one. Several pilots who say the same do.
 
 A pilot is named by the name (put it in quotes if it has a space) or by the id that `pilots` shows.
 """
@@ -44,6 +47,16 @@ class Admin:
         return [dict(zip(("id", "at", "game", "opponent", "outcome", "seconds", "ap", "board", "change"), r)) for r in self.db.execute(
             "SELECT match_id,at,game,opponent,outcome,seconds,ap,board,change FROM history WHERE player_id=? ORDER BY at DESC, rowid DESC LIMIT ?",
             (self.pilot(who)[0], most))]
+
+    def caught(self, who=None):
+        """Of everybody who was seen cheating, who most pilots say it of first: {id, name, banned, matches, seen_by (how many), cheats, last}.
+        Of one pilot, each time: {match, at, game, cheat, seen_by (the name)}."""
+        if who:
+            return [dict(match=m, at=t, game=g, cheat=c, seen_by=n) for m, t, g, c, n in self.db.execute(
+                "SELECT match_id,at,caught.game,cheat,name FROM caught LEFT JOIN players ON players.id=seen_by WHERE player_id=? ORDER BY at DESC, cheat", (self.pilot(who)[0],))]
+        return [dict(id=i, name=n or "(not known who)", banned=bool(b), matches=m, seen_by=s, cheats=sorted(c.split(",")), last=t) for i, n, b, m, s, c, t in self.db.execute(
+            "SELECT player_id,name,banned,COUNT(DISTINCT match_id),COUNT(DISTINCT seen_by) s,GROUP_CONCAT(DISTINCT cheat),MAX(at) t FROM caught "
+            "LEFT JOIN players ON players.id=player_id GROUP BY player_id ORDER BY s DESC, t DESC")]
 
     def ban(self, who, banned=True):
         pid, name = self.pilot(who)
@@ -111,6 +124,7 @@ def main(argv=None):
     sub.add_parser("pilots").add_argument("text", nargs="?", default="")
     for c in ("results", "ban", "unban", "new-key"):
         sub.add_parser(c).add_argument("pilot")
+    sub.add_parser("caught").add_argument("pilot", nargs="?")
     sub.add_parser("remove-result").add_argument("match")
     t = sub.add_parser("test-pilot")
     t.add_argument("pilot")
@@ -125,6 +139,13 @@ def main(argv=None):
             for r in admin.results(a.pilot):
                 rated = "%s, rating %+d" % (r["board"], r["change"]) if r["board"] else "not rated" if r["change"] is not None else "from before results could be taken back"
                 print("%-16s  %s  %-4s  %-4s  against %s, %d s, %d AP left, %s" % (r["id"], when(r["at"]), r["game"], r["outcome"], r["opponent"], r["seconds"], r["ap"], rated))
+        elif a.command == "caught" and a.pilot:
+            for c in admin.caught(a.pilot):
+                print("%-16s  %s  %-4s  %-8s  seen by %s" % (c["match"], when(c["at"]), c["game"], c["cheat"], c["seen_by"]))
+        elif a.command == "caught":
+            for c in admin.caught():
+                print("%-12s  %-24s  in %d matches, seen by %d pilots: %s, last %s%s" % (c["id"], c["name"], c["matches"], c["seen_by"], ", ".join(c["cheats"]), when(c["last"]),
+                                                                                          "  BANNED" if c["banned"] else ""))
         elif a.command in ("ban", "unban"):
             name = admin.ban(a.pilot, a.command == "ban")
             print("%s is banned: every request is refused, and the leaderboards leave the pilot out" % name if a.command == "ban" else "%s is not banned any more" % name)

@@ -146,6 +146,11 @@ The server protects itself and its players with a few fixed limits:
 - A ranked match between pilots on one address is not rated. It still counts in their statistics.
 - The first 3 ranked matches against the same opponent within 24 hours change the rating in full, the 4th by half, the 5th by a quarter, and
   so on.
+- The games watch each other in the match: AP above what the AC has or going up, a shield that lets no hit through (two pilots only), a speed
+  no AC reaches, a game that runs too fast, a false result from the host, tuning above the limit, and blade hits from far away. A match in
+  which a game saw that does not count, for anybody in it; its pilots are told why, and it is written down (`caught`, below). Nobody is banned
+  by it. It does not see aiming aids, endless energy, small changes, shields in matches of more than two, or forbidden parts, and who
+  changes their own game can also make it accuse others: one pilot's word proves little.
 - Two players at two addresses who agree to make up matches can still do so, for fewer and fewer points: see below for taking results back.
 
 The numbers are at the top of `ac4_server.py`.
@@ -160,6 +165,7 @@ Docker: `python -I ac4_admin.py --db leaderboard.db <command>`).
 | `pilots [text]` | Lists the pilots whose name has the text in it, with their ids |
 | `results <pilot>` | The pilot's last 20 matches, with their ids |
 | `ban <pilot>`, `unban <pilot>` | A banned pilot is refused everything and is on no leaderboard. The player can still sign up again as a new pilot |
+| `caught [pilot]` | Who was seen cheating, how, by whom and in which match. Look for the same pilot caught by several others before you ban |
 | `remove-result <match id>` | Takes a match back for everybody in it: totals, statistics and rating. The ratings of later matches are not worked out again |
 | `new-key <pilot>` | For a player who lost `online_key.txt`: a new key, shown once, with the line to put in that file. The old key stops working |
 | `test-pilot <pilot> on`, `off` | Ranked matches in which every pilot is marked like this are rated although they come from one address: for tests on one PC |

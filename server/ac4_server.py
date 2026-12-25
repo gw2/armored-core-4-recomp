@@ -9,6 +9,8 @@ leaderboard each. Every counted match, ranked or not, is in the pilots' statisti
 Who played is for the host to say (vouches): only the pilots its game played with can report. The reports have to agree on the match's length
 and on the AP every pilot had left. A ranked match between pilots on one address counts for the statistics only, and the more often the
 same pilots meet, the fewer points it gives.
+The games watch each other in the match, and a report says whose game did what no game can do (caught). Such a match does not count, every
+one of its pilots is told, and it is written down for whoever runs the server, who decides what comes of it (ac4_admin.py caught).
 Whoever runs the server can ban a pilot, take a result back and give a pilot a new key: ac4_admin.py.
 Server list: a server can keep the list of all servers (ac4_directory.py), which the games show with their ping.
 
@@ -38,10 +40,15 @@ API (JSON):
                                                                  is listed with private: true, without a key, and only for games that
                                                                  ask with ?private=1; its host got the password when listing it, and
                                                                  the reply to the right password has the key
-  POST   /v1/matches/<id>/result (X-Key) {outcome: "win"|"loss"|"draw", kills, deaths, seconds, ap, players, shots, parts, schematic, others}
+  POST   /v1/matches/<id>/result (X-Key) {outcome: "win"|"loss"|"draw", kills, deaths, seconds, ap, players, shots, parts, schematic, others,
+                                                                 place, caught}
                                                                  each player reports; counted when the reports agree (players: how many
                                                                  were in the round; parts: the names of the parts of the AC used;
-                                                                 others: [outcome, ap] of every other pilot, as this copy saw them)
+                                                                 others: [outcome, ap] of every other pilot, as this copy saw them;
+                                                                 place: the pilot's place in the match, the same on every copy;
+                                                                 caught: [place, cheat] of who was seen cheating)
+                                                                 -> {status, again: "yes" (say it again in a few seconds: the others'
+                                                                 reports are not in), caught: <cheat>, who: "you"|"other"}
   POST   /v1/ranked       (X-Key)    {game, version, rules, size, sealed: 2} -> {ticket}: waits for opponents of about the same
                                                                  rating who asked for the same
   GET    /v1/ranked/<ticket> (X-Key)                             -> {state: "wait"} | {state: "host"}: list the match, with ranked: <ticket>
@@ -107,6 +114,8 @@ SAME_OPPONENT = 86400   # of the one before
 NAME_RE = re.compile(r"[\w .\-]{1,24}")
 TEXT_RE = re.compile(r"[^\w .\-]")
 PART_RE = re.compile(r"[\x20-\x7e]{1,32}")     # (what an AC's part or schematic is called; no quotes, brackets or backslashes: PLAIN_RE)
+CHEAT_RE = re.compile(r"[a-z]{1,16}")
+MOST_CAUGHT = 64        # (what one report may have seen: eight pilots, and a handful of cheats)
 PLAIN_RE = re.compile(r'["\\{}\[\]<>]')
 
 
@@ -165,6 +174,7 @@ class Limiter:
 
 WAITING = "waiting for the other player"
 DISAGREE = "disagreement: not counted"
+CHEATING = "not counted: cheating was seen"
 COLUMN = {"win": "wins", "loss": "losses", "draw": "draws"}
 
 
@@ -189,6 +199,8 @@ class Store:
                 wins_with_ap INTEGER DEFAULT 0, PRIMARY KEY(player_id, game));
             CREATE TABLE IF NOT EXISTS used(player_id TEXT, game TEXT, kind TEXT, name TEXT, count INTEGER DEFAULT 0,
                 PRIMARY KEY(player_id, game, kind, name));
+            CREATE TABLE IF NOT EXISTS caught(match_id TEXT, player_id TEXT, seen_by TEXT, cheat TEXT, game TEXT, at REAL,
+                PRIMARY KEY(match_id, player_id, seen_by, cheat));
             CREATE TABLE IF NOT EXISTS scores(player_id TEXT, game TEXT, rating INTEGER DEFAULT 1000,
                 wins INTEGER DEFAULT 0, losses INTEGER DEFAULT 0, draws INTEGER DEFAULT 0, kills INTEGER DEFAULT 0,
                 deaths INTEGER DEFAULT 0, seconds INTEGER DEFAULT 0, best_ap INTEGER DEFAULT 0, PRIMARY KEY(player_id, game));
@@ -320,7 +332,7 @@ class Store:
                 version=plain(body.get("version", ""), 16), max_players=whole(body.get("max_players"), 2, MAX_PLAYERS, 2),
                 players=1, participants={pid}, listed=time.time(), expires=time.time() + MATCH_TTL, closed=0, finished=0,
                 counted=False, joined={}, game=game, rematch=body.get("rematch") is True, relay=body.get("relay") is True, open=True, round=0, round_at=0,
-                ranked=group is not None, vouches=body.get("vouches") is True, playing=None, settled=False, ips={pid: {who(ip)}},
+                ranked=group is not None, vouches=body.get("vouches") is True, playing=None, settled=False, cheats={}, ips={pid: {who(ip)}},
                 password="".join(secrets.choice(PASSWORD_LETTERS) for _ in range(PASSWORD_LENGTH)) if body.get("private") is True and not group else "")
             if group:                                                    # (who plays is settled: nobody else can join it or see it)
                 v = self.matches[mid]
@@ -367,7 +379,7 @@ class Store:
         pids = {there.get(i) for i in playing if isinstance(i, str)}
         if not pids or None in pids or len(pids) != len(playing) or len(pids) >= v["max_players"]:
             raise ApiError(400, "not the pilots of this match")
-        v["playing"], v["settled"] = pids | {v["host_id"]}, False
+        v["playing"], v["settled"], v["cheats"] = pids | {v["host_id"]}, False, {}
         v["round"], v["round_at"] = number, time.time()
         self.reports.pop(v["id"], None)
 
@@ -449,7 +461,7 @@ class Store:
             if v["vouches"] and stats["seconds"] > time.time() - v["round_at"] + MATCH_SLACK:
                 raise ApiError(400, "the match did not last that long")
             stats.update(shots=shots, parts=part_names(body.get("parts")), schematic=(part_names([body.get("schematic")]) or [""])[0],
-                         others=others_seen(body.get("others"), v["max_players"]))
+                         others=others_seen(body.get("others"), v["max_players"]), **cheating_seen(body))
             if v["vouches"]:
                 return self._report_vouched(v, pid, outcome, stats)
             if v["rematch"]:
@@ -467,6 +479,11 @@ class Store:
     def _report_vouched(self, v, pid, outcome, stats):
         """A match whose host has said who plays: every one of them reports once, and nobody else."""
         rid = "%s#%d" % (v["id"], v["round"]) if v["rematch"] else v["id"]
+        if v["cheats"]:                                                  # (who comes later is told too, and may have seen it as well)
+            reps = self.reports.setdefault(v["id"], {})
+            reps.setdefault(pid, (outcome, stats))
+            self._write_down(rid, v, reps)
+            return CHEATING
         if v["settled"]:
             return "already counted" if self.db.execute("SELECT 1 FROM counted WHERE match_id=?", (rid,)).fetchone() else DISAGREE
         if v["ranked"] and v["playing"] != v["participants"]:
@@ -480,8 +497,38 @@ class Store:
         status = self._settle(rid, v, reps, len(v["playing"]))
         if status != WAITING:
             v["settled"] = True
-            self.reports.pop(v["id"], None)
+            if status != CHEATING:
+                self.reports.pop(v["id"], None)
         return status
+
+    def _write_down(self, rid, v, reps):
+        """Who was seen cheating, by whom. A report names a place in the match; whose it is, every pilot's own report says."""
+        pids, v["cheats"] = v["playing"] or v["participants"], {}
+        self.db.execute("DELETE FROM caught WHERE match_id=?", (rid,))   # (a later report can show that it was somebody else, or not certain)
+        for seen_by, (_, st) in reps.items():
+            for place, cheat in st["caught"]:
+                others = [p for p in pids if p != seen_by]
+                there = others if len(others) == 1 else [p for p in others if p in reps and reps[p][1]["place"] == place]
+                missing = [p for p in others if p not in reps]
+                if not there and len(missing) == 1 and all(r[1]["place"] is not None for r in reps.values()):
+                    there = missing                                      # (everybody else is somewhere else)
+                who_did = there[0] if len(there) == 1 else ""            # ("": not known, or two pilots say that they were there)
+                v["cheats"].setdefault(who_did, cheat)
+                self.db.execute("INSERT OR IGNORE INTO caught VALUES(?,?,?,?,?,?)", (rid, who_did, seen_by, cheat, v["game"], time.time()))
+        self.db.commit()
+
+    def about_report(self, mid, pid, status):
+        """What the pilot's game is told besides the status of its report."""
+        with self.lock:
+            v = self.matches.get(mid)
+            if not v:
+                return {}
+            if status == WAITING and v["vouches"]:                       # (elsewhere a second report could be taken for the next match's)
+                return {"again": "yes"}
+            if status != CHEATING or not v["cheats"]:
+                return {}
+            own = v["cheats"].get(pid)
+            return {"caught": own or next(iter(v["cheats"].values())), "who": "you" if own else "other"}
 
     def _report_round(self, v, pid, outcome, stats, size):
         """A room that stays for several matches. A report belongs to the round in hand, or starts the next one when that
@@ -491,6 +538,7 @@ class Store:
         if not reps or pid in reps or now - v["round_at"] > ROUND_TTL:
             v["round"] += 1
             v["round_at"] = now
+            v["cheats"] = {}
             reps = self.reports[v["id"]] = {}
         reps[pid] = (outcome, stats)
         status = self._settle("%s#%d" % (v["id"], v["round"]), v, reps, size)
@@ -500,6 +548,9 @@ class Store:
 
     def _settle(self, rid, v, reps, size):
         """Counts a round once its reports are in and agree: in the pilots' statistics, and on the leaderboard if it was ranked."""
+        if any(st["caught"] for _, st in reps.values()):
+            self._write_down(rid, v, reps)
+            return CHEATING
         game, side = v["game"], {o: [p for p, (got, _) in reps.items() if got == o] for o in ("win", "loss", "draw")}
         if size == 2 and (len(side["win"]) > 1 or len(side["loss"]) > 1):
             return DISAGREE
@@ -766,6 +817,19 @@ def others_seen(value, places):
     return [tuple(o) for o in value]
 
 
+def cheating_seen(body):
+    """A report's place, or None, and [(place, cheat)] of who was seen cheating."""
+    def is_place(p):
+        return isinstance(p, int) and not isinstance(p, bool) and 0 <= p < MAX_PLAYERS
+    place, caught = body.get("place"), body.get("caught", [])
+    if place is not None and not is_place(place):
+        raise ApiError(400, "place: a number from 0")
+    if not isinstance(caught, list) or len(caught) > MOST_CAUGHT or not all(
+            isinstance(c, list) and len(c) == 2 and is_place(c[0]) and c[0] != place and isinstance(c[1], str) and CHEAT_RE.fullmatch(c[1]) for c in caught):
+        raise ApiError(400, "caught: [place, cheat] of another pilot")
+    return {"place": place, "caught": [tuple(c) for c in caught]}
+
+
 def same_match(reps):
     """Whether the reports of a match tell of the same one: its length, and what every pilot had left as the others saw it. (The games list the
     pilots in an order of their own, each its own first: the others are compared sorted, by outcome and AP.)"""
@@ -955,7 +1019,8 @@ def make_handler(store, trust_proxy, relay, directory=None, about=None):
                         keyed = store.join(mid, pid, self.body().get("password"), self.ip())
                         return self.send(200, {"ok": True, **({"key": relay.match_key(mid, pid).hex()} if keyed else {})})
                     if len(parts) == 3 and parts[2] == "result" and method == "POST":
-                        return self.send(200, {"status": store.report(mid, pid, (b := self.body()).get("outcome"), b, self.ip())})
+                        status = store.report(mid, pid, (b := self.body()).get("outcome"), b, self.ip())
+                        return self.send(200, {"status": status, **store.about_report(mid, pid, status)})
                 raise ApiError(404, "not found")
             except ApiError as e:
                 self.send(e.code, {"error": e.msg})

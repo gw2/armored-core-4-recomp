@@ -12,10 +12,11 @@
 #   ... -Ready         then READY on both and START: the match (-Fight: both pads forward and firing once it starts, so that it ends sooner)
 #   ... -ShortTime     the host sets TIME in the lobby to the shortest, 3 MIN (from 5), for a match that is to run out
 #   ... -Mouse         with the mouse, for tests of the mouse: each copy's own (--ac4_test_input), never the person's pointer
-#   ... -Exe <ac4.exe> [-GameArgsB <options>]   another build of the game for both copies, and options for B alone (the damaged-data test)
+#   ... -Exe <ac4.exe> [-GameArgsA <options>] [-GameArgsB <options>]   another build of the game for both copies, and options for one alone (the damaged-data and cheat tests)
+#   ... -Shooter A|B   (with -Fight) only this one fires, with both weapons; the other stands there
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1152x648 (game area), side by side in the test layout's row (tools\nav.ps1), and need not be in front.
-param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [switch]$ShortTime, [switch]$Result, [switch]$Again, [int]$JoinWait = 30, [string]$ViaB = '', [string]$Exe = '', [string[]]$GameArgsB = @(), [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
+param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [switch]$ShortTime, [switch]$Result, [switch]$Again, [int]$JoinWait = 30, [string]$ViaB = '', [string]$Exe = '', [string[]]$GameArgsB = @(), [string[]]$GameArgsA = @(), [string]$Shooter = '', [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $Exe) { $Exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe" }   # (-Exe: another build of the game, the damaged-data test's, tools\fuzz_build.ps1; -GameArgsB: options for copy B only. $exe is the same variable: PowerShell does not tell capitals apart)
 if ($Phase) {
@@ -107,7 +108,7 @@ if ($Online -and $Port) { $extraA += "--ac4_online_port=$Port"; $extraB += "--ac
 $same = if ($SameSave) { '/same' } else { '' }
 if ($SameSave) { foreach ($p in 'ac4_prof_a', 'ac4_prof_b') { New-Item -ItemType Directory -Force "$env:USERPROFILE\$p\same" | Out-Null; Copy-Item "$env:USERPROFILE\$p\online.txt" "$env:USERPROFILE\$p\same\" -ErrorAction SilentlyContinue } }
 if ($Online) { $extraB += "--ac4_online_dir=$user/ac4_prof_b$same" }
-$extraB += $GameArgsB
+$extraA += $GameArgsA; $extraB += $GameArgsB
 if ($Online -and $NoForm) { $extraA += '--ac4_online_ask=false'; $extraB += '--ac4_online_ask=false' }
 # -Server host:port#fingerprint: MATCHMAKING. A lists its match on the server (CREATE MATCH), B's QUICK / CUSTOM MATCH takes the server's first match
 # (the server brings the two together, so they listen on every address of this PC). With -NoForm the server setting is used at once, otherwise the form is used.
@@ -258,7 +259,8 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         "both ready, START pressed"
         if ($Fight) {   # (held from now: Nav-PadHold -InMatch starts the hold itself the moment both copies are in the match)
             foreach ($n in 1, 2) {
-                $fire = if ($n -eq 1) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder' }
+                if ($Shooter -and $Shooter -ne 'AB'[$n - 1]) { Nav-PadHold $n '0 32767 0 0 0 0' @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'match over' -InMatch -Seconds 330 -Then '0 0 0 0 0 0' -After 43; continue }
+                $fire = if ($n -eq 1 -or $Shooter) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder' }
                 Nav-PadHold $n '0 32767 0 0 0 0' @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'match over' -InMatch -Seconds 330 -Then "0 0 0 0 0 0 $fire pulse @34; 0 0 0 0 0 0 A,X @0.35; 0 0 0 0 0 0 @1.5; 0 0 0 0 0 0 $fire pulse" -After 43
             }
             # (they walk until they stand in front of each other, 43 s, and fire there: A both weapons, B one (the shoulder buttons, as the test
