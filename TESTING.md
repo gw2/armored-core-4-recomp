@@ -96,7 +96,7 @@ Known gap of the menu suite on the pad (2026-12-15): the D-pad steps do not reac
 | Starting at the title screen (`ac4_skip_intro`) | `tools\skip_intro_test.ps1` | the game (its controller is a private one, not in Windows) |
 | Two copies on one PC | `tools\mp2.ps1 -Online -Server <name> -Ready` | the game (its controllers are private ones, not in Windows; the mouse stays yours) |
 | Damaged data in the game itself | `tools\run_tests.ps1 -Fuzz`: 3 matches through the server, one copy damages what it receives | the same, Visual Studio and the SDK (it makes its own build) |
-| Cheating is seen: each cheat in a match through the server, one copy cheating; and the judging alone, without the game | `tools\run_tests.ps1 -Cheats` (`-Only watch`: without the game, `-Only cheats-speed`: one cheat) | the same, Visual Studio and the SDK (it makes its own build) |
+| Cheating is seen: each cheat in a match through the server, one copy cheating; and the judging alone, without the game | `tools\run_tests.ps1 -Cheats` (`-Only watch`: without the game, `-Only cheats -Cheat speed`: one cheat) | the same, Visual Studio and the SDK (it makes its own build) |
 | Damaged data between them | `tests/tunnel/fuzz_proxy.py`, with `-JoinPort` above | the same, and Python |
 | SYSTEM LINK as two PCs on one LAN (the game's own broadcast, no peer list) | `tools\test_lan.ps1` once (adds Windows' test network adapter; asks for administrator rights), then `tools\mp2.ps1 -Lan -Ready -Fight` | the same |
 | Two identical pilots (both copies on the same save): lobby, match, results, and ONLINE's leaderboard | `tools\same_save_test.ps1 -Lan` and `tools\same_save_test.ps1 -Server acmp.duckdns.org` | the same |

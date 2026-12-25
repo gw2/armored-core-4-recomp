@@ -13,10 +13,11 @@
 #   ... -ShortTime     the host sets TIME in the lobby to the shortest, 3 MIN (from 5), for a match that is to run out
 #   ... -Mouse         with the mouse, for tests of the mouse: each copy's own (--ac4_test_input), never the person's pointer
 #   ... -Exe <ac4.exe> [-GameArgsA <options>] [-GameArgsB <options>]   another build of the game for both copies, and options for one alone (the damaged-data and cheat tests)
-#   ... -Shooter A|B   (with -Fight) only this one fires, with both weapons; the other stands there
+#   ... -Shooter A|B   (with -Fight) only this one fires, with both weapons; the other stands there (-Late <seconds>: and fires too, that much later)
+#   mp2.ps1 -Next -Online -Ready -Fight    another match of the two copies that are up, in the room they are in (the results are behind them)
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1152x648 (game area), side by side in the test layout's row (tools\nav.ps1), and need not be in front.
-param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [switch]$ShortTime, [switch]$Result, [switch]$Again, [int]$JoinWait = 30, [string]$ViaB = '', [string]$Exe = '', [string[]]$GameArgsB = @(), [string[]]$GameArgsA = @(), [string]$Shooter = '', [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
+param([switch]$NoEnter, [switch]$Lan, [switch]$SameSave, [switch]$Online, [switch]$NoForm, [switch]$Quick, [int]$Port = 0, [int]$JoinPort = 0, [string]$BHost = '127.0.0.1', [string]$Server = '', [switch]$DefaultA, [string[]]$GameArgs = @(), [switch]$Mouse, [switch]$Ready, [switch]$NoDrive, [switch]$Trust, [switch]$Fight, [switch]$ShortTime, [switch]$Result, [switch]$Again, [int]$JoinWait = 30, [string]$ViaB = '', [string]$Exe = '', [string[]]$GameArgsB = @(), [string[]]$GameArgsA = @(), [string]$Shooter = '', [double]$Late = 0, [switch]$Next, [string]$Phase = '', [string]$Copy = '', [int]$CopyPid = 0)
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $Exe) { $Exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe" }   # (-Exe: another build of the game, the damaged-data test's, tools\fuzz_build.ps1; -GameArgsB: options for copy B only. $exe is the same variable: PowerShell does not tell capitals apart)
 if ($Phase) {
@@ -77,6 +78,7 @@ if ($Phase) {
         exit 0
     } catch { "$_"; exit 1 }
 }
+if (-not $Next) {   # --- the two copies are started
 . "$PSScriptRoot\test_build.ps1"; $dir = Test-Build (Split-Path $exe); $exe = "$dir\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 $user = $env:USERPROFILE -replace '\\', '/'
 # Only the copies this script started last time are stopped, never a game the player has open.
@@ -142,6 +144,11 @@ Set-Content "$root\work\mp2_pids.txt" $a.Id, $b.Id
 Nav-MultiLayout $a.Id, $b.Id   # (the test layout: A at the top left of the main screen, B right of it, edge to edge; tools\nav.ps1)
 Nav-Mute $a.Id, $b.Id
 if ($NoDrive) { return }
+} else {   # (-Next: they are up already)
+    . "$PSScriptRoot\ac4_pad.ps1"
+    $a, $b = @(Get-Content "$root\work\mp2_pids.txt" | ForEach-Object { Get-Process -Id ([int]$_) -ErrorAction SilentlyContinue })
+    if (-not $a -or -not $b) { throw 'the two copies are not both running' }
+}
 if (-not $Mouse) {   # --- with the pads -------------------------------------------------------------------------------------------
 # What both copies do alike runs for both at the same time, each copy in a PowerShell of its own (-Phase, called by this script).
     function Use-Pad([string]$which) {
@@ -187,6 +194,19 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         Nav-Keys 'enter'
         "${which}: form accepted with START (work\mp2_form_$name.png)"
     }
+    # Makes a copy the one that is driven (Use-Pad has loaded what is needed).
+    $on = { param($c) $which = $c; if ($c -eq 'A') { $env:NAV_PID = "$($a.Id)"; $env:NAV_PAD = 1; $env:NAV_LOG = $logs.A } else { $env:NAV_PID = "$($b.Id)"; $env:NAV_PAD = 2; $env:NAV_LOG = $logs.B }; $script:Ac4Log = $env:NAV_LOG }
+    $logs = @{ A = $(if ($DefaultA) { "$env:USERPROFILE\ac4_prof_a\a.log" } else { "$root\ac4\run.log" }); B = "$env:USERPROFILE\ac4_prof_b\b.log" }
+    # READY on both, the host last, and START once it is there. $behind: how long the logs were before (another match in them is told apart by it).
+    function Ready-Start {
+        $script:behind = @(foreach ($c in 'A', 'B') { (Get-Item -LiteralPath $logs[$c]).Length })
+        foreach ($c in 'B', 'A') { . $on $c; Go '1B8A' }
+        if (-not (Ac4-WaitFocus @('1B9F') 15)) { throw "A: START did not come up after READY on both (highlight on $(Ac4-Focus))" }
+        "A after READY: highlight on $(Ac4-Focus)"
+        Nav-Keys 'space'     # START
+        if (-not (Ac4-WaitFocus @('0') 6) -and (Ac4-Focus) -eq '1B9F') { Ac4-Note RETRY 'A: START did nothing in 6 s: pressed again'; Nav-Keys 'space' }
+    }
+    if (-not $Next) {   # --- from the title menu to the lobby, and its rules
     if (-not (Both 'boot')) { return }
     foreach ($which in 'A', 'B') {   # (the host's match first: the other copy searches for it)
         . Use-Pad $which
@@ -225,43 +245,32 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
             else { "NAMES BAD: ${which}'s lobby does not name '$other'" }
         }
     }
-    if ($Fight -and -not $NoEnter) {   # (the map where two pilots who walk forward meet: PARABOLIC GROVE, 7 right of DESERT; the host picks it in the lobby)
-        $which = 'A'; . Use-Pad 'A'
-        Go '1B90'; Start-Sleep -Seconds 1
-        foreach ($i in 1..7) { Nav-Keys 'right'; Start-Sleep -Milliseconds 500 }
-        Nav-Keys 'space'
-        foreach ($which in 'A', 'B') {   # ("Multiplayer rules have been changed": OK on both)
-            . Use-Pad $which
-            if (-not (Ac4-WaitFocus @('1') 15)) { throw "${which}: no message about the new map (highlight on $(Ac4-Focus))" }
-            Start-Sleep -Milliseconds 700
-            Go '1' @('1B8A', '1B90') 15
-        }
-        "map: PARABOLIC GROVE"
+    if ($Fight -and -not $NoEnter) {   # (the map where two pilots who walk forward meet, and with -ShortTime the shortest time: the match's length in the results says so)
+        Ac4-LobbyRules @('A', 'B') $on -Time:$ShortTime
+        "map: PARABOLIC GROVE$(if ($ShortTime) { ', time: the shortest' })"
     }
-    if ($ShortTime -and -not $NoEnter) {   # (TIME, 1B91: one left of 5 MIN is 3 MIN, the shortest; the match's length in the results says so)
-        $which = 'A'; . Use-Pad 'A'
-        Go '1B91'; Start-Sleep -Seconds 1
-        Nav-Keys 'left'; Start-Sleep -Milliseconds 500; Nav-Keys 'space'
-        foreach ($which in 'A', 'B') {
-            . Use-Pad $which
-            if (-not (Ac4-WaitFocus @('1') 15)) { throw "${which}: no message about the new time (highlight on $(Ac4-Focus))" }
-            Start-Sleep -Milliseconds 700
-            Go '1' @('1B8A', '1B91') 15
+    } else {   # (-Next: what the lobby had to say about the last match is closed first, as a player does)
+        foreach ($c in 'A', 'B') {
+            . $on $c
+            for ($i = 0; $i -lt 5; $i++) {
+                $said = Select-String -LiteralPath $logs[$c] -Pattern '\] overlay: (.*)$' | Select-Object -Last 1
+                if (-not $said -or $said.Matches[0].Groups[1].Value -like 'closed*') { break }
+                Nav-Keys 'backspace'; Start-Sleep -Milliseconds 700   # (B: it has nothing to choose)
+            }
+            if ((Ac4-Focus) -notin '1B8A', '1B90', '1B91', '1B94') { throw "${c}: not in the lobby (highlight on $(Ac4-Focus))" }
+            "${c}: in the lobby"
         }
-        "time: the shortest"
     }
     if ($Ready -and -not $NoEnter) {
-        if (-not (Both 'ready')) { return }
-        $which = 'A'; . Use-Pad 'A'; Start-Sleep -Seconds 2
-        "A after READY: highlight on $(Ac4-Focus)"
-        Nav-Keys 'space'     # START
-        Start-Sleep -Seconds 3
+        Ready-Start
+        . $on 'A'
         "both ready, START pressed"
         if ($Fight) {   # (held from now: Nav-PadHold -InMatch starts the hold itself the moment both copies are in the match)
             foreach ($n in 1, 2) {
-                if ($Shooter -and $Shooter -ne 'AB'[$n - 1]) { Nav-PadHold $n '0 32767 0 0 0 0' @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'match over' -InMatch -Seconds 330 -Then '0 0 0 0 0 0' -After 43; continue }
+                $waits = $Shooter -and $Shooter -ne 'AB'[$n - 1]
+                if ($waits -and -not $Late) { Nav-PadHold $n '0 32767 0 0 0 0' @($logs.A, $logs.B) 'match over' -InMatch -Seconds 330 -Then '0 0 0 0 0 0' -After 43 -Behind $behind; continue }
                 $fire = if ($n -eq 1 -or $Shooter) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder' }
-                Nav-PadHold $n '0 32767 0 0 0 0' @($env:NAV_LOG, "$env:USERPROFILE\ac4_prof_b\b.log") 'match over' -InMatch -Seconds 330 -Then "0 0 0 0 0 0 $fire pulse @34; 0 0 0 0 0 0 A,X @0.35; 0 0 0 0 0 0 @1.5; 0 0 0 0 0 0 $fire pulse" -After 43
+                Nav-PadHold $n '0 32767 0 0 0 0' @($logs.A, $logs.B) 'match over' -InMatch -Seconds 330 -Behind $behind -Then "$(if ($waits) { "0 0 0 0 0 0 @$Late; " })0 0 0 0 0 0 $fire pulse @34; 0 0 0 0 0 0 A,X @0.35; 0 0 0 0 0 0 @1.5; 0 0 0 0 0 0 $fire pulse" -After 43
             }
             # (they walk until they stand in front of each other, 43 s, and fire there: A both weapons, B one (the shoulder buttons, as the test
             # save has them), so that two equal ACs do not destroy each other at once; after 34 s, when the ammunition is gone, A and X bring
@@ -274,11 +283,10 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
             $logA = if ($DefaultA) { "$env:USERPROFILE\ac4_prof_a\a.log" } else { "$root\ac4\run.log" }
             $bad = @(Ac4-MatchResult $logA "$env:USERPROFILE\ac4_prof_b\b.log" -Minutes 6 -Pids $a.Id, $b.Id)
             if ($Again -and -not $bad.Count) {   # (another match in the same room, until each has fired: the shots are counted from 0 again)
-                $logs = @{ 1 = $logA; 2 = "$env:USERPROFILE\ac4_prof_b\b.log" }; $from = @{}; foreach ($n in 1, 2) { $from[$n] = @(Get-Content $logs[$n]).Count }
-                function New-Lines([int]$n, [string]$rx) { @(Get-Content $logs[$n] | Select-Object -Skip $from[$n]) -match $rx }
+                $from = @{}; foreach ($n in 1, 2) { $from[$n] = @(Get-Content $logs["$('AB'[$n - 1])"]).Count }
+                function New-Lines([int]$n, [string]$rx) { @(Get-Content $logs["$('AB'[$n - 1])"] | Select-Object -Skip $from[$n]) -match $rx }
                 if (-not (Both 'lobby')) { $bad += 'not both copies came back to the lobby' }
-                elseif (-not (Both 'ready')) { $bad += 'READY for the second match failed' }
-                else { . Use-Pad 'A'; Start-Sleep -Seconds 2; Nav-Keys 'space' }   # (START)
+                else { try { Ready-Start } catch { $bad += "READY for the second match failed: $_" } }
                 $end = (Get-Date).AddSeconds(60); while ((Get-Date) -lt $end -and -not ((New-Lines 1 'state: match AP') -and (New-Lines 2 'state: match AP'))) { Start-Sleep -Milliseconds 300 }
                 $end = (Get-Date).AddSeconds(45); $k = 0
                 while ((Get-Date) -lt $end -and -not ((New-Lines 1 'state: shot \d+ ') -and (New-Lines 2 'state: shot \d+ '))) {

@@ -37,7 +37,7 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (49: cheats for each of 7 cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 49) ($all -join ' | ')
+Check 'with no switch every test is listed (43: cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 43) ($all -join ' | ')
 Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 49)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'),
                     @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-Fps', 'fps'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-DefaultServer', 'default-server'), @('-Draw', 'draw'), @('-Trade', 'trade'), @('-CleanBuild', 'cleanbuild'))) {
@@ -45,7 +45,7 @@ foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menu
     Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
 }
 $l = @(Run-List @('-Cheats'))
-Check '-Cheats picks the matches with a cheating copy and the judging alone' ($l.Count -eq 8 -and @($l -match '^cheats-\w+\s.*-Server acmp\.duckdns\.org').Count -eq 7 -and $l[7] -match '^watch\s') ($l -join ' | ')
+Check '-Cheats picks the matches with a cheating copy and the judging alone' ($l.Count -eq 2 -and $l[0] -match '^cheats\s.*-Server acmp\.duckdns\.org' -and $l[1] -match '^watch\s') ($l -join ' | ')
 $l = @(Run-List @('-TeamMatch'))
 Check '-TeamMatch plays SYSTEM LINK with three copies and with four, and ONLINE with three, four, and four in a TEAM MATCH 8' ($l.Count -eq 5 -and @($l -match '-Online -Server acmp\.duckdns\.org|-Online -Rules 8 -Server acmp\.duckdns\.org').Count -eq 3 -and $l[0] -match '^team-3\s.*-Players 3$' -and $l[1] -match '^team-4\s.*-Players 4$') ($l -join ' | ')
 $l = @(Run-List @('-Online'))
