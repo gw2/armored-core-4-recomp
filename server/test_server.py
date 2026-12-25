@@ -60,6 +60,26 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(call(self.base, "DELETE", "/v1/matches/" + m["id"], None, k)[0], 200)
         self.assertEqual(self.listed()[1], [])
 
+    def test_the_hosts_ping(self):
+        """The list shows the ping a host's game sent, the latest one; a host that sends none, or no number, is listed without."""
+        _, k = self.player("Host")
+        def ping():
+            return self.listed()[1][0].get("host_ping", "none")
+        m = "/v1/matches/" + call(self.base, "POST", "/v1/matches", {"port": 5003, "host_ping": 37}, k)[1]["id"]
+        self.assertEqual(ping(), 37)
+        for sent, shown in (({"host_ping": 52}, 52), ({}, 52), ({"players": 1, "open": True}, 52), ({"host_ping": 0}, 0),
+                            ({"host_ping": "<b>"}, 0), ({"host_ping": True}, 0), ({"host_ping": None}, 0), ({"host_ping": [1]}, 0),
+                            ({"host_ping": -5}, 0), ({"host_ping": 10 ** 30}, ac4_server.MAX_PING)):
+            self.assertEqual(call(self.base, "PUT", m, sent, k)[0], 200)
+            self.assertEqual(ping(), shown, sent)
+        call(self.base, "DELETE", m, None, k)
+        for sent in ({}, {"host_ping": "37"}, {"host_ping": 3.5}, {"host_ping": {"a": 1}}):
+            m = "/v1/matches/" + call(self.base, "POST", "/v1/matches", dict({"port": 5003}, **sent), k)[1]["id"]
+            self.assertEqual(ping(), "none", sent)
+            call(self.base, "DELETE", m, None, k)
+        m = call(self.base, "POST", "/v1/matches", {"port": 5003, "private": True, "host_ping": 8}, k)[1]["id"]
+        self.assertEqual([(x["id"], x["host_ping"]) for x in self.listed("?private=1")[1]], [(m, 8)])
+
     def test_join_fills_the_match(self):
         _, kh = self.player("Host")
         _, kj = self.player("Joiner")

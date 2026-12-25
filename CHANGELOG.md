@@ -12,6 +12,13 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch match-ping)
+
+- The list of matches shows each host's ping to the server, in ms. The host's game measures it when the match is listed and every 20 seconds
+  while others can join. A host with an older version of the port is shown with "-".
+- Long names of hosts are drawn smaller where they would run into the ping, with every letter.
+- Test: `match-list` (29 results now), through the real menus and the real server. Passed 2026-12-25.
+
 ## Not released yet (branch match-cheat-check)
 
 - ONLINE, cheat detection inside the match: each game watches what the others' games say of their ACs. It sees AP above what the AC has or

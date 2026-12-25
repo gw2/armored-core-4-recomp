@@ -269,6 +269,7 @@ std::string JsonValue(const std::string& j, const std::string& key) {
 struct ListedMatch {
   std::string id, key, host_name;
   int players = 0, max_players = 0;
+  std::string ping;  // its host's to the server, as the list shows it ("-": the host's game or the server is too old to say)
 };
 std::vector<ListedMatch> ParseMatches(const std::string& j) {
   std::vector<ListedMatch> out;
@@ -284,6 +285,8 @@ std::vector<ListedMatch> ParseMatches(const std::string& j) {
     m.host_name = JsonValue(o, "host_name");
     m.players = std::atoi(JsonValue(o, "players").c_str());
     m.max_players = std::atoi(JsonValue(o, "max_players").c_str());
+    const std::string ping = JsonValue(o, "host_ping");
+    m.ping = ping.empty() ? "-" : std::to_string(std::atoi(ping.c_str())) + " ms";
     if (!m.id.empty()) out.push_back(std::move(m));
   }
   return out;
@@ -518,7 +521,7 @@ void SearchServer(Ac4ConnectResult c) {
     Ac4ListScreen screen;
     screen.title = "MATCH LIST";
     for (const ListedMatch& m : matches)
-      screen.rows.push_back({m.host_name.empty() ? "-" : m.host_name, "", std::to_string(m.players) + " / " + std::to_string(m.max_players)});
+      screen.rows.push_back({m.host_name.empty() ? "-" : m.host_name, m.ping, std::to_string(m.players) + " / " + std::to_string(m.max_players)});
     if (!Ac4ListRequest(std::move(screen), [c, join, matches](int pick) {
           if (pick >= 0 && pick < int(matches.size())) join(matches[size_t(pick)]);
           else if (pick == -2) SearchServer(c);
@@ -713,9 +716,18 @@ void ListOnServer(Ac4ConnectResult c, int places, bool trade, std::string ticket
   std::thread([c, gen, places, trade, ticket]() {
     const std::string server = ServerBase(c.server);
     std::string key, err;
+    // This copy's ping to the server, for the others' lists of matches: measured now, and with every heartbeat while others can join.
+    std::string host_ping;
+    auto measure = [&server, &host_ping] {
+      const int ms = server_http::Ping(server);
+      if (ms < 0) return;
+      host_ping = ", \"host_ping\": " + std::to_string(ms);
+      REXLOG_INFO("[ac4] online: matchmaking: this host's ping to the server is {} ms", ms);
+    };
+    measure();
     const HttpReply r = HttpWithKey("POST", server, "/v1/matches",
                                     "{\"port\": " + std::to_string(c.port) + ", \"version\": \"" + (trade ? kTradeProtocol : kProtocol) + "\", \"max_players\": " + std::to_string(places) +
-                                        (trade ? std::string() : ticket.empty() ? std::string(", \"rematch\": true, \"vouches\": true") : ", \"vouches\": true, \"ranked\": \"" + ticket + "\"") + ", \"relay\": true, \"sealed\": 2}", &key, &err);
+                                        (trade ? std::string() : ticket.empty() ? std::string(", \"rematch\": true, \"vouches\": true") : ", \"vouches\": true, \"ranked\": \"" + ticket + "\"") + ", \"relay\": true, \"sealed\": 2" + host_ping + "}", &key, &err);
     if (key.empty()) { REXLOG_INFO("[ac4] online: matchmaking: not listed: {}", err); return; }
     const std::string id = JsonValue(r.body, "id");
     if (r.status != 201 || id.empty()) {
@@ -744,9 +756,11 @@ void ListOnServer(Ac4ConnectResult c, int places, bool trade, std::string ticket
           if (told.status == 200) told_battle = battle;
         }
       }
-      if (gone || (++waited % 40 != 0 && open == told_open && pilots == told_pilots)) continue;
+      const bool heartbeat = !gone && ++waited % 40 == 0;
+      if (gone || (!heartbeat && open == told_open && pilots == told_pilots)) continue;
+      if (heartbeat && open) measure();
       const HttpReply kept = Http("PUT", server, "/v1/matches/" + id, key,
-                                  "{\"players\": " + std::to_string(pilots) + ", \"open\": " + (open ? "true" : "false") + "}");
+                                  "{\"players\": " + std::to_string(pilots) + ", \"open\": " + (open ? "true" : "false") + host_ping + "}");
       if (open != told_open) REXLOG_INFO("[ac4] online: matchmaking: listing {} {}: status {}", id, open ? "open again" + std::string(trade ? "" : ", in the lobby") : trade ? "closed, the trade is not open" : "closed, the match begins", kept.status);
       if (pilots != told_pilots) REXLOG_INFO("[ac4] online: matchmaking: listing {} has {} of {} players: status {}", id, pilots, places, kept.status);
       told_open = open;  // (a server that does not answer is told again with the next heartbeat)
