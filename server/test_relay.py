@@ -219,6 +219,81 @@ class RelayTest(unittest.TestCase):
         player.send(r.PASS, p["key"] + b"late")
         self.assertIsNone(host.get(r.PASS))
 
+    def room_of_three(self):
+        """A host and two players who have joined its room, as the games do it: (match, host, its key), then for each player (peer, key, the join's reply)."""
+        hkey = self.key("Host")
+        _, m = self.ask("POST", "/v1/matches", {"port": 5003, "relay": True, "rematch": True, "vouches": True, "max_players": 4, "version": "6"}, hkey)
+        host = self.peer(m["relay"]); self.assertIsNotNone(host.here())
+        out = []
+        for name in ("Second", "Third"):
+            k = self.key(name)
+            p = self.peer(self.ask("POST", "/v1/relay", {}, k)[1]["token"]); self.assertIsNotNone(p.here())
+            c, j = self.ask("POST", "/v1/matches/%s/join" % m["id"], {"meet": True}, k)
+            self.assertEqual(c, 200)
+            out.append((p, k, j))
+        return (m, host, hkey), *out
+
+    def test_the_players_of_a_room_meet(self):
+        (m, host, hkey), (b, bkey, bj), (c, ckey, cj) = self.room_of_three()
+        self.assertEqual(bj["members"], [])                        # (the first to come: only the host is there, and it is no member of these)
+        self.assertEqual([x["room"] for x in cj["members"]], [bj["own_room"]])
+        c.call(bj["own_room"])
+        pc, pb = c.peer(), b.peer()
+        self.assertEqual((pc["side"], pb["side"], pb["match"]), (0, 1, bj["own_room"]))
+        self.assertEqual(hmac.digest(bytes.fromhex(bj["own_key"]), pb["who"], hashlib.sha256).hex(), cj["members"][0]["key"])   # (both have the same key)
+        c.send(r.PASS, pc["key"] + b"hello"); self.assertEqual(b.get(r.PASS)[1][16:], b"hello")
+        self.assertNotIn("members", self.ask("POST", "/v1/matches/%s/join" % m["id"], {}, ckey)[1])   # (a game that does not ask is told nothing new)
+        self.ask("POST", "/v1/relay", {}, bkey)                    # (who searches again is in no room, and cannot be reached there)
+        self.assertEqual(self.ask("POST", "/v1/matches/%s/join" % m["id"], {"meet": True}, ckey)[1]["members"], [])
+        d = self.peer(self.ask("POST", "/v1/relay", {}, self.key("Late"))[1]["token"]); d.here(); d.call(bj["own_room"])
+        self.assertEqual(d.peer()[1][-1], r.UNKNOWN_MATCH)
+
+    def test_a_player_takes_the_room_over(self):
+        (m, host, hkey), (b, bkey, bj), (c, ckey, cj) = self.room_of_three()
+        c.call(bj["own_room"]); pc, pb = c.peer(), b.peer()
+        take = lambda k: self.ask("POST", "/v1/matches/%s/host" % m["id"], {"host_ping": 7}, k)
+        self.assertEqual(take(bkey)[0], 409)                       # (the host is there)
+        stranger = self.key("Stranger")
+        self.assertEqual(take(stranger)[0], 404)
+        self.ask("DELETE", "/v1/matches/" + m["id"], None, hkey)
+        self.assertEqual(self.listed(), [])
+        code, t = take(bkey)
+        self.assertEqual((code, t["room_key"], t["round"]), (200, m["room_key"], 0))
+        self.assertEqual(take(bkey)[0], 200)                       # (an answer that was lost)
+        self.assertEqual(take(ckey)[0], 409)                       # (one host)
+        self.assertEqual(self.ask("PUT", "/v1/matches/" + m["id"], {"players": 2, "open": True}, hkey)[0], 403)
+        self.assertEqual(self.ask("PUT", "/v1/matches/" + m["id"], {"players": 2, "open": True}, bkey)[0], 200)
+        shown = self.ask("GET", "/v1/matches", key=stranger)[1]
+        self.assertEqual([(x["id"], x["host_name"], x["players"], x["host_ping"]) for x in shown], [(m["id"], "Second", 2, 7)])
+        c.send(r.PASS, pc["key"] + b"still here"); self.assertEqual(b.get(r.PASS)[1][16:], b"still here")   # (nothing between them was cut)
+        d = self.peer(self.ask("POST", "/v1/relay", {}, stranger)[1]["token"]); d.here(); d.call(m["id"])
+        pd, pb = d.peer(), b.peer()                                # (a newcomer comes to the new host, with the key of the list)
+        self.assertEqual((pd["match"], pb["match"], pb["side"]), (m["id"], m["id"], 1))
+        self.assertEqual(hmac.digest(bytes.fromhex(t["room_key"]), pb["who"], hashlib.sha256).hex(), shown[0]["key"])
+        j = self.ask("POST", "/v1/matches/%s/join" % m["id"], {"meet": True}, stranger)[1]
+        self.assertEqual([x["room"] for x in j["members"]], [cj["own_room"]])   # (the new host is reached as the host)
+
+    def test_a_room_whose_host_crashed_is_taken_over(self):
+        (m, host, hkey), (b, bkey, bj), (c, ckey, cj) = self.room_of_three()
+        with self.relay.lock:
+            self.relay.hosts[m["id"]].heard -= r.HOST_QUIET + 1
+        self.assertEqual(self.ask("POST", "/v1/matches/%s/host" % m["id"], {}, ckey)[0], 200)
+        # results go on in the same room: the new host says who plays, with the next number
+        ids = lambda k: self.relay.player_id(self.store.auth(k)[0]).hex()
+        self.assertEqual(self.ask("PUT", "/v1/matches/" + m["id"], {"playing": [ids(bkey)], "round": 1}, ckey)[0], 200)
+        say = lambda k, o, ap, other: self.ask("POST", "/v1/matches/%s/result" % m["id"], {"outcome": o, "kills": int(o == "win"), "deaths": int(o != "win"), "seconds": 5, "ap": ap, "players": 2, "others": [other]}, k)[1]["status"]
+        say(bkey, "win", 100, ["loss", 0])
+        self.assertEqual(say(ckey, "loss", 0, ["win", 100]), "counted")
+
+    def test_nobody_takes_a_room_too_late_or_from_elsewhere(self):
+        (m, host, hkey), (b, bkey, bj), (c, ckey, cj) = self.room_of_three()
+        self.ask("DELETE", "/v1/matches/" + m["id"], None, hkey)
+        self.ask("POST", "/v1/relay", {}, bkey)                    # (left the room, and searches)
+        self.assertEqual(self.ask("POST", "/v1/matches/%s/host" % m["id"], {}, bkey)[0], 409)
+        with self.store.lock:
+            self.store.matches[m["id"]]["closed"] -= ac4_server.TAKE_OVER_TTL + 1
+        self.assertEqual(self.ask("POST", "/v1/matches/%s/host" % m["id"], {}, ckey)[0], 410)
+
     def listed(self):
         return [m["id"] for m in self.ask("GET", "/v1/matches", key=self.key("Looker"))[1]]
 

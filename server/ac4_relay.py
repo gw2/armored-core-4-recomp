@@ -10,6 +10,10 @@ key with its listing (room_key), the player gets the match's key with the list (
 PEER tells the host the player's id. So who only sees the traffic, here or on the way, has nothing to read; only a server that sits in the
 middle on purpose could, and the games' keys still do not come from here alone.
 
+The players of a room are brought together with each other too, not only with its host (enter), so that they keep each other when the
+host leaves: each of them has a small room of its own, known to this server and those players only, which the ones who come later CALL.
+When the host has left, one of them takes its place (take_over), on the address and the channels it has already.
+
 Nothing is taken on trust, as everything here comes from the open internet:
   - Only who has a token gets an answer. Tokens are given out over HTTPS, to registered players.
   - An address counts as a player's only after a cookie sent to it has come back from it, so nobody can have traffic sent to others.
@@ -44,6 +48,7 @@ MAX_CHANNELS = 2000
 CHANNELS_PER_MATCH = 16
 CHANNELS_PER_PLAYER = 50       # (a search goes to every listed room)
 CHANNELS_PER_MATCH_AND_IP = 8
+MAX_MEMBERS = 8                # (of a room, told to one who joins it)
 PASS_PER_SECOND = 600          # datagrams of one side of a channel
 PASS_BYTES_PER_SECOND = 150000
 UNKNOWN_MATCH, TOO_MANY, HOST_AWAY = 1, 2, 3
@@ -52,6 +57,7 @@ UNKNOWN_MATCH, TOO_MANY, HOST_AWAY = 1, 2, 3
 class Player:
     def __init__(self, token, pid, match):
         self.token, self.pid, self.match = token, pid, match       # match: the one it hosts (None: a player who searches)
+        self.room = None                                           # the match whose room it has joined (enter)
         self.at = None                                             # (address, port) as seen from here, once proven
         self.heard = None                                          # when its last proven HERE came (None: none yet)
         self.since = time.monotonic()                              # when its token was given out
@@ -128,8 +134,52 @@ class Relay:
                 self.players[player.token] = self.by_owner[pid, match] = player
                 if match:
                     self.hosts[match] = player
+            if not match:
+                self.leave_room(player)                            # (who searches is in no room any more)
             player.until = max(player.until, time.monotonic() + TOKEN_UNUSED_TTL)
             return player.token.hex()
+
+    def own_room(self, match, pid):
+        """The room of its own that a player has in a match's room, for the others there: its id and its key."""
+        what = match.encode() + b" " + str(pid).encode()
+        return hmac.digest(self.secret, b"own room " + what, hashlib.sha256)[:6].hex(), hmac.digest(self.secret, b"own key " + what, hashlib.sha256)
+
+    def leave_room(self, player):
+        if player.room:
+            own = self.own_room(player.room, player.pid)[0]
+            if self.hosts.get(own) is player:
+                del self.hosts[own]
+        player.room = None
+
+    def enter(self, match, pid):
+        """A player has joined this match's room: what its game needs to reach the others there, and to be reached by those who come later."""
+        with self.lock:
+            player = self.by_owner.get((pid, None))
+            if not player:
+                return {}
+            if player.room != match:
+                self.leave_room(player)
+            player.room = match
+            own, key = self.own_room(match, pid)
+            self.hosts[own] = player
+            me, now, members = self.player_id(pid), time.monotonic(), []
+            for p in self.players.values():
+                if p is player or p.room != match or p.match or p.gone or not p.at or now - p.heard > HOST_QUIET:
+                    continue
+                room, theirs = self.own_room(match, p.pid)
+                members.append({"room": room, "key": hmac.digest(theirs, me, hashlib.sha256).hex(), "player": self.player_id(p.pid).hex()})
+            return {"own_room": own, "own_key": key.hex(), "members": members[:MAX_MEMBERS]}
+
+    def take_over(self, match, pid):
+        """This player hosts the match from now on, whose host has left: those who look for the room are brought to it. False: it is not there."""
+        with self.lock:
+            player = self.by_owner.get((pid, None))
+            if not player or player.room != match or player.gone or not player.at or time.monotonic() - player.heard > HOST_QUIET:
+                return False
+            del self.by_owner[pid, None]                           # (searching again, it gets another token)
+            self.by_owner[pid, match] = self.hosts[match] = player
+            player.match = match
+            return True
 
     def host_gone(self, match):
         """Whether the game that listed this match is gone: it has stopped saying HERE (or never did), or another game has
@@ -172,9 +222,11 @@ class Relay:
                 for where in list(p.channels):
                     self.drop(where)
                 del self.players[token]
-                self.by_owner.pop((p.pid, p.match), None)
+                if self.by_owner.get((p.pid, p.match)) is p:
+                    del self.by_owner[p.pid, p.match]
                 if p.at and self.by_at.get(p.at) is p:
                     del self.by_at[p.at]
+                self.leave_room(p)
                 if self.hosts.get(p.match) is p:
                     del self.hosts[p.match]
 
@@ -249,9 +301,10 @@ class Relay:
                 return self.send(NO, player.token + match + bytes([UNKNOWN_MATCH]), at)
             if not host.at:
                 return self.send(NO, player.token + match + bytes([HOST_AWAY]), at)
-            same_ip = sum(1 for w in host.channels if (a := self.channels[w].sides[0].at) and a[0] == at[0])
+            guests = [self.channels[w].sides[0] for w in host.channels if self.channels[w].sides[1] is host]
+            same_ip = sum(1 for g in guests if g.at and g.at[0] == at[0])
             if (len(self.channels) >= MAX_CHANNELS or len(player.channels) >= CHANNELS_PER_PLAYER or
-                    len(host.channels) >= CHANNELS_PER_MATCH or same_ip >= CHANNELS_PER_MATCH_AND_IP):
+                    len(guests) >= CHANNELS_PER_MATCH or same_ip >= CHANNELS_PER_MATCH_AND_IP):
                 return self.send(NO, player.token + match + bytes([TOO_MANY]), at)
             self.number = self.number % 0xFFFFFF + 1
             c = self.channels[where] = Channel(self.number, match, player, host)
