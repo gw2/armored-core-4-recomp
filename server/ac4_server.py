@@ -42,7 +42,13 @@ API (JSON):
   POST   /v1/matches/<id>/join (X-Key) {password}                a joining player registers (needed to report a result). A private room
                                                                  is listed with private: true, without a key, and only for games that
                                                                  ask with ?private=1; its host got the password when listing it, and
-                                                                 the reply to the right password has the key
+                                                                 the reply to the right password has the key. With meet: true the reply
+                                                                 also has {own_room, own_key, members: [{room, key, player}]}: what the
+                                                                 pilots of a room reach each other with (ac4_relay.py, enter)
+  POST   /v1/matches/<id>/host (X-Key) {host_ping}               a pilot who is in the room, and whom the games have made its host because
+                                                                 the host has left, takes the listing over: the same id, the same
+                                                                 password, the same results -> {ttl, room_key, round, password}
+                                                                 (409: the host is still there, ask again; 410: the room is over)
   POST   /v1/matches/<id>/result (X-Key) {outcome: "win"|"loss"|"draw", kills, deaths, seconds, ap, players, shots, parts, schematic, others,
                                                                  place, caught}
                                                                  each player reports; counted when the reports agree (players: how many
@@ -89,6 +95,7 @@ MAX_CONNECTIONS = 256
 MAX_CONNECTIONS_PER_IP = 16
 REQUESTS_PER_IP_MINUTE = 240
 MAX_LISTINGS = 2000
+TAKE_OVER_TTL = 120     # seconds a room whose host has left waits for the pilot who hosts it next
 GAMES = ("ac4", "acfa")
 MAX_PLAYERS = 8
 MAX_ROOM_VISITORS = 64  # pilots a rematch room, or one whose host counts its players, remembers
@@ -395,6 +402,30 @@ class Store:
             v["closed"] = v["closed"] or time.time()
             v["finished"] = v["finished"] or v["closed"]
             v["expires"] = 0
+
+    def take_over(self, mid, pid, pname, ip, body):
+        """The host has left, and this pilot's game hosts the room now. What the server knows of it stays as it was."""
+        with self.lock:
+            self.expire()
+            v = self.matches.get(mid)
+            if not v or pid not in v["participants"]:
+                raise ApiError(404, "no such match for this player")
+            if v["host_id"] != pid:
+                if v["ranked"] and v["playing"]:                         # (a ranked room is over with its one match)
+                    raise ApiError(410, "listing closed")
+                if v["closed"] and time.time() - v["closed"] > TAKE_OVER_TTL:
+                    raise ApiError(410, "listing closed")
+                if not v["relay"] or not v["closed"] and not self.relay.host_gone(mid):
+                    raise ApiError(409, "the host is still there")
+                if not self.relay.take_over(mid, pid):
+                    raise ApiError(409, "not in this room")
+                v.update(host_id=pid, host_name=pname, ip=ip, closed=0, finished=0, open=False, ping=None)   # (open: its first heartbeat says)
+                v["joined"].pop(pid, None)
+            elif v["closed"]:
+                raise ApiError(410, "listing closed")
+            v["ping"] = whole(body.get("host_ping"), 0, MAX_PING, v["ping"])
+            v["expires"] = time.time() + MATCH_TTL
+            return {"ttl": MATCH_TTL, "round": v["round"], **({"password": v["password"]} if v["password"] else {})}
 
     def password(self, mid):
         with self.lock:
@@ -1022,8 +1053,12 @@ def make_handler(store, trust_proxy, relay, directory=None, about=None):
                         store.remove(mid, pid)
                         return self.send(200, {"ok": True})
                     if len(parts) == 3 and parts[2] == "join" and method == "POST":
-                        keyed = store.join(mid, pid, self.body().get("password"), self.ip())
-                        return self.send(200, {"ok": True, **({"key": relay.match_key(mid, pid).hex()} if keyed else {})})
+                        keyed = store.join(mid, pid, (b := self.body()).get("password"), self.ip())
+                        return self.send(200, {"ok": True, **({"key": relay.match_key(mid, pid).hex()} if keyed else {}),
+                                               **(relay.enter(mid, pid) if b.get("meet") is True else {})})
+                    if len(parts) == 3 and parts[2] == "host" and method == "POST":
+                        reply = store.take_over(mid, pid, pname, self.ip(), self.body())
+                        return self.send(200, dict(reply, room_key=relay.room_key(mid).hex()))
                     if len(parts) == 3 and parts[2] == "result" and method == "POST":
                         status = store.report(mid, pid, (b := self.body()).get("outcome"), b, self.ip())
                         return self.send(200, {"status": status, **store.about_report(mid, pid, status)})
