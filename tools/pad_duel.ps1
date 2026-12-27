@@ -39,6 +39,11 @@ function Duel-Clear($partners, [double]$dist) {
 # the boost let go (read from the ACs' own messages in 22 such moments, 2026-12-26: two pilots who held no stick, or the stick only together with the
 # boost, stood so for 170 s, until the match time was over). So a pilot who has not moved for a second walks to one side for a moment, as a player
 # does. $still: seconds since the own place last changed ("state: own place"; without it, since the enemy's distance or direction did).
+# (It still slides for 2 to 3 s, slower and slower: less than 2 m in that second counts as standing.)
+function Duel-Moved([string]$from, [string]$to) {
+    $a = @($from -split ' '); $b = @($to -split ' '); if ($a.Count -ne 3 -or $b.Count -ne 3) { return ($from -ne $to) }
+    return ([math]::Sqrt([math]::Pow([double]$a[0] - [double]$b[0], 2) + [math]::Pow([double]$a[1] - [double]$b[1], 2) + [math]::Pow([double]$a[2] - [double]$b[2], 2)) -ge 2)
+}
 function Duel-Braced([double]$still, [bool]$moved) { return ($moved -and $still -gt 1) }
 if ($Library) { return }
 $file = Join-Path $PadsDir "$Pad.hold"; $said = Join-Path $PadsDir "duel$Pad.log"
@@ -89,7 +94,7 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     if (-not $begun) { $begun = $now; $mark = $now; $markDist = $dist; Say "the battle has begun: $dist m, $deg degrees" }
     $turn = Duel-Turn $deg
     # braced: walk, without boost, until it can move again (and without fire: another heavy shot would brace it again)
-    $v = if ($here) { $here } else { "$dist $deg" }; if ($v -ne $view) { $view = $v; $viewAt = $now }
+    $v = if ($here) { $here } else { "$dist $deg" }; if (Duel-Moved $view $v) { $view = $v; $viewAt = $now }
     if ($walk -and $now -ge $walk) { $walk = $null; $viewAt = $now; $side = -$side; $mark = $now; $markDist = $dist; $hitAt = $now }
     if (-not $walk -and (Duel-Braced ($now - $viewAt).TotalSeconds $moved)) { $walk = $now.AddSeconds(1.5); $aside = $null; Say "has not moved for 1 s at $dist m, $deg degrees: walk out of it" }
     # something is in the way: up and to one side for a moment, the other side the next time
