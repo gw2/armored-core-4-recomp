@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 258
+$Declared = 260
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -400,6 +400,12 @@ Check 'fixed folder: each copy of a match runs from the folder the queue gives i
 Check 'fixed folder: a copy more than the queue knows of is refused; without the queue all copies of a test share one' ($third -match 'asks for a folder for copy 3' -and $both[0] -eq $both[1]) "$third; $($both -join ', ')"
 $env:TEST_FOLDERS = '1'; $four = Use-Build 4; $env:TEST_FOLDERS = '1;2'; $why = try { Test-Build $new 2 6>$null } catch { "$_" }; End-Use 4; Let-Go; Remove-Item Env:TEST_FOLDERS
 Check 'fixed folder: a given folder that another build uses is waited for, never another one taken' ($four -eq "$fb\games\ac4\1" -and $why -match '^the fixed folder 1 of the tests .* was in use' -and (In-Folder 1) -eq 'game of branch 4') "$four; $why"
+# (only from the folders the firewall knows: through a link too, and never a real build from another place)
+$link = "$fb\link"; New-Item -ItemType Junction -Path $link -Target $root | Out-Null
+$where = & powershell -NoProfile -ExecutionPolicy Bypass -Command "Remove-Item Env:TEST_GAMES_DIR; . '$link\tools\test_build.ps1'; Real-Path '$link\tools'; try { Test-Build '$link\tools' } catch { `$_.Exception.Message }; `$env:TEST_GAMES_DIR = '$fb\games'; try { Test-Build '$root\tools' } catch { `$_.Exception.Message }"
+cmd /c rmdir "$link"
+Check 'fixed folder: a test started through a link to the repository uses the folders beside the real one' ($where[0] -eq "$(Real-Path $root)\tools" -and $where[1] -eq "there is no build of the game in $(Real-Path $root)\tools") ($where -join ' | ')
+Check 'fixed folder: a real build is never run from another place: the test stops before the game starts' ($where[2] -match '^TEST_GAMES_DIR names .*the firewall would ask') "$($where[2])"
 Remove-Item Env:RUN_TESTS_LOGS
 Check 'fixed folder: a copy started outside a test runs from where it was built' ((Test-Build $new) -eq $new)
 Remove-Item Env:TEST_GAMES_DIR; if ($wasLogs) { $env:RUN_TESTS_LOGS = $wasLogs }

@@ -15,7 +15,7 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 ## Not released yet (branch two-matches)
 
 - Tests: two matches of two game copies run at the same time, the second from the test folders 3 and 4 with logs, saves, addresses and pilots of
-  its own (`tools/pair.ps1`, TESTING.md). Before, one match of this game ran at a time. The checks without the game pass (258, and 50 of the shared
+  its own (`tools/pair.ps1`, TESTING.md). Before, one match of this game ran at a time. The checks without the game pass (260, and 51 of the shared
   queue); not yet tried in the game.
 - Tests: a copy that comes in by CUSTOM MATCH takes its own test's match from the list, by the host's name; before, it took the first.
 
