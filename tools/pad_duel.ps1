@@ -35,6 +35,11 @@ function Duel-Clear($partners, [double]$dist) {
     foreach ($p in @($partners)) { if ($p -and $p[0] -lt $dist + 60 -and [math]::Abs($p[1]) -le [math]::Min(60, 6 + 1200 / [math]::Max(1, $p[0]))) { if ($p[1] -ge 0) { return -1 } else { return 1 } } }
     return 0
 }
+# An AC that has fired its heavy shoulder weapon stands braced: it neither moves nor turns until the left stick has been held for about a second with
+# the boost let go (read from the ACs' own messages in 22 such moments, 2026-12-26: two pilots who held no stick, or the stick only together with the
+# boost, stood so for 170 s, until the match time was over). So a pilot who has not moved for a second walks to one side for a moment, as a player
+# does. $still: seconds since the own place last changed ("state: own place"; without it, since the enemy's distance or direction did).
+function Duel-Braced([double]$still, [bool]$moved) { return ($moved -and $still -gt 1) }
 if ($Library) { return }
 $file = Join-Path $PadsDir "$Pad.hold"; $said = Join-Path $PadsDir "duel$Pad.log"
 function Say([string]$t) { Add-Content $said "$(Get-Date -Format HH:mm:ss.fff) $t" -ErrorAction SilentlyContinue }
@@ -43,7 +48,7 @@ function Hold([int]$lx, [int]$ly, [int]$rx, [int]$lt, [int]$rt, [string]$fire = 
     $s = "$lx $ly $rx 0 $lt $rt$(if ($fire) { " $fire" })"
     if ($s -ne $script:held) { try { Set-Content $file $s -ErrorAction Stop; $script:held = $s } catch {} }   # (the pads' own program reads it now and then: the next look writes it)
 }
-$pos = $Behind; $dist = -1.0; $deg = 0.0; $rate = 0.0; $at = 0.0; $slot = -1; $seen = $null; $over = $false; $ap = @(); $full = $null; $hurt = @{}; $partners = @(); $blocked = $false
+$pos = $Behind; $dist = -1.0; $deg = 0.0; $rate = 0.0; $at = 0.0; $slot = -1; $seen = $null; $over = $false; $ap = @(); $full = $null; $hurt = @{}; $partners = @(); $blocked = $false; $here = ''; $view = ''; $viewAt = $null; $walk = $null
 $begun = $null; $inRange = $null; $closing = $true; $aside = $null; $side = 1; $mark = $null; $markDist = 0.0; $moved = $false
 $hitAp = ''; $hitAt = $null; $shotAt = $null; $swapAt = [datetime]::MinValue; $quickAt = [datetime]::MinValue
 Say "watching $Log from $Behind$(if ($Strong) { ', the strong one' })$(if ($Quiet) { ', never fires' })$(if ($Wait) { ", fires after $Wait s" })"
@@ -73,6 +78,7 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
                 $ap = @($Matches[1].Trim() -split ' ' | ForEach-Object { [int]$_ }); if (-not $full) { $full = $ap }; Say "AP $($ap -join ' / ')"
                 for ($i = 0; $i -lt $ap.Count; $i++) { if ($ap[$i] -lt $full[$i]) { $hurt[$i] = $true } }
             }
+            elseif ($l -match 'state: own place (-?[\d.]+ -?[\d.]+ -?[\d.]+)') { $here = $Matches[1] }
             elseif ($l.Contains('state: shot ')) { $shotAt = $now }
             elseif ($l.Contains('match over')) { $over = $true }
         }
@@ -82,8 +88,12 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     if (-not $seen -or ($now - $seen).TotalSeconds -gt 1.5) { Hold 0 0 0 0 0; continue }   # (no battle now, or this pilot is down)
     if (-not $begun) { $begun = $now; $mark = $now; $markDist = $dist; Say "the battle has begun: $dist m, $deg degrees" }
     $turn = Duel-Turn $deg
+    # braced: walk, without boost, until it can move again (and without fire: another heavy shot would brace it again)
+    $v = if ($here) { $here } else { "$dist $deg" }; if ($v -ne $view) { $view = $v; $viewAt = $now }
+    if ($walk -and $now -ge $walk) { $walk = $null; $viewAt = $now; $side = -$side }
+    if (-not $walk -and (Duel-Braced ($now - $viewAt).TotalSeconds $moved)) { $walk = $now.AddSeconds(1.5); $aside = $null; Say "has not moved for 1 s at $dist m, $deg degrees: walk out of it" }
     # something is in the way: up and to one side for a moment, the other side the next time
-    if ($aside) { if ($now -lt $aside) { Hold (32767 * $side) 20000 $turn 255 0; continue }; $aside = $null; $side = -$side; $mark = $now; $markDist = $dist; $hitAt = $now }
+    if ($aside -and -not $walk) { if ($now -lt $aside) { Hold (32767 * $side) 20000 $turn 255 0; continue }; $aside = $null; $side = -$side; $mark = $now; $markDist = $dist; $hitAt = $now }
     $closing = if ($closing) { $dist -gt $Near } else { $dist -gt $Far }
     $go = Duel-Go $deg $dist $rate $closing $Near
     if (-not $moved) { if ([math]::Abs($dist - $markDist) -gt 5) { $moved = $true } else { $mark = $now } }   # (until BATTLE START nobody can move)
@@ -110,6 +120,7 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     # (on the way in: boost, let go two seconds of five for the energy, and a quick boost now and then on a long way)
     $far_off = $go -gt 0 -and $dist -gt $Near + 40
     $quick = $far_off -and $dist -gt 350 -and [math]::Abs($deg) -le 15 -and ($now - $quickAt).TotalSeconds -ge 2; if ($quick) { $quickAt = $now }
+    if ($walk) { Hold $(if ($step) { 32767 * $step } else { 32767 * $side }) 0 $turn 0 0; continue }
     Hold (32767 * $step) $go $turn $(if ($step -or ($far_off -and $now.Second % 5 -lt 3)) { 255 } else { 0 }) $(if ($quick) { 255 } else { 0 }) $fire
 }
 for ($i = 0; $i -lt 20; $i++) { try { Set-Content $file '0 0 0 0 0 0' -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 100 } }

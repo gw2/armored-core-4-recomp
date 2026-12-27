@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 243
+$Declared = 245
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -90,6 +90,7 @@ Check 'a clicked window that a test window covers comes to the front, and nothin
 . "$root\tools\pad_duel.ps1" -Library
 Check 'the pilot turns to the side the enemy is on, never further than the stick goes, and not when they are straight ahead' ((Duel-Turn 40) -gt 0 -and (Duel-Turn -40) -lt 0 -and (Duel-Turn 1) -eq 0 -and (Duel-Turn 180) -eq 32767 -and (Duel-Turn -180) -eq -32767)
 Check 'a partner in the line of fire: it steps to the other side, and not for one beside or far behind the enemy' ((Duel-Clear @(, @(40, 5)) 90) -eq -1 -and (Duel-Clear @(, @(40, -5)) 90) -eq 1 -and (Duel-Clear @(, @(40, 90)) 90) -eq 0 -and (Duel-Clear @(, @(400, 0)) 90) -eq 0 -and (Duel-Clear @() 90) -eq 0)
+Check 'a pilot who has not moved for a second is braced, but not before BATTLE START' ((Duel-Braced 1.2 $true) -and -not (Duel-Braced 0.5 $true) -and -not (Duel-Braced 30 $false))
 Check 'it goes on once it looks that way, brakes in time, and backs off when too near' ((Duel-Go 90 500 0 $true 80) -eq 0 -and (Duel-Go 5 500 0 $true 80) -eq 32767 -and (Duel-Go 5 200 150 $true 80) -eq -32767 -and (Duel-Go 5 100 0 $false 80) -eq 0 -and (Duel-Go 5 30 0 $false 80) -eq -32767)
 $fd = "$root\work\run_tests_selftest\fire"; Remove-Item $fd -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $fd | Out-Null
 '1' | Set-Content "$fd\slots.txt"; [IO.File]::WriteAllText("$fd\a.log", "x match over (the one before)`r`n"); $before = (Get-Item "$fd\a.log").Length
@@ -107,6 +108,7 @@ Check 'an enemy behind it on the left: it turns left, and does not go yet' (Hold
 Check 'the enemy ahead and far away: on towards them, with boost' (Holds '^0 32767 0 0 255 (0|255)$' '600 0 2') "holds '$held'"
 Check 'in range the weaker pilot fires both weapons while a pilot of the match has lost no AP' ((Holds ' RightShoulder,LeftShoulder pulse$' '100 0 2') -and (Holds ' RightShoulder,LeftShoulder pulse$' '100 0 2' 'match AP 900 880 850')) "holds '$held'"
 Check 'with a partner in between it fires nothing and steps aside on its way in' (Holds '^-32767 32767 0 0 255 0$' '100 0 2 partner 50 3') "holds '$held'"
+Check 'braced: it walks to one side, without boost and without fire' (Holds '^-?32767 0 0 0 0 0$' '100 0 2') "holds '$held'"
 Check 'and the machine gun alone once all have' (Holds ' 0 RightShoulder pulse$' '100 0 2' 'match AP 890 880 850') "holds '$held'"
 Check 'with no enemy to see it holds nothing' (Holds '^0 0 0 0 0 0$' '') "holds '$held'"
 [IO.File]::AppendAllText("$fd\a.log", "x match over: slot 0 of 3`r`n"); $ended = $pl.WaitForExit(8000)
