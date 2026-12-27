@@ -32,6 +32,8 @@
 #                 (tests\ac4_team_match_test.ps1): all four window spots
 #     -Ranked     RANKED MATCH through the server, 1 VS 1 and 4 PILOTS, to its leaderboard and the pilots' statistics; and 1 VS 1 between two
 #                 players on one address, which is not rated (tests\ac4_ranked_test.ps1); four matches against the same opponent, which give fewer points (tests\ac4_ranked_points_test.ps1)
+#     -Slots      players on controllers 2 to 4: SPLIT-SCREEN with 3 and 4 and with 2 and 1, each with their own save, and an ONLINE match of 4 against 2
+#                 (tests\ac4_slots_test.ps1)
 #     -Trade      ONLINE's TRADE through the server: two copies trade schematics, from the menu and from a match's lobby (tests\ac4_trade_test.ps1)
 #     -Draw       a match that ends in a draw, reported by both copies and counted by the server (tests\ac4_draw_test.ps1)
 #     -CleanBuild the port built from a clean folder by the README's steps, as a release, and played past the title menu (tests\ac4_clean_build_test.ps1).
@@ -69,7 +71,7 @@
 #
 # Every game copy these tests start listens to a private controller of its own (tools\pads.ps1, --ac4_test_pad; Windows has none), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
-param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$DefaultServer, [switch]$Display, [switch]$Fps, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Ranked, [switch]$Trade, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Cheats, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
+param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$DefaultServer, [switch]$Display, [switch]$Fps, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Slots, [switch]$Ranked, [switch]$Trade, [switch]$Draw, [switch]$CleanBuild, [switch]$Fuzz, [switch]$Cheats, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
       [switch]$Https, [switch]$Server, [switch]$BadData, [switch]$Hostile, [switch]$All, [string]$Only = '', [string]$Cheat = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [string]$GameArgs = '', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
@@ -145,6 +147,9 @@ $tests = @(
     @{ Name = 'online-3'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '3', '-Online', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '3', '-Online') } }
     @{ Name = 'online-4'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '4', '-Online', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '4', '-Online') } }
     @{ Name = 'online-4of8'; Row = 'Multiplayer'; On = $TeamMatch; File = 'tests\ac4_team_match_test.ps1'; Args = @('-Players', '4', '-Online', '-Rules', '8', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_team_match_test.ps1' @('-Players', '4', '-Online') } }
+    @{ Name = 'slots-3and4'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'split', '-First', '3', '-Second', '4'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'split') } }
+    @{ Name = 'slots-2and1'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'split', '-First', '2', '-Second', '1'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'split') } }
+    @{ Name = 'slots-online'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'online', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'online') } }
     @{ Name = 'quick'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-Quick', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
     @{ Name = 'trade'; Row = 'Multiplayer'; On = $Trade; File = 'tests\ac4_trade_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_trade_test.ps1' } }
     @{ Name = 'draw'; Row = 'Multiplayer'; On = $Draw; File = 'tests\ac4_draw_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_draw_test.ps1' } }

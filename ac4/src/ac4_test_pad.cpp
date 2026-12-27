@@ -1,6 +1,6 @@
 // Armored Core 4 - a test copy's private controller (testing only).
 //
-// --ac4_test_pad=<n> with n from 10 up (and --ac4_test_pad2 for player 2): the copy's controller is not one of Windows' but a small piece of
+// --ac4_test_pad=<n> with n from 10 up (and --ac4_test_pad2, 3 and 4 for the other slots): the copy's controller is not one of Windows' but a small piece of
 // shared memory that a test script writes (tools\testpad.ps1, tools\pads.ps1). Windows has no controller then, so no other program can
 // hear the test's presses: Windows lets any Xbox controller, a virtual one too, drive its own apps (Snipping Tool, Settings) while they
 // are in front. Numbers 0 to 3 stay what they were, Windows' own controller slots.
@@ -33,6 +33,8 @@
 
 REXCVAR_DECLARE(int32_t, ac4_test_pad);
 REXCVAR_DECLARE(int32_t, ac4_test_pad2);
+REXCVAR_DECLARE(int32_t, ac4_test_pad3);
+REXCVAR_DECLARE(int32_t, ac4_test_pad4);
 
 namespace {
 using namespace rex;
@@ -49,7 +51,7 @@ static_assert(sizeof(Pad) == 12);
 class TestPadDriver final : public InputDriver {
  public:
   explicit TestPadDriver(rex::ui::Window* window) : InputDriver(window, 0) {
-    for (const int32_t n : {REXCVAR_GET(ac4_test_pad), REXCVAR_GET(ac4_test_pad2)})
+    for (const int32_t n : {REXCVAR_GET(ac4_test_pad), REXCVAR_GET(ac4_test_pad2), REXCVAR_GET(ac4_test_pad3), REXCVAR_GET(ac4_test_pad4)})
       if (n >= kAc4PrivatePad) pads_.push_back(One{.number = n});
   }
   X_STATUS Setup() override { return X_STATUS_SUCCESS; }

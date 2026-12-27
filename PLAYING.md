@@ -20,7 +20,7 @@ code or game files: you build it once from your disc image (see
 ## Controller
 
 An Xbox-compatible pad works as it did on the console. In SPLIT-SCREEN, player 2
-uses the second pad.
+is whoever presses START on another pad. Each pad (1 to 4) has saves of its own.
 
 ## Mouse in the menus
 

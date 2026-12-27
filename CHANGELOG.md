@@ -12,6 +12,14 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch split-screen-players)
+
+- SPLIT-SCREEN: each player gets the save of the controller they play with. Before, player 1 always got the first controller's and player 2
+  the second's, whichever controllers they had pressed START on.
+- SYSTEM LINK and ONLINE for a player who started with controller 2, 3 or 4: the network now has a name and an ID for them, and the ONLINE forms
+  listen to their controller. Before, both were there for the first controller only.
+- Test: `slots-3and4`, `slots-2and1` and `slots-online` (new). Not run yet.
+
 ## Not released yet (branch match-ping)
 
 - The list of matches shows each host's ping to the server, in ms. The host's game measures it when the match is listed and every 20 seconds

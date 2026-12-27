@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 230
+$Declared = 231
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -37,8 +37,8 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (43: cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 43) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 43)
+Check 'with no switch every test is listed (46: cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, slots-3and4, slots-2and1, slots-online, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 46) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 46)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'),
                     @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-Fps', 'fps'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-DefaultServer', 'default-server'), @('-Draw', 'draw'), @('-Trade', 'trade'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
@@ -48,6 +48,8 @@ $l = @(Run-List @('-Cheats'))
 Check '-Cheats picks the matches with a cheating copy and the judging alone' ($l.Count -eq 2 -and $l[0] -match '^cheats\s.*-Server acmp\.duckdns\.org' -and $l[1] -match '^watch\s') ($l -join ' | ')
 $l = @(Run-List @('-TeamMatch'))
 Check '-TeamMatch plays SYSTEM LINK with three copies and with four, and ONLINE with three, four, and four in a TEAM MATCH 8' ($l.Count -eq 5 -and @($l -match '-Online -Server acmp\.duckdns\.org|-Online -Rules 8 -Server acmp\.duckdns\.org').Count -eq 3 -and $l[0] -match '^team-3\s.*-Players 3$' -and $l[1] -match '^team-4\s.*-Players 4$') ($l -join ' | ')
+$l = @(Run-List @('-Slots'))
+Check '-Slots plays SPLIT-SCREEN on controllers 3 and 4 and on 2 and 1, and ONLINE' ($l.Count -eq 3 -and $l[0] -match '^slots-3and4\s.*-First 3 -Second 4' -and $l[1] -match '^slots-2and1\s.*-First 2 -Second 1' -and $l[2] -match '^slots-online\s.*-Kind online -Server acmp\.duckdns\.org') ($l -join ' | ')
 $l = @(Run-List @('-Online'))
 Check '-Online plays two copies by CUSTOM MATCH and by QUICK MATCH' ($l.Count -eq 2 -and $l[0] -match '^online\s' -and $l[1] -match '^quick\s.*-Quick') ($l -join ' | ')
 $l = @(Run-List @('-SkipIntro'))
