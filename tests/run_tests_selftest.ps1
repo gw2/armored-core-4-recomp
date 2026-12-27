@@ -86,18 +86,30 @@ Check 'Nav-Stop closes only test copies (a test folder or a test pad), never eve
 $hp = Get-Content "$root\tools\hold_pad.ps1" -Raw; $mt2 = Get-Content "$root\tools\mp_test.ps1" -Raw
 $rc = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\raise_clicked_check.ps1"); $rcCode = $LASTEXITCODE
 Check 'a clicked window that a test window covers comes to the front, and nothing takes the focus (tests\raise_clicked_check.ps1)' ($rcCode -eq 0) (($rc | Where-Object { $_ -match '^FAIL' }) -join '; ')
-# (the weaker pilot of a test match, with a made-up log: tools\pads_letgo.ps1 as Nav-PadHold starts it)
+# (the pilot of a test match, tools\pad_duel.ps1 as Nav-Duel starts it, with a made-up log and no game)
+. "$root\tools\pad_duel.ps1" -Library
+Check 'the pilot turns to the side the enemy is on, never further than the stick goes, and not when they are straight ahead' ((Duel-Turn 40) -gt 0 -and (Duel-Turn -40) -lt 0 -and (Duel-Turn 1) -eq 0 -and (Duel-Turn 180) -eq 32767 -and (Duel-Turn -180) -eq -32767)
+Check 'it goes on once it looks that way, brakes in time, and backs off when too near' ((Duel-Go 90 500 0 $true 80) -eq 0 -and (Duel-Go 5 500 0 $true 80) -eq 32767 -and (Duel-Go 5 200 150 $true 80) -eq -32767 -and (Duel-Go 5 100 0 $false 80) -eq 0 -and (Duel-Go 5 30 0 $false 80) -eq -32767)
 $fd = "$root\work\run_tests_selftest\fire"; Remove-Item $fd -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $fd | Out-Null
-'1' | Set-Content "$fd\slots.txt"; [IO.File]::WriteAllText("$fd\a.log", "x state: top=0 focus=0`r`nx state: match AP 900 900`r`n")
-$plan = & powershell -NoProfile -ExecutionPolicy Bypass -Command ". '$root\tools\nav.ps1'; Nav-Fire `$false"
-$pl = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$root\tools\pads_letgo.ps1`"", '-Pad', '1', '-Seconds', '30', '-PadsDir', "`"$fd`"", '-Logs', "`"$fd\a.log`"", '-Pattern', '"match over"', '-State', '"0 1 0 0 0 0"', '-InMatch', '"state: top=.* focus=0\s*$"', '-Then', "`"$plan`"", '-After', '0'
-function Holds([string]$what) { $end = (Get-Date).AddSeconds(12); do { $now = "$(Get-Content "$fd\1.hold" -ErrorAction SilentlyContinue)".Trim(); if ($now -eq $what) { return $true }; Start-Sleep -Milliseconds 100 } while ((Get-Date) -lt $end); $script:held = $now; return $false }
-$both = Holds '0 0 0 0 0 0 RightShoulder,LeftShoulder pulse'
-[IO.File]::AppendAllText("$fd\a.log", "x state: match AP 900 850`r`n"); Start-Sleep -Milliseconds 1500; $still = Holds '0 0 0 0 0 0 RightShoulder,LeftShoulder pulse'
-Check 'the weaker pilot of a test match fires both weapons while a pilot has lost no AP' ($both -and $still) "holds '$held', plan '$plan'"
-[IO.File]::AppendAllText("$fd\a.log", "x state: match AP 890 850`r`n")
-Check 'and the machine gun alone once both have' (Holds '0 0 0 0 0 0 RightShoulder pulse') "holds '$held'"
-Stop-Process -Id $pl.Id -Force -ErrorAction SilentlyContinue
+'1' | Set-Content "$fd\slots.txt"; [IO.File]::WriteAllText("$fd\a.log", "x match over (the one before)`r`n"); $before = (Get-Item "$fd\a.log").Length
+$pl = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$root\tools\pad_duel.ps1`"", '-Pad', '1', '-Seconds', '60', '-PadsDir', "`"$fd`"", '-Log', "`"$fd\a.log`"", '-Behind', "$before"
+# (what the game would log: five times a second where the enemy is, and $also once; until the pad holds something like $what)
+function Holds([string]$what, [string]$sight, [string]$also = '') {
+    $end = (Get-Date).AddSeconds(12); if ($also) { [IO.File]::AppendAllText("$fd\a.log", "x state: $also`r`n") }
+    do {
+        if ($sight) { [IO.File]::AppendAllText("$fd\a.log", "[2026-01-01 $(Get-Date -Format HH:mm:ss.fff)] [ac4] state: sight $sight`r`n") }
+        $now = "$(Get-Content "$fd\1.hold" -ErrorAction SilentlyContinue)".Trim(); if ($now -match $what) { return $true }; Start-Sleep -Milliseconds 200
+    } while ((Get-Date) -lt $end)
+    $script:held = $now; return $false
+}
+Check 'an enemy behind it on the left: it turns left, and does not go yet' (Holds '^0 0 -\d+ 0 0 0$' '600 -150 2' 'match AP 900 900 900') "holds '$held'"
+Check 'the enemy ahead and far away: on towards them, with boost' (Holds '^0 32767 0 0 255 (0|255)$' '600 0 2') "holds '$held'"
+Check 'in range the weaker pilot fires both weapons while a pilot of the match has lost no AP' ((Holds ' RightShoulder,LeftShoulder pulse$' '100 0 2') -and (Holds ' RightShoulder,LeftShoulder pulse$' '100 0 2' 'match AP 900 880 850')) "holds '$held'"
+Check 'and the machine gun alone once all have' (Holds ' 0 RightShoulder pulse$' '100 0 2' 'match AP 890 880 850') "holds '$held'"
+Check 'with no enemy to see it holds nothing' (Holds '^0 0 0 0 0 0$' '') "holds '$held'"
+[IO.File]::AppendAllText("$fd\a.log", "x match over: slot 0 of 3`r`n"); $ended = $pl.WaitForExit(8000)
+Check 'and it ends when the match is over' ($ended -and "$(Get-Content "$fd\1.hold")".Trim() -eq '0 0 0 0 0 0')
+if (-not $ended) { Stop-Process -Id $pl.Id -Force -ErrorAction SilentlyContinue }
 Check 'hold_pad.ps1 refuses a pad with no number and writes it for --ac4_test_pad' ($hp -match '\$slot -lt 0' -and $hp -match 'padhold_slot\.txt')
 Check 'mp_test.ps1 uses the pads of pads.ps1 and ties its game to them' ($mt2 -match 'Nav-PadsStart 2' -and $mt2 -match '--ac4_test_pad=\$\(\$slots\[0\]\)' -and $mt2 -notmatch 'CreateXbox360Controller')
 Check 'the menu suite and the skip-intro test stop their pads in a finally' ($suiteText -match '(?s)\ntry \{.*\n\} finally \{ Pad2-Stop -NoBoot \| Out-Null; Nav-PadsStop \}' -and (Get-Content "$root\tools\skip_intro_test.ps1" -Raw) -match '(?s)\} finally \{.*?Nav-PadsStop')

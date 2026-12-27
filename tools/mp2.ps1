@@ -9,11 +9,11 @@
 #                      connects): A hosts (CREATE MATCH, listed on the server), B searches there (CUSTOM MATCH, or -Quick).
 #   ... -NoForm        without the connect form (the server and port settings are used at once)
 #   ... -Trust         -Server without the fingerprint: each copy answers the question about it
-#   ... -Ready         then READY on both and START: the match (-Fight: both pads forward and firing once it starts, so that it ends sooner)
+#   ... -Ready         then READY on both and START: the match (-Fight: both pilots fly to each other and fight once it starts, tools\pad_duel.ps1)
 #   ... -ShortTime     the host sets TIME in the lobby to the shortest, 3 MIN (from 5), for a match that is to run out
 #   ... -Mouse         with the mouse, for tests of the mouse: each copy's own (--ac4_test_input), never the person's pointer
 #   ... -Exe <ac4.exe> [-GameArgsA <options>] [-GameArgsB <options>]   another build of the game for both copies, and options for one alone (the damaged-data and cheat tests)
-#   ... -Shooter A|B   (with -Fight) only this one fires, with both weapons; the other stands there (-Late <seconds>: and fires too, that much later)
+#   ... -Shooter A|B   (with -Fight) only this one fires, with both weapons; the other flies there too but does not fire (-Late <seconds>: and fires too, that much later)
 #   mp2.ps1 -Next -Online -Ready -Fight    another match of the two copies that are up, in the room they are in (the results are behind them)
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1152x648 (game area), side by side in the test layout's row (tools\nav.ps1), and need not be in front.
@@ -247,7 +247,7 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
             else { "NAMES BAD: ${which}'s lobby does not name '$other'" }
         }
     }
-    if (($Fight -or $ShortTime) -and -not $NoEnter) {   # (-Fight: the map where two pilots who walk forward meet, and with -ShortTime the shortest time: the match's length in the results says so)
+    if (($Fight -or $ShortTime) -and -not $NoEnter) {   # (-Fight: the map the pilots fight on, and with -ShortTime the shortest time: the match's length in the results says so)
         Ac4-LobbyRules @('A', 'B') $on -Time:$ShortTime -NoMap:(-not $Fight)
         @(if ($Fight) { 'map: PARABOLIC GROVE' }; if ($ShortTime) { 'time: the shortest' }) -join ', '
     }
@@ -267,17 +267,14 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         Ready-Start
         . $on 'A'
         "both ready, START pressed"
-        if ($Fight) {   # (held from now: Nav-PadHold -InMatch starts the hold itself the moment both copies are in the match)
+        if ($Fight) {   # (from now tools\pad_duel.ps1 flies each copy: it turns to the other pilot, goes near and fires, until the match is over)
             foreach ($n in 1, 2) {
                 $waits = $Shooter -and $Shooter -ne 'AB'[$n - 1]
-                if ($waits -and -not $Late) { Nav-PadHold $n '0 32767 0 0 0 0' @($logs.A, $logs.B) 'match over' -InMatch -Seconds 330 -Then '0 0 0 0 0 0' -After 43 -Behind $behind; continue }
-                Nav-PadHold $n '0 32767 0 0 0 0' @($logs.A, $logs.B) 'match over' -InMatch -Seconds 330 -Behind $behind -Then (Nav-Fire ($n -eq 1 -or [bool]$Shooter) $(if ($waits) { $Late } else { 0 })) -After 43
+                Nav-Duel $n $logs["$('AB'[$n - 1])"] ($n -eq 1 -or [bool]$Shooter) -Quiet:($waits -and -not $Late) -Wait $(if ($waits) { $Late } else { 0 }) -Behind $behind[$n - 1]
             }
-            # (they walk until they stand in front of each other, 43 s, and fire there: A both weapons, B one once both are hit (the shoulder buttons, as the test
-            # save has them), so that two equal ACs do not destroy each other at once; after 34 s, when the ammunition is gone, A and X bring
-            # out the other weapons. Until 2026-12-19 the triggers were held, which only boost: nobody fired, and the match ended when a pilot
-            # had walked off the battlefield)
-            "both pads: forward, then standing and firing"
+            # (A fires both weapons, B one once both are hit (the shoulder buttons, as the test save has them), so that two equal ACs do not destroy
+            # each other at once)
+            "both pilots fly: to each other, and fire"
         }
         if ($Result) {   # (the match to its end: both must have played it, with one winner; tools\ac4_match_check.ps1)
             . "$PSScriptRoot\ac4_match_check.ps1"

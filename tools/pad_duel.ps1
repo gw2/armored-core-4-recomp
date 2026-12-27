@@ -1,0 +1,105 @@
+# Flies one test copy's AC in a match until the match is over, as a player does with the picture: it turns to the nearest enemy, boosts in and fires,
+# through the copy's own test controller (tools\pads.ps1, its .hold file). Started by Nav-Duel (tools\nav.ps1). What the picture would show comes from
+# the copy's log (ac4_log_state, ac4\src\ac4_online.cpp): "state: sight <metres> <degrees> <slot>", five times a second, the nearest enemy's distance (never
+# a partner's), how far to the right (or left, negative) of straight ahead they are, and which pilot of the AP line it is; and "state: match AP <own> <others>".
+# (For Answer's pilot, tools\pad_duel.ps1 there, with this game's controls. Until 2026-12-26 the pilots of a test match walked straight ahead for 43 s
+# and then fired ahead without turning: most shots went past.)
+#
+#   pad_duel.ps1 -Pad 1 -Log <this copy's log> -PadsDir <dir> [-Strong] [-Quiet] [-Wait 20] [-Behind <bytes>] [-Seconds 330]
+#     -Strong  fires both weapons all along. Without it: the machine gun, and the heavy weapon too only until every pilot has lost AP. (Primal Armor takes
+#              nearly all of the machine gun's hits. Two who fire everything all along would destroy each other at once, a draw.)
+#     -Quiet   never fires     -Wait  fires only so many seconds after it was in range for the first time
+#     -Near, -Far   metres: it goes on until nearer than Near, and again when farther than Far; it fires from Far on
+#     -Behind  how long the log was, in bytes, before this match (another one in the same log)
+# Buttons, as the test save has them: RB machine gun, LB heavy weapon, A and X bring out the other weapons (once the ammunition is gone), LT boost, RT quick boost.
+# What it does goes to <dir>\duel<Pad>.log.
+param([int]$Pad, [string]$Log, [string]$PadsDir, [switch]$Strong, [switch]$Quiet, [double]$Wait = 0, [int]$Near = 80, [int]$Far = 160, [long]$Behind = 0, [int]$Seconds = 330, [switch]$Library)
+# How the right stick is held for an angle: the turn, 0 when the enemy is about straight ahead.
+function Duel-Turn([double]$deg) {
+    $a = [math]::Abs($deg)
+    if ($a -le 1.5) { return 0 }
+    return [int]([math]::Sign($deg) * [math]::Min(32767, 14000 + 500 * $a))
+}
+# The left stick, forward or back: on towards the enemy, back in time (an AC glides on), nothing while it still turns.
+function Duel-Go([double]$deg, [double]$dist, [double]$rate, [bool]$closing, [int]$near) {
+    if ([math]::Abs($deg) -gt 35) { return 0 }
+    if ($rate -gt 40 -and $dist - $rate -lt $near) { return -32767 }
+    if ($closing) { return 32767 }
+    if ($dist -lt $near / 2) { return -32767 }
+    return 0
+}
+if ($Library) { return }
+$file = Join-Path $PadsDir "$Pad.hold"; $said = Join-Path $PadsDir "duel$Pad.log"
+function Say([string]$t) { Add-Content $said "$(Get-Date -Format HH:mm:ss.fff) $t" -ErrorAction SilentlyContinue }
+$script:held = ''
+function Hold([int]$lx, [int]$ly, [int]$rx, [int]$lt, [int]$rt, [string]$fire = '') {
+    $s = "$lx $ly $rx 0 $lt $rt$(if ($fire) { " $fire" })"
+    if ($s -ne $script:held) { try { Set-Content $file $s -ErrorAction Stop; $script:held = $s } catch {} }   # (the pads' own program reads it now and then: the next look writes it)
+}
+$pos = $Behind; $dist = -1.0; $deg = 0.0; $rate = 0.0; $at = 0.0; $slot = -1; $seen = $null; $over = $false; $ap = @(); $full = $null; $hurt = @{}
+$begun = $null; $inRange = $null; $closing = $true; $aside = $null; $side = 1; $mark = $null; $markDist = 0.0
+$hitAp = ''; $hitAt = $null; $shotAt = $null; $swapAt = [datetime]::MinValue; $quickAt = [datetime]::MinValue
+Say "watching $Log from $Behind$(if ($Strong) { ', the strong one' })$(if ($Quiet) { ', never fires' })$(if ($Wait) { ", fires after $Wait s" })"
+# It ends too when the pads it was started for are gone (their slots.txt is another one or none): it would press through the menus of the next copies.
+$pads = Join-Path $PadsDir 'slots.txt'; $padsAt = (Get-Item $pads -ErrorAction SilentlyContinue).LastWriteTimeUtc
+for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over; Start-Sleep -Milliseconds 80) {
+    if ((Get-Item $pads -ErrorAction SilentlyContinue).LastWriteTimeUtc -ne $padsAt) { exit }
+    # the new whole lines of the log
+    $now = Get-Date
+    try {
+        $s = [IO.File]::Open($Log, 'Open', 'Read', 'ReadWrite,Delete')
+        try {
+            if ($s.Length -lt $pos) { $pos = 0 }
+            [void]$s.Seek($pos, 'Begin'); $buf = New-Object byte[] ($s.Length - $pos); $n = 0
+            while ($n -lt $buf.Length -and ($k = $s.Read($buf, $n, $buf.Length - $n)) -gt 0) { $n += $k }
+        } finally { $s.Close() }
+        $whole = if ($n) { [Array]::LastIndexOf($buf, [byte]10, $n - 1) + 1 } else { 0 }
+        foreach ($l in ([Text.Encoding]::UTF8.GetString($buf, 0, $whole) -split "`n")) {
+            if ($l -match '^\S+ (\d+):(\d+):([\d.]+)\].*state: sight (\d+) (-?\d+) (\d+)') {
+                $t = 3600 * [int]$Matches[1] + 60 * [int]$Matches[2] + [double]$Matches[3]; $d = [double]$Matches[4]; $deg = [double]$Matches[5]; $seen = $now
+                if ([int]$Matches[6] -ne $slot) { $slot = [int]$Matches[6]; $dist = -1.0; $rate = 0.0; Say "enemy: pilot $slot, $d m, $deg degrees" }
+                if ($dist -ge 0 -and $t -gt $at) { $rate = 0.5 * $rate + 0.5 * ($dist - $d) / ($t - $at) }   # (how fast they come nearer, m/s)
+                $dist = $d; $at = $t
+            }
+            elseif ($l -match 'state: match AP((?: -?\d+)+)') {
+                $ap = @($Matches[1].Trim() -split ' ' | ForEach-Object { [int]$_ }); if (-not $full) { $full = $ap }; Say "AP $($ap -join ' / ')"
+                for ($i = 0; $i -lt $ap.Count; $i++) { if ($ap[$i] -lt $full[$i]) { $hurt[$i] = $true } }
+            }
+            elseif ($l.Contains('state: shot ')) { $shotAt = $now }
+            elseif ($l.Contains('match over')) { $over = $true }
+        }
+        $pos += $whole
+    } catch {}
+    if ($over) { break }
+    if (-not $seen -or ($now - $seen).TotalSeconds -gt 1.5) { Hold 0 0 0 0 0; continue }   # (no battle now, or this pilot is down)
+    if (-not $begun) { $begun = $now; $mark = $now; $markDist = $dist; Say "the battle has begun: $dist m, $deg degrees" }
+    $turn = Duel-Turn $deg
+    # something is in the way: up and to one side for a moment, the other side the next time
+    if ($aside) { if ($now -lt $aside) { Hold (32767 * $side) 20000 $turn 255 0; continue }; $aside = $null; $side = -$side; $mark = $now; $markDist = $dist; $hitAt = $now }
+    $closing = if ($closing) { $dist -gt $Near } else { $dist -gt $Far }
+    $go = Duel-Go $deg $dist $rate $closing $Near
+    if ($go -gt 0) {
+        if ([math]::Abs($dist - $markDist) -gt 25) { $mark = $now; $markDist = $dist }
+        elseif (($now - $mark).TotalSeconds -gt 3) { Say "no nearer for 3 s at $dist m: round it"; $aside = $now.AddSeconds(2); continue }
+    } else { $mark = $now; $markDist = $dist }
+    $shoot = $dist -le $Far -and [math]::Abs($deg) -le [math]::Min(12, [math]::Max(4, 600 / [math]::Max(1, $dist)))   # (near enough to the middle to hit an AC)
+    if ($shoot -and -not $inRange) { $inRange = $now; Say "in range $([int]($now - $begun).TotalSeconds) s after the start: $dist m, $deg degrees" }
+    $shoot = $shoot -and -not $Quiet -and ($now - $inRange).TotalSeconds -ge $Wait
+    if ($shoot) {
+        # (the shots do nothing: a wall or a hill is between)
+        $has = "$slot $($ap[$slot])"; if ($has -ne $hitAp -or -not $hitAt) { $hitAp = $has; $hitAt = $now }
+        if (($now - $hitAt).TotalSeconds -gt 8) { Say "8 s of fire without a hit at $dist m: round it"; $aside = $now.AddSeconds(2); continue }
+        # (it fires and no shot comes: the ammunition is gone. The other weapons)
+        if (-not $firing) { $firing = $now }
+        $last = if ($shotAt -and $shotAt -gt $firing) { $shotAt } else { $firing }
+        if (($now - $last).TotalSeconds -gt 4 -and ($now - $swapAt).TotalSeconds -gt 8) { Say 'no shot for 4 s: the other weapons'; $swapAt = $now; Hold 0 0 $turn 0 0 'A,X'; Start-Sleep -Milliseconds 350; Hold 0 0 $turn 0 0; Start-Sleep -Milliseconds 1200; $firing = $null; continue }
+    } else { $hitAt = $null; $firing = $null }
+    $all = $full -and $hurt.Count -ge $full.Count
+    $fire = if (-not $shoot) { '' } elseif ($Strong -or -not $all) { 'RightShoulder,LeftShoulder pulse' } else { 'RightShoulder pulse' }
+    # (on the way in: boost, let go two seconds of five for the energy, and a quick boost now and then on a long way)
+    $far_off = $go -gt 0 -and $dist -gt $Near + 40
+    $quick = $far_off -and $dist -gt 350 -and [math]::Abs($deg) -le 15 -and ($now - $quickAt).TotalSeconds -ge 2; if ($quick) { $quickAt = $now }
+    Hold 0 $go $turn $(if ($far_off -and $now.Second % 5 -lt 3) { 255 } else { 0 }) $(if ($quick) { 255 } else { 0 }) $fire
+}
+for ($i = 0; $i -lt 20; $i++) { try { Set-Content $file '0 0 0 0 0 0' -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 100 } }
+Say "ended$(if ($over) { ': the match is over' }), AP $($ap -join ' / ')"

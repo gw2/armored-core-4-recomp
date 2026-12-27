@@ -34,6 +34,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -1259,6 +1260,42 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
 // By it the host also knows that a match is being played, and with how many pilots.
 // Every change is told, at most twice a second and always the last two, before a pilot is down and then: "state: match AP <slot 0> <slot 1>". The tests see by it that shots
 // decided the match, on both copies, and not a pilot who left the battlefield. Only read, and only with the setting.
+// And five times a second what tools\pad_duel.ps1 flies by, as in For Answer: "state: sight <metres> <degrees> <slot>", where the nearest enemy still
+// flying is for this copy's own pilot (slot 0), degrees to the right of straight ahead. An AC's matrix (virtual method +56) has its axes at +0 (left),
+// +16 (up) and +32 (backward) and its place at +48. The match's judge is at +0xC0, with each slot's team (1 or 2) in the bytes at +0xDC (it decides
+// a team match by them: sub_82358F70): a partner is no enemy.
+static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::vector<int32_t>& left) {
+  static std::chrono::steady_clock::time_point s_told{};
+  const auto now = std::chrono::steady_clock::now();
+  if (left[0] <= 0 || now - s_told < std::chrono::milliseconds(200)) return;
+  s_told = now;
+  constexpr uint32_t kTeams = 0xC0 + 0xDC;
+  auto matrix_of = [&](uint32_t slot) -> std::array<float, 16> {
+    std::array<float, 16> m{};
+    const uint32_t pilot = Load32(base, scene + 52 + 16 * slot), method = Load32(base, Load32(base, pilot) + 56);
+    PPCFunc* const matrix = method >= 0x82000000u && method < 0x83000000u ? REX_KERNEL_STATE()->function_dispatcher()->GetFunction(method) : nullptr;
+    if (!matrix) return m;
+    ctx.r3.u64 = pilot;
+    matrix(ctx, base);
+    if (const uint32_t at = ctx.r3.u32; at >= 0x40000000u && at < 0xE0000000u)
+      for (uint32_t i = 0; i < 16; ++i) m[i] = std::bit_cast<float>(Load32(base, at + 4 * i));
+    return m;
+  };
+  const auto me = matrix_of(0);
+  uint32_t enemy = 0;
+  float nearest = 0.0f, degrees = 0.0f;
+  for (uint32_t i = 1; i < left.size(); ++i) {
+    if (left[i] <= 0 || (left.size() > 2 && base[scene + kTeams + i] == base[scene + kTeams])) continue;
+    const auto them = matrix_of(i);
+    const float dx = them[12] - me[12], dz = them[14] - me[14], away = std::hypot(dx, dz);
+    if (enemy && away >= nearest) continue;
+    enemy = i;
+    nearest = away;
+    degrees = std::atan2(-(dx * me[0] + dz * me[2]), -(dx * me[8] + dz * me[10])) * 57.29578f;
+  }
+  if (enemy) REXLOG_INFO("[ac4] state: sight {:.0f} {:.0f} {}", nearest, degrees, enemy);
+}
+
 REX_EXTERN(__imp__sub_824BED28);
 REX_HOOK_RAW(sub_824BED28) {
   const uint32_t scene = ctx.r3.u32;
@@ -1274,6 +1311,7 @@ REX_HOOK_RAW(sub_824BED28) {
   if (!REXCVAR_GET(ac4_log_state)) return;
   const Ac4KeepRegisters keep(ctx);
   std::string line;
+  std::vector<int32_t> left;
   bool down = false;
   for (uint32_t i = 0; i < players; ++i) {
     const uint32_t pilot = Load32(base, scene + 52 + 16 * i);
@@ -1286,8 +1324,10 @@ REX_HOOK_RAW(sub_824BED28) {
     ap_left(ctx, base);
     const int32_t ap = ctx.r3.s32;
     down = down || ap <= 0;
+    left.push_back(ap);
     line += fmt::format(" {}", ap);
   }
+  LogSight(ctx, base, scene, left);
   static std::string s_last;
   static std::chrono::steady_clock::time_point s_told{};
   const auto now = std::chrono::steady_clock::now();

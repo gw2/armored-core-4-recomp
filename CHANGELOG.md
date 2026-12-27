@@ -27,6 +27,8 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Tests: in a test match the weaker pilot fires the heavy weapon too until both have lost AP. With the machine gun alone, which Primal Armor takes
   nearly all of, `lan` failed once as "never hit". The check of raised windows fails only when a window of its own takes the focus, no longer when
   the person changes windows.
+- Tests: the pilots of a test match really fly (`tools/pad_duel.ps1`, as in For Answer): each turns to the nearest enemy, never a partner, boosts in and
+  fires. Until now they walked straight ahead for 43 s and fired ahead. The game logs where the enemy is only for the tests (`ac4_log_state`).
 - Tests: the menu suite can run beside a match. Each start of it deleted the match's log, and failed while the match had it open.
 
 ## Not released yet (branch match-ping)

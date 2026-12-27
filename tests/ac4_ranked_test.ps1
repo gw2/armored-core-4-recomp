@@ -119,11 +119,8 @@ try {
     # --- READY on all, START on the host ---
     foreach ($n in $all) { On-Copy $n; Go '1B8A'; Start-Sleep -Milliseconds 500; "  copy $n after READY: highlight on $(Ac4-Focus)" }
     On-Copy $hostCopy; Start-Sleep -Seconds 2; Nav-Keys 'space'
-    # (the fight, tools\mp2.ps1's: forward until they stand in front of each other, then firing; each pad is let go when its match is over)
-    foreach ($n in $all) {
-        Use-Copy $n $id[$n]
-        Nav-PadHold $n '0 32767 0 0 0 0' @($all | ForEach-Object { Log-Of $_ }) 'match over' -InMatch -Seconds 330 -Then (Nav-Fire ([bool]($n % 2))) -After 43
-    }
+    # (the fight, tools\pad_duel.ps1: each turns to the nearest enemy, goes there and fires until the match is over; every other copy with both weapons)
+    foreach ($n in $all) { Nav-Duel $n (Log-Of $n) ([bool]($n % 2)) }
     # --- to the end ---
     $over = 'online: match over: slot (\d+) of (\d+): (win|loss|draw), AP (\d+), (\d+) destroyed, (\d+) s'; $end = (Get-Date).AddMinutes(5)
     while ((Get-Date) -lt $end -and @($all | Where-Object { -not (Last-In $_ $over) }).Count -and @($all | Where-Object { Get-Process -Id $id[$_] -ErrorAction SilentlyContinue }).Count -eq $Players) { Start-Sleep -Seconds 1 }

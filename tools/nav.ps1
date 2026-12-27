@@ -171,7 +171,7 @@ function Nav-Mute([int[]]$Ids) {
 # test that held it stops or fails. -InMatch: held only while the logs (the copies') say the game shows no menu, and nothing otherwise:
 # held in a menu, a stick and triggers go through it on their own.
 $script:InMatch = 'state: top=.* focus=0\s*$'   # (what this game's "state:" line says during a match)
-function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$Pattern = '', [int]$Seconds = 180, [switch]$InMatch, [string]$Then = '', [double]$After = 0, [long[]]$Behind = @()) {
+function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$Pattern = '', [int]$Seconds = 180, [switch]$InMatch) {
     $nothing = $State -match '^[0\s]*$'
     if (-not $InMatch -or $nothing) {
         for ($try = 0; $try -lt 30; $try++) {   # (the pads' own program reads the file now and then)
@@ -183,17 +183,14 @@ function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$
     if ($Logs) { $argv += '-Logs', "`"$($Logs -join '|')`"" }
     if ($Pattern) { $argv += '-Pattern', "`"$Pattern`"" }
     if ($InMatch) { $argv += '-State', "`"$State`"", '-InMatch', "`"$script:InMatch`"" }
-    if ($Then) { $argv += '-Then', "`"$Then`"", '-After', "$After" }   # (a fight: forward, then standing and firing; tools\pads_letgo.ps1)
-    if ($Behind) { $argv += '-Behind', "`"$($Behind -join '|')`"" }   # (the length of each log before this match, when it is not the first in them)
     Start-Process powershell -WindowStyle Hidden -ArgumentList $argv | Out-Null
 }
-# What a pilot of a test match fires, for Nav-PadHold's -Then, once they stand in front of each other: the strong one both weapons, the other the
-# machine gun, and the heavy weapon too until every pilot has lost AP. (Primal Armor takes nearly all of the machine gun's hits: until 2026-12-26 it
-# was luck whether the strong one lost any AP, and a match failed as "never hit".) Two who fire everything all along would destroy each other at once.
-# After 34 s, when the ammunition is gone, A and X bring out the other weapons. -Wait: stands there for so many seconds first.
-function Nav-Fire([bool]$Strong, [double]$Wait = 0) {
-    $fire = if ($Strong) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder,LeftShoulder*' }
-    return "$(if ($Wait) { "0 0 0 0 0 0 @$Wait; " })0 0 0 0 0 0 $fire pulse @34; 0 0 0 0 0 0 A,X @0.35; 0 0 0 0 0 0 @1.5; 0 0 0 0 0 0 $fire pulse"
+# Flies one pad's AC in a match until it is over: tools\pad_duel.ps1, a program of its own, turns to the nearest enemy, boosts in and fires, by the copy's log.
+# -Strong: with both weapons all along (one pilot, or one team, should be: see there). -Quiet: never fires. -Wait: only so many seconds after it is in range.
+# -Behind: how long the log was before this match, when it is not the first in it.
+function Nav-Duel([int]$Pad, [string]$Log, [bool]$Strong, [switch]$Quiet, [double]$Wait = 0, [long]$Behind = 0) {
+    Start-Process powershell -WindowStyle Hidden -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\pad_duel.ps1`"", '-Pad', "$Pad", '-PadsDir', "`"$script:PadsDir`"",
+        '-Log', "`"$Log`"", '-Wait', "$Wait", '-Behind', "$Behind") + $(if ($Strong) { '-Strong' }) + $(if ($Quiet) { '-Quiet' })) | Out-Null
 }
 # Whether the pads of the folder are really there. (Their slots.txt alone says nothing: pads ended by force leave it, and their numbers are given to another
 # test's pads: two copies then listened to one controller, 2026-12-25)

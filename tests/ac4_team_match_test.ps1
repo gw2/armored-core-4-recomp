@@ -1,6 +1,6 @@
 # SYSTEM LINK with more than two players, as that many PCs on one LAN: three or four copies on the test LAN adapter, each with its own address
 # (10.250.0.1 to .4), its own controller, its own copy of the test save and its own window spot. The first creates a TEAM MATCH 4 through the real
-# menus, the others find it by the game's own broadcast and enter; the host picks the map where pilots who walk forward meet and the shortest time; all READY,
+# menus, the others find it by the game's own broadcast and enter; the host picks the map the test pilots fight on and the shortest time; all READY,
 # and the host presses START (with three the game asks "Not all members are present yet. Begin match with these members?": OK). Then they fight, to the
 # match's end, and every copy must tell the same match.
 #
@@ -142,11 +142,8 @@ try {
         Result 'START with a player missing asks whether to begin without' $asks "highlight on $(Ac4-Focus)"
         Start-Sleep -Milliseconds 500; $null = Ac4-FocusTo '1' 'left' 4; Nav-Keys 'space'
     } else { Start-Sleep -Seconds 3; Result 'START with all players asks nothing' ((Ac4-Focus) -ne '2') "highlight on $(Ac4-Focus)" }
-    # (the fight, tools\mp2.ps1's: forward until they stand in front of each other, then firing; each pad is let go when its match is over)
-    foreach ($n in $all) {
-        Use-Copy $n $id[$n]
-        Nav-PadHold $n '0 32767 0 0 0 0' @($all | ForEach-Object { Log-Of $_ }) 'match over' -InMatch -Seconds 330 -Then (Nav-Fire ([bool]($n % 2))) -After 43
-    }
+    # (the fight, tools\pad_duel.ps1: each turns to the nearest enemy, goes there and fires until the match is over; copies 1 and 3 with both weapons)
+    foreach ($n in $all) { Nav-Duel $n (Log-Of $n) ([bool]($n % 2)) }
     Use-Copy 1 $id[1]
     $end = (Get-Date).AddSeconds(60); $ap = 'state: match AP((?: \d+)+)\s*$'
     do { $pilots = @(foreach ($n in $all) { $m = Select-String -LiteralPath (Log-Of $n) -Pattern $ap | Select-Object -Last 1; if ($m) { @($m.Matches[0].Groups[1].Value.Trim() -split ' ').Count } else { 0 } }); if (-not @($pilots | Where-Object { $_ -ne $Players }).Count) { break }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $end)

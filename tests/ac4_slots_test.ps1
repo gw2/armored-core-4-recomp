@@ -158,7 +158,7 @@ try {
         Result 'the network knows each by an ID of that controller''s' ($ids[1] -and $ids[2] -and $ids[1] -ne $ids[2]) "copy 1: $($ids[1]), copy 2: $($ids[2])"
         $names = @(foreach ($c in $copies) { $n = $c.N; . $on $n; Ac4-WaitLog "\[ac4\] lobby: members .*'$(Pilot $copies[2 - $n].Players[0])'" 10 })
         Result 'each lobby names the other pilot, as in the save of their controller' ($names -notcontains $false) "$(@($copies | ForEach-Object { Lines-Of $_.N 'lobby: members' | Select-Object -Last 1 }) -join ' / ')"
-        # --- the fight, as tools\mp2.ps1's: they walk until they face each other, then fire, one with both weapons
+        # --- the fight, tools\pad_duel.ps1: they turn to each other, go near and fire, one with both weapons
         Start-Sleep -Seconds 1; Ac4-LobbyRules @(1, 2) $on
         $behind = @(foreach ($n in 1, 2) { (Get-Item -LiteralPath (Log-Of $n)).Length })
         foreach ($n in 2, 1) { . $on $n; Go '1B8A' }
@@ -166,9 +166,7 @@ try {
         Nav-Keys 'space'
         if (-not (Ac4-WaitFocus @('0') 6) -and (Ac4-Focus) -eq '1B9F') { Ac4-Note RETRY 'copy 1: START did nothing in 6 s: pressed again'; Nav-Keys 'space' }
         $logs = @((Log-Of 1), (Log-Of 2))
-        foreach ($n in 1, 2) {
-            Nav-PadHold $padOf[$n] '0 32767 0 0 0 0' $logs 'match over' -InMatch -Seconds 330 -Behind $behind -Then (Nav-Fire ($n -eq 1)) -After 43
-        }
+        foreach ($n in 1, 2) { Nav-Duel $padOf[$n] $logs[$n - 1] ($n -eq 1) -Behind $behind[$n - 1] }
         . "$root\tools\ac4_match_check.ps1"
         $bad = @(Ac4-MatchResult $logs[0] $logs[1] -Minutes 6 -Pids $id[1], $id[2])
         Result 'they fight the match to its end, with one winner' (-not $bad.Count) ($bad -join '; ')
