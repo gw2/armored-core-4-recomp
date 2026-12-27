@@ -14,6 +14,7 @@ param([string]$Server = 'acmp.duckdns.org', [switch]$Count)
 $Declared = 16
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
+$env:TEST_PAIR = '1'   # (no other match runs beside this test, which uses all four folders: it is the first of the two a game can play at once, wherever its windows are)
 $game = @('ac4', 'acfa' | Where-Object { Test-Path "$root\$_\src" })[0]
 $nav = if ($game -eq 'ac4') { "$root\tools\ac4_pad.ps1" } else { "$root\tools\fa_nav.ps1" }
 $fails = 0; $made = 0

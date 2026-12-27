@@ -50,8 +50,8 @@ if ($Worker) {   # --- one copy's way to the SYSTEM LINK page, all copies at the
 $script:results = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_pad.ps1"
-$exe = "$(Test-Build (Split-Path $exe))\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 $all = 1..$Players; $id = @{}
+$dirs = @{}; foreach ($n in $all) { $dirs[$n] = Test-Build (Split-Path $exe) -Copy $n }   # (tests run each copy from a fixed folder: tools\test_build.ps1)
 $tag = "p$Players$(if ($Online) { "_online_$Rules" })"
 # The match as the server's list has it now, for anybody who asks (as the hostile client's kept pilot, work\hostile_pilots.json): its line, or nothing.
 function On-List { $m = Select-String -LiteralPath (Log-Of 1) -Pattern 'matchmaking: listed as (\w+) on' | Select-Object -Last 1; if (-not $m) { return }
@@ -64,7 +64,7 @@ try {
         $dir = Nav-TestData -Copy "team$n"; Remove-Item (Log-Of $n) -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Force "$root\work\input_team$n" | Out-Null
         Start-Turn   # (never two in the same moment: tools\test_build.ps1)
-        $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
+        $p = Start-Process "$($dirs[$n])\ac4.exe" -WorkingDirectory $dirs[$n] -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=$(if ($Online) { "127.0.0.$n" } else { "10.250.0.$n" })",
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_team$n" -replace '\\', '/')`"") + $(if ($Online) {
             # (each copy its own pilot on the server, signed up once and kept: Team1 to Team4)

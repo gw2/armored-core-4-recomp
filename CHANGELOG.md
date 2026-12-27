@@ -12,6 +12,13 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch two-matches)
+
+- Tests: two matches of two game copies run at the same time, the second from the test folders 3 and 4 with logs, saves, addresses and pilots of
+  its own (`tools/pair.ps1`, TESTING.md). Before, one match of this game ran at a time. The checks without the game pass (258, and 50 of the shared
+  queue); not yet tried in the game.
+- Tests: a copy that comes in by CUSTOM MATCH takes its own test's match from the list, by the host's name; before, it took the first.
+
 ## Not released yet (branch split-screen-players)
 
 - SPLIT-SCREEN: each player gets the save of the controller they play with. Before, player 1 always got the first controller's and player 2

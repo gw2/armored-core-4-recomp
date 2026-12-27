@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 247
+$Declared = 258
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -351,7 +351,7 @@ Check 'the runner gives every test a folder for its logs and closes it at the te
 Remove-Item $kd -Recurse -Force -ErrorAction SilentlyContinue
 # (and no start of the game by a test is left out: every script of a test that starts it, or sees it start itself again, keeps its log)
 $missing = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Object { $_.Name -notin 'run_tests_selftest.ps1', 'boot_test.ps1', 'download_timing.ps1', 'stall_test.ps1' } | ForEach-Object {   # (those three: run by hand, not by run_tests)
-    $l = @(Get-Content $_.FullName | Where-Object { $_ -notmatch '^\s*#' }); $s = @($l -match 'Start-Process (@launch|\$exe|-FilePath \$exe|"\$script:Build\\ac4\.exe")').Count
+    $l = @(Get-Content $_.FullName | Where-Object { $_ -notmatch '^\s*#' }); $s = @($l -match 'Start-Process (@launch|\$exe|(-FilePath )?"\$(dir[AB]|\(\$dirs\[\$n\]\))\\ac4\.exe"|"\$script:Build\\ac4\.exe")').Count
     if ($s -and ([regex]::Matches(($l -join "`n"), '(?<!function )\bKeep-Log ').Count -lt $s)) { $_.Name } })
 Check 'every start of the game by a test keeps its log' ($missing.Count -eq 0 -and (Get-Content "$root\tools\nav.ps1" -Raw) -match '(?s)Start-Process @launch -PassThru.*?Keep-Log') "not in $($missing -join ', ')"
 # (For Answer's folder on the same branch, when it has one: the two are changed, and merged, together)
@@ -371,6 +371,7 @@ function Use-Build([int]$n) {
     "$(Get-Content "$fb\use$n.txt" -ErrorAction SilentlyContinue)"
 }
 function End-Use([int]$n) { Stop-Process -Id $script:users[$n].Id -Force; $script:users[$n].WaitForExit() }
+function Let-Go { foreach ($h in $global:TestBuildsHeld.Values) { $h.Lock.Dispose() }; $global:TestBuildsHeld = @{} }
 function In-Folder([int]$n) { "$(Get-Content "$fb\games\ac4\$n\ac4.exe" -ErrorAction SilentlyContinue)" }
 $one = Use-Build 1
 Check 'fixed folder: a build goes to the first one, the program and its library' ($one -eq "$fb\games\ac4\1" -and (In-Folder 1) -eq 'game of branch 1' -and ((Get-ChildItem $one | Sort-Object Name | ForEach-Object { $_.Name }) -join ' ') -eq 'ac4.exe in_use.lock rt.dll') $one
@@ -380,29 +381,76 @@ End-Use 1; $again = Use-Build 3
 Check 'fixed folder: once the test is over, however it ended, a new build is run from the same place' ($again -eq $one -and (In-Folder 1) -eq 'game of branch 3') $again
 . "$root\tools\test_build.ps1"
 Check 'fixed folder: a test of the same build shares it, and one given a fixed folder keeps it' ((Test-Build "$fb\branch3") -eq $one -and (Test-Build $one) -eq $one)
-$global:TestBuildHeld.Lock.Dispose(); $global:TestBuildHeld = $null
+Let-Go
 $null = Use-Build 4; $null = Use-Build 5; $new = "$fb\branch6"; New-Item -ItemType Directory -Force $new | Out-Null; Set-Content "$new\ac4.exe" 'game of branch 6'
 $why = try { Test-Build $new 2 6>$null } catch { "$_" }
 Check 'fixed folder: with all four in use a fifth build waits, then says so, and never runs another''s' ($why -match '^all four fixed folders .* were in use' -and ((1..4 | ForEach-Object { In-Folder $_ }) -join ',') -eq 'game of branch 3,game of branch 2,game of branch 4,game of branch 5') $why
 foreach ($n in 2..5) { End-Use $n }
 # (a copy still running from a folder, whose test is gone: a harmless program under the game's name)
 $ping = "$fb\ping"; New-Item -ItemType Directory -Force $ping | Out-Null; Copy-Item "$env:SystemRoot\System32\PING.EXE" "$ping\ac4.exe"
-$at = Test-Build $ping; $global:TestBuildHeld.Lock.Dispose(); $global:TestBuildHeld = $null
+$at = Test-Build $ping; Let-Go
 $copy = Start-Process "$at\ac4.exe" -PassThru -WindowStyle Hidden -ArgumentList '-n', '60', '127.0.0.1'; Start-Sleep -Milliseconds 500; $up = -not $copy.HasExited
-$next = Test-Build $new; Stop-Process -Id $copy.Id -Force -ErrorAction SilentlyContinue; $global:TestBuildHeld.Lock.Dispose(); $global:TestBuildHeld = $null
+$next = Test-Build $new; Stop-Process -Id $copy.Id -Force -ErrorAction SilentlyContinue; Let-Go
 Check 'fixed folder: a copy still running from one keeps it from being written over' ($up -and $at -eq $one -and $next -eq $two) "running: $up, $at, $next"
+# (the test queue names a folder for each copy: TEST_FOLDERS)
+$both = @((Test-Build $new), (Test-Build $new -Copy 2)); Let-Go
+$env:TEST_FOLDERS = '3;4'; $given = @((Test-Build $new), (Test-Build $new -Copy 2), (Test-Build $new)); $locks = $global:TestBuildsHeld.Count
+$third = try { Test-Build $new -Copy 3 } catch { "$_" }; Let-Go
+Check 'fixed folder: each copy of a match runs from the folder the queue gives it, 3 and 4 for the second match, and holds both' (($given -join ',') -eq "$fb\games\ac4\3,$fb\games\ac4\4,$fb\games\ac4\3" -and $locks -eq 2 -and (In-Folder 3) -eq 'game of branch 6' -and (In-Folder 4) -eq 'game of branch 6') "$($given -join ', '), $locks held"
+Check 'fixed folder: a copy more than the queue knows of is refused; without the queue all copies of a test share one' ($third -match 'asks for a folder for copy 3' -and $both[0] -eq $both[1]) "$third; $($both -join ', ')"
+$env:TEST_FOLDERS = '1'; $four = Use-Build 4; $env:TEST_FOLDERS = '1;2'; $why = try { Test-Build $new 2 6>$null } catch { "$_" }; End-Use 4; Let-Go; Remove-Item Env:TEST_FOLDERS
+Check 'fixed folder: a given folder that another build uses is waited for, never another one taken' ($four -eq "$fb\games\ac4\1" -and $why -match '^the fixed folder 1 of the tests .* was in use' -and (In-Folder 1) -eq 'game of branch 4') "$four; $why"
 Remove-Item Env:RUN_TESTS_LOGS
 Check 'fixed folder: a copy started outside a test runs from where it was built' ((Test-Build $new) -eq $new)
 Remove-Item Env:TEST_GAMES_DIR; if ($wasLogs) { $env:RUN_TESTS_LOGS = $wasLogs }
 Remove-Item $fb -Recurse -Force -ErrorAction SilentlyContinue
 # (and no test is left out: every script that starts the game, or names a build of it, asks for the fixed folder)
 $notFixed = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Object { $_.Name -notin 'test_build.ps1', 'run_tests_selftest.ps1', 'fuzz_build.ps1', 'stack_dump.ps1', 'boot_test.ps1', 'download_timing.ps1', 'stall_test.ps1' } | Where-Object {   # (the builder, a reader of symbols, and three run by hand)
-    $l = @(Get-Content $_.FullName | Where-Object { $_ -notmatch '^\s*#' }); (@($l -match 'Start-Process.*(@launch|\$exe\b|\$script:Build)|out\\build\\[^"]*\\ac4\.exe').Count -and -not @($l -match '\bTest-Build ').Count) -or @(for ($i = 0; $i -lt $l.Count; $i++) { if ($l[$i] -match 'Start-Process.*"\$script:Build' -and -not (@($l[[math]::Max(0, $i - 3)..$i]) -match '\bTest-Build ')) { $i } }).Count } | ForEach-Object { $_.Name })
+    $l = @(Get-Content $_.FullName | Where-Object { $_ -notmatch '^\s*#' }); (@($l -match 'Start-Process.*(@launch|\$exe\b|\$script:Build|\$dir[AB]|\$dirs)|out\\build\\[^"]*\\ac4\.exe').Count -and -not @($l -match '\bTest-Build ').Count) -or @(for ($i = 0; $i -lt $l.Count; $i++) { if ($l[$i] -match 'Start-Process.*"\$script:Build' -and -not (@($l[[math]::Max(0, $i - 3)..$i]) -match '\bTest-Build ')) { $i } }).Count } | ForEach-Object { $_.Name })
 # (and it asks right before the start: the helpers, read in again, name the build's own folder again)
 Check 'every test that starts the game runs it from the fixed folder' ($notFixed.Count -eq 0) "not in $($notFixed -join ', ')"
 $branchNow = git -C $root rev-parse --abbrev-ref HEAD; $treesNow = @(git -C "$root\..\fa_online" worktree list --porcelain 2>$null); $atNow = [array]::IndexOf($treesNow, "branch refs/heads/$branchNow")
 $otherBuild = "$(if ($atNow -ge 2) { $treesNow[$atNow - 2] -replace '^worktree ' } else { "$root\..\fa_online" })\tools\test_build.ps1"
 Check 'test_build.ps1 is the same in both games' (-not (Test-Path $otherBuild) -or ((Get-Content $otherBuild -Raw) -replace "`r") -eq ((Get-Content "$root\tools\test_build.ps1" -Raw) -replace "`r")) $otherBuild
+
+# --- two matches at the same time (tools\pair.ps1): what the second has for itself ---
+$wasPair = $env:TEST_PAIR; $wasHome = $env:USERPROFILE
+$ofPair = { param($n) $env:TEST_PAIR = $n; . "$root\tools\pair.ps1"; @((Pair-Log a), (Pair-Log b), (Pair-Log A -DefaultA), (Pair-Pids), (Pair-Prof a), (Pair-Prof b), (Pair-Ip 1), (Pair-Ip 2), "Team$((Pair-Teams)[0])", "Team$((Pair-Teams)[1])", (Pair-Name 'input_mp2a')) }
+$p1 = @(& $ofPair '1'); $p2 = @(& $ofPair '2'); $p0 = @(& $ofPair '')
+Check 'two matches at once share no log, saves folder, address, pilot or file of process ids' (@($p1 + $p2 | Sort-Object -Unique).Count -eq 22) (@($p1 + $p2) -join ', ')
+Check 'the first has what every match had before, also when started by hand' (($p0 -join ',') -eq ($p1 -join ',') -and $p1[0] -eq "$root\ac4\run.log" -and $p1[1] -eq "$wasHome\ac4_prof_b\b.log" -and $p1[6] -eq '127.0.0.1' -and $p1[7] -eq '127.0.0.2') ($p1 -join ', ')
+Check 'the second is at 127.0.0.8 and .9: For Answer''s matches have .4 to .7' ($p2[6] -eq '127.0.0.8' -and $p2[7] -eq '127.0.0.9') "$($p2[6]), $($p2[7])"
+$ph = "$root\work\selftest_pair"; Remove-Item $ph -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force "$ph\ac4_prof_b\B13EBABEBABEBABE", "$ph\ac4_prof_b\same" | Out-Null
+foreach ($n in 'B13EBABEBABEBABE\save.dat', 'ac4.toml', 'online.txt', 'online_key.txt', 'b.log', 'fuzz_inside.txt.1.bin') { Set-Content "$ph\ac4_prof_b\$n" 'first' }
+$env:USERPROFILE = $ph; & { $env:TEST_PAIR = '2'; . "$root\tools\pair.ps1"; Pair-MakeProf b; Set-Content "$ph\ac4_prof_b_2\ac4.toml" 'second'; Pair-MakeProf b }; $env:USERPROFILE = $wasHome
+$has = @(Get-ChildItem "$ph\ac4_prof_b_2" -Recurse -File | ForEach-Object Name | Sort-Object) -join ' '
+Check 'its saves are a copy of the first''s, made once, without the first''s pilot on the server and logs' ($has -eq 'ac4.toml save.dat' -and (Get-Content "$ph\ac4_prof_b_2\ac4.toml") -eq 'second' -and (Get-Content "$ph\ac4_prof_b\ac4.toml") -eq 'first') $has
+Remove-Item $ph -Recurse -Force -ErrorAction SilentlyContinue
+# (one at a time has a room on the server's list with players still to come in)
+$turn = "Local\ac_test_room_selftest_$PID"; $tl = "$root\work\selftest_room.txt"; Remove-Item $tl -ErrorAction SilentlyContinue
+$hp = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`". '$root\tools\pair.ps1'; Room-Turn '$turn'; Set-Content '$tl' 'mine'; Start-Sleep 60`""
+$end = (Get-Date).AddSeconds(20); while (-not (Test-Path $tl) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }
+$while1 = & { . "$root\tools\pair.ps1"; try { Room-Turn $turn 1 6>$null; Room-Done; 'got it' } catch { "$_" } }
+Stop-Process -Id $hp.Id -Force; $hp.WaitForExit(); $after1 = & { . "$root\tools\pair.ps1"; try { Room-Turn $turn 5 6>$null; Room-Done; 'got it' } catch { "$_" } }; Remove-Item $tl -ErrorAction SilentlyContinue
+Check 'one match at a time makes its room: the other waits, and has the turn once the first gave it back or was stopped' ($while1 -match 'was not in its room after 1 s' -and $after1 -eq 'got it') "$while1; $after1"
+# (the list of matches, pretended: B takes A's, whichever row it is on)
+function Take-From([string[]]$names, [string]$mine) {
+    & { . "$root\tools\pair.ps1"; $script:tr = @{ Row = 0; Names = $names; Took = '' }
+        function Room-List { @{ Mine = @{ host_name = $mine } } }
+        function Ac4-Overlay { "MATCH LIST, row $($script:tr.Row), button -1, of $($script:tr.Names.Count): '$($script:tr.Names[$script:tr.Row])' '12 ms' '1 / 2'" }
+        function Ac4-OverlayTo([string]$Key, [string]$Want, [int]$Max) { for ($i = 0; $i -lt $Max -and (Ac4-Overlay) -notmatch $Want; $i++) { $script:tr.Row = [math]::Max(0, [math]::Min($script:tr.Names.Count - 1, $script:tr.Row + $(if ($Key -eq 'down') { 1 } else { -1 }))) }; if ((Ac4-Overlay) -notmatch $Want) { 'not there' } }
+        function Nav-Keys([string]$k) { $script:tr.Took = "$k $($script:tr.Row)" }
+        try { Ac4-TakeRoom 'x' 'x' 'x' 1 6>$null; $script:tr.Took } catch { "$_" } }
+}
+$t1 = Take-From @('PilotA') 'PilotA'; $t2 = Take-From @('PilotC', 'PilotA', 'Pilot') 'PilotA'; $t3 = Take-From @('PilotA', 'PilotC', 'PilotA') 'PilotA'; $t4 = Take-From @('PilotC', 'PilotAB') 'PilotA'
+Check 'a copy enters its own test''s match, whichever row of the list it is on, the newest of its name, and never another one' ($t1 -eq 'space 0' -and $t2 -eq 'space 1' -and $t3 -eq 'space 2' -and $t4 -match 'is not on the list: PilotAB, PilotC') "$t1; $t2; $t3; $t4"
+if ($wasPair) { $env:TEST_PAIR = $wasPair } else { Remove-Item Env:TEST_PAIR -ErrorAction SilentlyContinue }
+$named = @(Select-String "$root\tests\*.ps1", "$root\tools\mp2.ps1", "$root\tools\same_save_test.ps1" -Pattern 'ac4\\run\.log|ac4_prof_[ab]\\[ab]\.log|mp2_pids\.txt|ac4_net_ip=127\.0\.0\.\$n' | Where-Object { $_.Line -notmatch '^\s*#' -and $_.Filename -notin 'run_tests_selftest.ps1', 'test_folders_test.ps1', 'ac4_team_match_test.ps1' } | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
+Check 'no match test names a log, a file of process ids or an address itself: they come from pair.ps1 (but for the tests nothing runs beside)' (-not $named.Count) ($named -join ', ')
+$rtKeys = Get-Content $rt -Raw; $keyOf = @{}; foreach ($m in [regex]::Matches($rtKeys, "@\{ Name = '([\w-]+)'; Key = '([\w-]+)'")) { $keyOf[$m.Groups[1].Value] = $m.Groups[2].Value }
+$wantKeys = @{ 'ac4-lan' = 'lan samesave-lan slots-lan slots-lan-3'; 'ac4-ranked' = 'ranked ranked-address ranked-points'; 'ac4-heero' = 'draw samesave-online'; 'ac4-fuzzbuild' = 'cheats fuzz' }
+$badKeys = @(foreach ($w in $wantKeys.Keys) { $got = @($keyOf.Keys | Where-Object { $keyOf[$_] -eq $w } | Sort-Object) -join ' '; if ($got -ne $wantKeys[$w]) { "${w}: $got" } })
+Check 'two matches that need the same thing are kept apart: the test LAN, the ranked queue, the Heero pilots, the damaged-data build' (-not $badKeys.Count -and $rtKeys.Contains('@(''~ac4-match'', "ac4-test-$name"')) ($badKeys -join ', ')
 
 # --- muting: the helper of a test with two copies takes both and stays while they run (2026-12-14 to 20 it quit at once: two copies were never muted) ---
 $muteFor = @(1..2 | ForEach-Object { Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' })
@@ -429,7 +477,7 @@ $at = @(1..4 | ForEach-Object { [long]"$(Get-Content "$tf\$_.txt" -ErrorAction S
 $gaps = @(1..3 | ForEach-Object { [int](($at[$_] - $at[$_ - 1]) / 10000) })
 Check 'two copies never start in the same moment: four that ask at once get their turns half a second apart' ($at[0] -gt 0 -and -not @($gaps | Where-Object { $_ -lt 400 }).Count) "apart: $($gaps -join ', ') ms"
 $noTurn = @(Get-ChildItem "$root\tools\*.ps1", "$root\tests\*.ps1" | Where-Object { $_.Name -notmatch 'selftest' } | ForEach-Object {
-    $l = @(Get-Content $_.FullName | Where-Object { $_ -notmatch '^\s*#' }); for ($i = 1; $i -lt $l.Count; $i++) { if ($l[$i] -match 'Start-Process (@launch|(-FilePath )?(\$exe\b|"\$script:Build\\ac(4|fa)\.exe"))' -and $l[$i - 1] -notmatch '^\s*Start-Turn\b') { "$($_.Name): $($l[$i].Trim().Substring(0, 40))" } } })
+    $l = @(Get-Content $_.FullName | Where-Object { $_ -notmatch '^\s*#' }); for ($i = 1; $i -lt $l.Count; $i++) { if ($l[$i] -match 'Start-Process (@launch|(-FilePath )?(\$exe\b|"\$(script:Build|dir[AB]|\(\$dirs\[\$n\]\))\\ac(4|fa)\.exe"))' -and $l[$i - 1] -notmatch '^\s*Start-Turn\b') { "$($_.Name): $($l[$i].Trim().Substring(0, 40))" } } })
 Check 'and every start of the game by a test waits for its turn' (-not $noTurn.Count) ($noTurn -join ', ')
 
 ""

@@ -21,7 +21,8 @@ param([string]$Server = 'acmp.duckdns.org', [int]$Rounds = 3, [double]$Share = 0
 $Declared = $Rounds * 5   # (the build; five a round, but four in the first)
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
-$logA = "$root\ac4\run.log"; $logB = "$env:USERPROFILE\ac4_prof_b\b.log"
+. "$root\tools\pair.ps1"   # (which of the two matches that can be up at once this is: its logs)
+$logA = Pair-Log a; $logB = Pair-Log b
 $out = "$root\work\ac4_fuzz_test.txt"
 $keep = "$root\work\ac4_fuzz"; New-Item -ItemType Directory -Force $keep | Out-Null
 $res = @(); $fails = 0
@@ -29,7 +30,7 @@ function Check([string]$name, [bool]$ok, [string]$why = '') { if ($ok) { $l = "o
 # How many of the two copies are in the match, or were.
 function Began { @($logA, $logB | Where-Object { Select-String -LiteralPath $_ -SimpleMatch 'picture: gameplay' -Quiet -ErrorAction SilentlyContinue }).Count }
 function MatchOver([string]$log) { [bool](Select-String -LiteralPath $log -SimpleMatch 'online: match over' -Quiet -ErrorAction SilentlyContinue) }
-function Stop-Copies { foreach ($i in @(Get-Content "$root\work\mp2_pids.txt" -ErrorAction SilentlyContinue)) { Get-Process -Id ([int]$i) -ErrorAction SilentlyContinue | Where-Object ProcessName -eq 'ac4' | Stop-Process -Force -ErrorAction SilentlyContinue } }
+function Stop-Copies { foreach ($i in @(Get-Content (Pair-Pids) -ErrorAction SilentlyContinue)) { Get-Process -Id ([int]$i) -ErrorAction SilentlyContinue | Where-Object ProcessName -eq 'ac4' | Stop-Process -Force -ErrorAction SilentlyContinue } }
 
 # The test's own build, made or brought up to date.
 "the fuzz build (tools\fuzz_build.ps1)"
@@ -37,10 +38,11 @@ $built = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\fu
 $built | ForEach-Object { "      $_" }
 $exe = "$root\ac4\out\build\fuzz\ac4.exe"
 $ok = $LASTEXITCODE -eq 0 -and (Test-Path $exe)
-. "$root\tools\test_build.ps1"; if ($ok) { $exe = "$(Test-Build (Split-Path $exe))\ac4.exe" }   # (tests run it from a fixed folder: tools\test_build.ps1)
+. "$root\tools\test_build.ps1"; $built_at = @(if ($ok) { foreach ($n in 1, 2) { "$(Test-Build (Split-Path $exe) -Copy $n)\ac4.exe" } })   # (tests run each copy from a fixed folder, tools\test_build.ps1: mp2.ps1 takes the same two)
 Check 'the fuzz build is made and up to date, with the hook in it' $ok (($built | Select-Object -Last 3) -join ' | ')
 
-$settings = "$env:USERPROFILE\ac4_prof_b\fuzz_inside.txt"
+if ($PairNo -eq 2) { Pair-MakeProf b }   # (before the settings make its folder)
+$settings = "$(Pair-Prof b)\fuzz_inside.txt"
 for ($round = 1; $round -le $Rounds; $round++) {
     "round $round"
     if (-not $ok) { foreach ($w in 'both in the lobby', 'the match began on both', 'the hook damaged messages', 'both copies still running', 'no crash' | Where-Object { $round -gt 1 -or $_ -notmatch 'began' }) { Check "round ${round}: $w" $false 'no fuzz build' }; continue }
@@ -62,7 +64,7 @@ for ($round = 1; $round -le $Rounds; $round++) {
         Check "round ${round}: both in the lobby through ONLINE and the server" (($said -match '^B: in the lobby').Count -gt 0) (($said | Select-Object -Last 2) -join ' | ')
         $a = Get-Process -Id ([int](($said -match '^A pid (\d+)')[0] -replace '^A pid (\d+).*', '$1')) -ErrorAction SilentlyContinue
         $b = Get-Process -Id ([int](($said -match 'B pid (\d+)')[0] -replace '^.*B pid (\d+).*', '$1')) -ErrorAction SilentlyContinue
-        $other = @($a, $b | Where-Object { $_ -and $_.Path -ne $exe }); if ($other.Count) { throw "a copy runs another build, not the test's: $($other[0].Path)" }
+        $other = @($a, $b | Where-Object { $_ -and $_.Path -notin $built_at }); if ($other.Count) { throw "a copy runs another build, not the test's: $($other[0].Path)" }
         # (the match runs to its end; when the game takes READY back, that copy's pad presses it again, as a player would)
         $end = (Get-Date).AddMinutes($MatchMinutes); $lobbyEnd = (Get-Date).AddSeconds(90); $on = $round -eq 1
         $again = @{ A = 0; B = 0 }; $pressed = @{ A = Get-Date; B = Get-Date }

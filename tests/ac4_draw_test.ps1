@@ -20,12 +20,12 @@ function Record { $pages = @{}   # (each one's page, by the name; none yet for w
     $rows = @(Invoke-RestMethod -Uri "https://$Server/v1/leaderboard?limit=100&game=ac4" -TimeoutSec 15 | ForEach-Object { $_ } | Where-Object { $_.name -match '^Heero( \d+)?$' })
     @{ Pages = $pages; Draws = $h.draws; Wins = $h.wins; Losses = $h.losses; Ranked = "$(@($rows | ForEach-Object { "$($_.rating)/$($_.battles)" }) -join ' ')" } }
 function Say($r) { "$($r.Draws) draws, $($r.Wins) wins, $($r.Losses) losses, on the leaderboard '$($r.Ranked)'" }
-$logs = @("$env:USERPROFILE\ac4_prof_a\a.log", "$env:USERPROFILE\ac4_prof_b\b.log"); $ids = @()
+. "$root\tools\pair.ps1"; $logs = @((Pair-Log a -DefaultA), (Pair-Log b)); $ids = @()
 $env:NAV_PADS_OWNER = "$PID"
 try {
     $was = Record
     $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\mp2.ps1" -SameSave -Online -Server $Server -ShortTime -Ready 2>&1); $out | ForEach-Object { "  $_" }
-    $ids = @(Get-Content "$root\work\mp2_pids.txt" | ForEach-Object { [int]$_ })
+    $ids = @(Get-Content (Pair-Pids) | ForEach-Object { [int]$_ })
     Result 'both copies are in the lobby, READY, and the match is started' ($out -match '^A: in the lobby' -and $out -match '^B: in the lobby' -and $out -match 'START pressed')
     $end = (Get-Date).AddMinutes(12)
     while ((Get-Date) -lt $end -and @($ids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -eq 2 -and -not ((Ac4-ReadResult $logs[0]) -and (Ac4-ReadResult $logs[1]))) { Start-Sleep -Seconds 1 }

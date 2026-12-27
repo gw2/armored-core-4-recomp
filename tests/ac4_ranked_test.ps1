@@ -9,7 +9,7 @@
 #
 #   powershell -File tools\run_tests.ps1 -Ranked        (this file is run by it, once for each kind)
 #   ... -Count   prints how many results it gives, and runs nothing
-param([ValidateSet('duel', 'four', 'address', 'points')][string]$Kind = 'duel', [string]$Pair = '1,2,3,4', [string]$Server = 'acmp.duckdns.org', [switch]$Count, [int]$Worker = 0, [int]$CopyPid = 0)
+param([ValidateSet('duel', 'four', 'address', 'points')][string]$Kind = 'duel', [string]$Pair = '', [string]$Server = 'acmp.duckdns.org', [switch]$Count, [int]$Worker = 0, [int]$CopyPid = 0)
 $Declared = @{ duel = 14; four = 12; address = 11; points = 12 }[$Kind]
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
@@ -18,7 +18,9 @@ $Players = if ($Kind -eq 'four') { 4 } else { 2 }
 $match = if ($Kind -eq 'four') { '4 PILOTS' } else { '1 VS 1' }
 $board = if ($Kind -eq 'four') { 'multi' } else { 'duel' }; $other = if ($Kind -eq 'four') { 'duel' } else { 'multi' }
 # (the pilots and the copies' folders: Team1 to 4 and Rival1 to 4 are marked on the server as test pilots; House1 and 2 are not, so the server treats them as any two players)
-$crew = @{ address = 'house'; points = 'rival' }[$Kind]; if (-not $crew) { $crew = 'team' }; $numbers = @($Pair -split ',' | ForEach-Object { [int]$_ })
+$crew = @{ address = 'house'; points = 'rival' }[$Kind]; if (-not $crew) { $crew = 'team' }; 
+. "$root\tools\pair.ps1"   # (which of the two matches that can be up at once this is: its addresses, and for a duel its two of Team1 to 4. -Pair: these pilots instead)
+if (-not $Pair) { $Pair = $(if ($Kind -eq 'duel') { Pair-Teams } else { 1..4 }) -join ',' }; $numbers = @($Pair -split ',' | ForEach-Object { [int]$_ })
 function Name-Of([int]$n) { "$((Get-Culture).TextInfo.ToTitleCase($crew))$($numbers[$n - 1])" }
 function Kept-Of([int]$n) { "$env:USERPROFILE\ac4_team_online\$(if ($crew -ne 'team') { $crew })$($numbers[$n - 1])" }   # (where a pilot's key is kept, for both games)
 . "$root\tools\ac4_match_check.ps1"
@@ -52,8 +54,8 @@ if ($Worker) {   # --- one copy's way to ONLINE's menu, all copies at the same t
 $script:results = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_pad.ps1"
-$exe = "$(Test-Build (Split-Path $exe))\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 $all = 1..$Players; $id = @{}
+$dirs = @{}; foreach ($n in $all) { $dirs[$n] = Test-Build (Split-Path $exe) -Copy $n }   # (tests run each copy from a fixed folder: tools\test_build.ps1)
 $work = "$root\work\ranked"; New-Item -ItemType Directory -Force $work | Out-Null
 function On-Copy([int]$n) { Use-Copy $n $id[$n]; $script:Ac4Log = Log-Of $n }
 function Last-In([int]$n, [string]$rx) { Select-String -LiteralPath (Log-Of $n) -Pattern $rx | Select-Object -Last 1 | ForEach-Object { $_.Matches[0] } }
@@ -87,16 +89,16 @@ try {
         $dir = Nav-TestData -Copy "$crew$n"; Remove-Item (Log-Of $n) -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Force "$root\work\input_$crew$n" | Out-Null
         Start-Turn   # (never two in the same moment: tools\test_build.ps1)
-        $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
-            '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=127.0.0.$n",
+        $p = Start-Process "$($dirs[$n])\ac4.exe" -WorkingDirectory $dirs[$n] -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
+            '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=$(Pair-Ip $n)",
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_$crew$n" -replace '\\', '/')`"") + $(
-            # (each copy its own pilot on the server, signed up once and kept: Team1 to Team4)
+            # (each copy its own pilot on the server, signed up once and kept: Team1 to 4)
             New-Item -ItemType Directory -Force (Kept-Of $n) | Out-Null
             "--ac4_online_name=$(Name-Of $n)", "--ac4_online_dir=$((Kept-Of $n) -replace '\\', '/')"))
         $id[$n] = $p.Id; Keep-Log (Log-Of $n) "$crew$n" $p.Id   # (a failed test's logs are kept: tools\keep_logs.ps1)
     }
     foreach ($n in $all) { Nav-Mute $id[$n]; $h = Nav-WindowOf $id[$n]; $at = Nav-Place ($n - 1); if ($at) { Nav-PlaceVisible $h $at[0] $at[1] | Out-Null } }
-    $run = @(foreach ($n in $all) { $w = Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput "$work\boot$n.txt" -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Kind', $Kind, '-Worker', $n, '-CopyPid', $id[$n]; $null = $w.Handle; $w })
+    $run = @(foreach ($n in $all) { $w = Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput "$work\boot$n.txt" -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Kind', $Kind, '-Pair', $Pair, '-Worker', $n, '-CopyPid', $id[$n]; $null = $w.Handle; $w })
     $run | Wait-Process -Timeout 150 -ErrorAction SilentlyContinue
     foreach ($n in $all) { Get-Content "$work\boot$n.txt" | ForEach-Object { "  $_" } }
     Result "all $Players copies reach ONLINE" (-not @($run | Where-Object { -not $_.HasExited -or $_.ExitCode }).Count)

@@ -1,6 +1,6 @@
 # Armored Core 4: the one script that runs the tests. Pick the tests with switches (several at once are
 # fine); with none, all of them run. It puts them in the test queue both games share (X360 decomp\tools\test_master.ps1), which plays
-# up to four game copies at once; shows how far it is in a small status window (never made the active window),
+# up to four game copies at once, so two matches of two copies too; shows how far it is in a small status window (never made the active window),
 # and ends with one table: each test's result and time. Results also go to work\run_tests\results.txt, and each
 # test's own output to work\run_tests\<test>.txt. The exit code is the number of tests that failed.
 #
@@ -154,29 +154,29 @@ $tests = @(
     @{ Name = 'slots-3and4'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'split', '-First', '3', '-Second', '4'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'split') } }
     @{ Name = 'slots-2and1'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'split', '-First', '2', '-Second', '1'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'split') } }
     @{ Name = 'slots-online'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'online', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'online') } }
-    @{ Name = 'slots-lan'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'lan', '-First', '4', '-Second', '2'); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'lan') }; Skip = $noLan }
-    @{ Name = 'slots-lan-3'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'lan', '-First', '3', '-Second', '1'); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'lan') }; Skip = $noLan }
+    @{ Name = 'slots-lan'; Key = 'ac4-lan'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'lan', '-First', '4', '-Second', '2'); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'lan') }; Skip = $noLan }
+    @{ Name = 'slots-lan-3'; Key = 'ac4-lan'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'lan', '-First', '3', '-Second', '1'); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'lan') }; Skip = $noLan }
     @{ Name = 'quick'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-Quick', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
     @{ Name = 'trade'; Row = 'Multiplayer'; On = $Trade; File = 'tests\ac4_trade_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_trade_test.ps1' } }
-    @{ Name = 'draw'; Row = 'Multiplayer'; On = $Draw; File = 'tests\ac4_draw_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_draw_test.ps1' } }
+    @{ Name = 'draw'; Key = 'ac4-heero'; Row = 'Multiplayer'; On = $Draw; File = 'tests\ac4_draw_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_draw_test.ps1' } }
     @{ Name = 'cleanbuild'; Row = 'Core'; On = $CleanBuild; Asked = $true; File = 'tests\ac4_clean_build_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_clean_build_test.ps1' } }
-    @{ Name = 'ranked'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_test.ps1'; Args = @('-Kind', 'duel', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_test.ps1' @('-Kind', 'duel') } }
-    @{ Name = 'ranked-address'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_test.ps1'; Args = @('-Kind', 'address', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_test.ps1' @('-Kind', 'address') } }
-    @{ Name = 'ranked-points'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_points_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_points_test.ps1' } }
+    @{ Name = 'ranked'; Key = 'ac4-ranked'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_test.ps1'; Args = @('-Kind', 'duel', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_test.ps1' @('-Kind', 'duel') } }
+    @{ Name = 'ranked-address'; Key = 'ac4-ranked'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_test.ps1'; Args = @('-Kind', 'address', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_test.ps1' @('-Kind', 'address') } }
+    @{ Name = 'ranked-points'; Key = 'ac4-ranked'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_points_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_points_test.ps1' } }
     @{ Name = 'ranked-4'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_test.ps1'; Args = @('-Kind', 'four', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 4; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_test.ps1' @('-Kind', 'four') } }
-    @{ Name = 'lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight', '-Result', '-Again'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
+    @{ Name = 'lan'; Key = 'ac4-lan'; Row = 'Multiplayer'; On = $Lan; File = 'tools\mp2.ps1'; Args = @('-Lan', '-Ready', '-Fight', '-Result', '-Again'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
        Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there (tools\test_lan.ps1 adds it)' } } }
     @{ Name = 'security-strangers'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'strangers', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'strangers') } }
     @{ Name = 'security-damage'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'damage', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'damage') } }
     @{ Name = 'security-replay'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'replay', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'replay') } }
     @{ Name = 'security-relay'; Row = 'Multiplayer'; On = $Security; File = 'tests\ac4_security_test.ps1'; Args = @('-Kind', 'relay', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_security_test.ps1' @('-Kind', 'relay') } }
-    @{ Name = 'samesave-lan'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Lan'); Pass = $passLines; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
+    @{ Name = 'samesave-lan'; Key = 'ac4-lan'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Lan'); Pass = $passLines; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 }
        Skip = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there' } } }
-    @{ Name = 'samesave-online'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Server', $ServerName); Pass = $passLines; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
+    @{ Name = 'samesave-online'; Key = 'ac4-heero'; Row = 'Multiplayer'; On = $SameSave; File = 'tools\same_save_test.ps1'; Args = @('-Server', $ServerName); Pass = $passLines; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
     # (two copies of the test's own build, tools\fuzz_build.ps1, made or brought up to date first; B damages what it receives)
     @{ Name = 'test-folders'; Row = 'Multiplayer'; On = $TestFolders; Asked = $true; File = 'tests\test_folders_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\test_folders_test.ps1' } }
-    @{ Name = 'fuzz'; Row = 'Network code'; On = $Fuzz; File = 'tests\ac4_fuzz_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_fuzz_test.ps1' } }
-    @{ Name = 'cheats'; Row = 'Network code'; On = $Cheats; File = 'tests\ac4_cheat_test.ps1'; Args = @($(if ($Cheat) { '-Cheats', $Cheat }) + @('-Server', $ServerName)); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_cheat_test.ps1' $(if ($Cheat) { '-Cheats', $Cheat } else { @() }) } }
+    @{ Name = 'fuzz'; Key = 'ac4-fuzzbuild'; Row = 'Network code'; On = $Fuzz; File = 'tests\ac4_fuzz_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_fuzz_test.ps1' } }
+    @{ Name = 'cheats'; Key = 'ac4-fuzzbuild'; Row = 'Network code'; On = $Cheats; File = 'tests\ac4_cheat_test.ps1'; Args = @($(if ($Cheat) { '-Cheats', $Cheat }) + @('-Server', $ServerName)); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_cheat_test.ps1' $(if ($Cheat) { '-Cheats', $Cheat } else { @() }) } }
     @{ Name = 'watch'; Row = 'Network code'; On = $Cheats; File = 'tools\test_watch.bat'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tools\test_watch.bat' } }
     @{ Name = 'tunnel'; Row = 'Network code'; On = $Tunnel; File = 'tools\test_tunnel.bat'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tools\test_tunnel.bat' } }
     @{ Name = 'https'; Row = 'Network code'; On = $Https; File = 'tools\test_https.bat'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'tools\test_https.bat' } }
@@ -278,10 +278,11 @@ $script:retries = 0; $script:slow = 0
 # --- the run: every test goes into the shared queue (X360 decomp\tools\test_queue.ps1), which For Answer's and Armored Core 4's runs share ---
 # The test master (X360 decomp\tools\test_master.ps1, started when none is up) gives each test its window spots, as many at once as fit on
 # four, starts it, keeps track of its game copies and their controllers, and closes all it leaves behind. Matches, with two copies side by
-# side, go first, one at a time for each game; the one-copy tests and the menu suite's groups fill the other spots; the tests with no game
+# side, go first, up to two at a time for each game; the one-copy tests and the menu suite's groups fill the other spots; the tests with no game
 # run beside them. The results are read here, as each test ends.
-# (Copies = 2: a match. Key: two tests with the same one never run at the same time: they use the same saves and addresses, the same
-# build, the server's own tests, or real controllers, of which Windows has four)
+# (Copies = 2: a match. Key: two tests with the same one never run at the same time: they use the same two addresses of the test LAN (ac4-lan), the
+# server's queue for ranked matches (ac4-ranked), the two Heero pilots (ac4-heero), the damaged-data build (ac4-fuzzbuild), the server's own tests,
+# or real controllers, of which Windows has four)
 if ($menusRun) { Remove-Item "$root\work\suite_failures.txt", "$dir\menus.txt" -ErrorAction SilentlyContinue }
 $queued = [ordered]@{}; $outs = @{}; $script:kept = @(); $script:since = @{}
 foreach ($t in @($run | Sort-Object { if ($_.Copies -ge 2) { 0 } else { 1 } }, { [array]::IndexOf($run, $_) })) {
@@ -297,7 +298,10 @@ foreach ($t in @($run | Sort-Object { if ($_.Copies -ge 2) { 0 } else { 1 } }, {
         if ($name -eq 'menus') { Set-Content "$dir\suite_list.txt" $script:suiteList; $line += ' ' + (Join-Args @('-List', "$dir\suite_list.txt")) }
     }
     $need = if (-not $t.Game) { 0 } elseif ($t.Copies -gt 2) { 4 } elseif ($t.Copies -eq 2) { 2 } else { 1 }
-    $key = if ($t.Key) { $t.Key } elseif ($need -ge 2) { "ac4-match" } elseif ($need -eq 0) { "ac4-code" } else { '' }
+    # (two matches of this game run together, the second on the other row, with folders, saves, logs, addresses and pilots of its own: tools\pair.ps1. The same
+    # test never twice, as from two branches. "~ac4-match": not beside a match that needs "ac4-match" for itself: the test of the four fixed folders, which
+    # uses all of them, and any match of a branch from before 2026-12-27)
+    $key = if ($name -eq 'test-folders') { 'ac4-match' } elseif ($need -ge 2) { @('~ac4-match', "ac4-test-$name"; if ($t.Key) { $t.Key }) -join ',' } elseif ($t.Key) { $t.Key } elseif ($need -eq 0) { "ac4-code" } else { '' }
     $order = @(); if ($name -eq 'menus') { $order = @(Get-GroupOrder @($script:suiteList | Where-Object { $_ -match '^\[(.+?)\]' } | ForEach-Object { [void]($_ -match '^\[(.+?)\]'); $Matches[1] }) "$dir\group_times.txt") }
     if ($order.Count -and $MenuLast) { $gn = @($script:suiteList | Where-Object { $_ -match '^\[' }); $order = @($order | Where-Object { $gn[$_] -notmatch $MenuLast }) + @($order | Where-Object { $gn[$_] -match $MenuLast }) }
     # (each test its own pads and, but for the menu suite's copies, w1 to w4 by their spot, a copy name of its own: no test finds or closes another's game)

@@ -46,9 +46,10 @@ if ($Worker) {   # --- one copy's way to the MULTIPLAYER menu, with its player's
 $script:results = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_pad.ps1"
-$exe = "$(Test-Build "$root\ac4\out\build\win-amd64-relwithdebinfo")\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
+. "$root\tools\pair.ps1"   # (which of the two matches that can be up at once this is: its addresses, and its two of the kept pilots Team1 to 4)
 $work = "$root\work\$tag"; New-Item -ItemType Directory -Force $work | Out-Null
 $copies = @(if ($Kind -eq 'split') { @{ N = 1; Players = @($First, $Second) } } else { @{ N = 1; Players = @($First) }; @{ N = 2; Players = @($Second) } })
+$dirs = @{}; foreach ($c in $copies) { $dirs[$c.N] = Test-Build "$root\ac4\out\build\win-amd64-relwithdebinfo" -Copy $c.N }   # (tests run each copy from a fixed folder: tools\test_build.ps1)
 $id = @{}; $shake = @{ $First = 0; $Second = 70 }; $look = @{ $First = @(4, 5); $Second = @(5, 4) }
 function Pilot([int]$controller) { "Pilot No$controller" }
 function Lines-Of([int]$n, [string]$pattern) { @(Select-String -LiteralPath (Log-Of $n) -Pattern $pattern | ForEach-Object Line) }
@@ -79,10 +80,10 @@ try {
         $c.Base = 4 * ($n - 1)   # (its controllers among the test's)
         $in = "$root\work\input_$tag$n"; New-Item -ItemType Directory -Force $in | Out-Null
         $more = @(if ($Kind -eq 'online') {   # (the kept pilots of the four-player test)
-            New-Item -ItemType Directory -Force "$env:USERPROFILE\ac4_team_online\$($n + 2)" | Out-Null
-            "--ac4_net_ip=127.0.0.$n", "--ac4_online_name=Team$($n + 2)", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$($n + 2)" } elseif ($Kind -eq 'lan') { "--ac4_net_ip=10.250.0.$n" })
+            $kept = "$env:USERPROFILE\ac4_team_online\$((Pair-Teams)[$n - 1])"; New-Item -ItemType Directory -Force $kept | Out-Null
+            "--ac4_net_ip=$(Pair-Ip $n)", "--ac4_online_name=Team$((Pair-Teams)[$n - 1])", "--ac4_online_dir=$($kept -replace '\\', '/')" } elseif ($Kind -eq 'lan') { "--ac4_net_ip=10.250.0.$n" })
         Start-Turn   # (never two in the same moment: tools\test_build.ps1)
-        $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
+        $p = Start-Process "$($dirs[$n])\ac4.exe" -WorkingDirectory $dirs[$n] -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', '--ac4_log_users=true',
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_input=`"$($in -replace '\\', '/')`"",
             "--ac4_test_pad=$($slots[$c.Base])", "--ac4_test_pad2=$($slots[$c.Base + 1])", "--ac4_test_pad3=$($slots[$c.Base + 2])", "--ac4_test_pad4=$($slots[$c.Base + 3])") + $more + @(Nav-GameArgs $n))   # (run_tests.ps1 -GameArgs)
@@ -146,12 +147,13 @@ try {
             Start-Sleep -Seconds 2; . $on 2; Go '1B78'
         } else {
         foreach ($n in 1, 2) { . $on $n; Go '1B58' @('1B6C', '1B6D'); Go '1B6D' @('1B7A', '1B76', '1B77') }
+        Room-Turn   # (until the other pilot is in: the other match does not host and search meanwhile)
         . $on 1; Go '1B77'; Ac4-Form 'host' $Server; if (-not (Ac4-WaitFocus @('1B81', '1B84') 30)) { throw "copy 1: after the form the highlight is on $(Ac4-Focus)" }
         Go '1B84' @('1B8A') 30; if (-not (Ac4-WaitLog 'matchmaking: listed as' 20)) { throw 'copy 1: the match did not come on the server''s list' }
         . $on 2; Go '1B76'; Ac4-Form 'connect' $Server; if (-not (Ac4-WaitLog 'matchmaking: \d+ matches listed' 20)) { throw 'copy 2: no list of matches' }
-        Start-Sleep -Milliseconds 1200; Nav-Keys 'space'
+        Start-Sleep -Milliseconds 1200; Ac4-TakeRoom $Server (Log-Of 1) "$env:USERPROFILE\ac4_team_online\$((Pair-Teams)[1])\online_key.txt"
         }
-        $joined = Ac4-WaitFocus @('1B8A') 45
+        $joined = Ac4-WaitFocus @('1B8A') 45; Room-Done
         Result "the pilot on controller $First hosts and the one on controller $Second joins$(if ($Kind -eq 'online') { ', each filling in the form with that controller' })" $joined "copy 2: highlight on $(Ac4-Focus)"
         if (-not $joined) { throw 'not both in the lobby' }
         $ids = @{}; foreach ($c in $copies) { $m = [regex]::Match("$(Lines-Of $c.N 'the network knows this copy as')", "as (\w+) \(user $($c.Players[0] - 1)\)"); $ids[$c.N] = $m.Groups[1].Value }
@@ -174,6 +176,7 @@ try {
         Result 'and no save of another controller was opened on the way' (-not $wrong.Count) "$(@($copies | ForEach-Object { "copy $($_.N): $(Opened $_.N)" }) -join '; ')"
     }
 } catch { "stopped: $_" } finally {
+    Room-Done
     foreach ($n in $id.Keys) { Stop-Process -Id $id[$n] -Force -ErrorAction SilentlyContinue; Copy-Item (Log-Of $n) "$work\copy$n.log" -ErrorAction SilentlyContinue }
     Nav-PadsStop
 }
