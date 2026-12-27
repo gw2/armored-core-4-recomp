@@ -31,13 +31,16 @@ function Duel-Go([double]$deg, [double]$dist, [double]$rate, [bool]$closing, [in
 }
 # Whether a partner is where the shots go ($partners: metres and degrees of each): -1 or 1, the side to step to for a free line, else 0. (Shots hit partners
 # too: two of a team who stood in each other's line destroyed each other, 2026-12-26.)
+# Whether the enemy is near enough to the middle, and near enough, to hit an AC.
+function Duel-Aimed([double]$deg, [double]$dist, [int]$far) { return ($dist -le $far -and [math]::Abs($deg) -le [math]::Min(12, [math]::Max(4, 600 / [math]::Max(1, $dist)))) }
 function Duel-Clear($partners, [double]$dist) {
     foreach ($p in @($partners)) { if ($p -and $p[0] -lt $dist + 60 -and [math]::Abs($p[1]) -le [math]::Min(60, 6 + 1200 / [math]::Max(1, $p[0]))) { if ($p[1] -ge 0) { return -1 } else { return 1 } } }
     return 0
 }
 # An AC that has fired its heavy shoulder weapon stands braced: it neither moves nor turns until the left stick has been held for about a second with
 # the boost let go (read from the ACs' own messages in 22 such moments, 2026-12-26: two pilots who held no stick, or the stick only together with the
-# boost, stood so for 170 s, until the match time was over). So a pilot who has not moved for a second walks to one side for a moment, as a player
+# boost, stood so for 170 s, until the match time was over). So a pilot who wants to turn or go somewhere (one who stands and
+# hits needs neither) and has not moved for a second walks to one side for a moment, as a player
 # does. $still: seconds since the own place last changed ("state: own place"; without it, since the enemy's distance or direction did).
 # (It still slides for 2 to 3 s, slower and slower: less than 2 m in that second counts as standing.)
 function Duel-Moved([string]$from, [string]$to) {
@@ -94,7 +97,8 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     if (-not $begun) { $begun = $now; $mark = $now; $markDist = $dist; Say "the battle has begun: $dist m, $deg degrees" }
     $turn = Duel-Turn $deg
     # braced: walk, without boost, until it can move again (and without fire: another heavy shot would brace it again)
-    $v = if ($here) { $here } else { "$dist $deg" }; if (Duel-Moved $view $v) { $view = $v; $viewAt = $now }
+    $v = if ($here) { $here } else { "$dist $deg" }; $step = if ($dist -le $Far + 60) { Duel-Clear $partners $dist } else { 0 }
+    if ((Duel-Moved $view $v) -or -not ($aside -or $step -or -not (Duel-Aimed $deg $dist $Far))) { $view = $v; $viewAt = $now }
     if ($walk -and $now -ge $walk) { $walk = $null; $viewAt = $now; $side = -$side; $mark = $now; $markDist = $dist; $hitAt = $now }
     if (-not $walk -and (Duel-Braced ($now - $viewAt).TotalSeconds $moved)) { $walk = $now.AddSeconds(1.5); $aside = $null; Say "has not moved for 1 s at $dist m, $deg degrees: walk out of it" }
     # something is in the way: up and to one side for a moment, the other side the next time
@@ -106,9 +110,8 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
         if ([math]::Abs($dist - $markDist) -gt 25) { $mark = $now; $markDist = $dist }
         elseif (($now - $mark).TotalSeconds -gt 3) { Say "no nearer for 3 s at $dist m: round it"; $aside = $now.AddSeconds(2); continue }
     } else { $mark = $now; $markDist = $dist }
-    $shoot = $dist -le $Far -and [math]::Abs($deg) -le [math]::Min(12, [math]::Max(4, 600 / [math]::Max(1, $dist)))   # (near enough to the middle to hit an AC)
+    $shoot = Duel-Aimed $deg $dist $Far
     if ($shoot -and -not $inRange) { $inRange = $now; Say "in range $([int]($now - $begun).TotalSeconds) s after the start: $dist m, $deg degrees" }
-    $step = if ($dist -le $Far + 60) { Duel-Clear $partners $dist } else { 0 }
     if ([bool]$step -ne $blocked) { $blocked = [bool]$step; Say $(if ($blocked) { "a partner is in the line of fire: $(@($partners | ForEach-Object { "$($_[0]) m, $($_[1]) degrees" }) -join '; ')" } else { 'the line is free' }) }
     $shoot = $shoot -and -not $step -and -not $Quiet -and ($now - $inRange).TotalSeconds -ge $Wait
     if ($shoot) {
@@ -121,7 +124,8 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
         if (($now - $last).TotalSeconds -gt 4 -and ($now - $swapAt).TotalSeconds -gt 8) { Say 'no shot for 4 s: the other weapons'; $swapAt = $now; Hold 0 0 $turn 0 0 'A,X'; Start-Sleep -Milliseconds 350; Hold 0 0 $turn 0 0; Start-Sleep -Milliseconds 1200; $firing = $null; continue }
     } else { $hitAt = $null; $firing = $null }
     $all = $full -and $hurt.Count -ge $full.Count
-    $fire = if (-not $shoot) { '' } elseif ($Strong -or -not $all) { 'RightShoulder,LeftShoulder pulse' } else { 'RightShoulder pulse' }
+    # (the weaker one stops at half its AP: two who are both nearly down shoot each other down in the same moment, a draw, 2026-12-27)
+    $fire = if (-not $shoot -or (-not $Strong -and $all -and $ap[0] -lt $full[0] / 2)) { '' } elseif ($Strong -or -not $all) { 'RightShoulder,LeftShoulder pulse' } else { 'RightShoulder pulse' }
     # (on the way in: boost, let go two seconds of five for the energy, and a quick boost now and then on a long way)
     $far_off = $go -gt 0 -and $dist -gt $Near + 40
     $quick = $far_off -and $dist -gt 350 -and [math]::Abs($deg) -le 15 -and ($now - $quickAt).TotalSeconds -ge 2; if ($quick) { $quickAt = $now }
