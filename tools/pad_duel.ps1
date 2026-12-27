@@ -37,7 +37,7 @@ function Hold([int]$lx, [int]$ly, [int]$rx, [int]$lt, [int]$rt, [string]$fire = 
     if ($s -ne $script:held) { try { Set-Content $file $s -ErrorAction Stop; $script:held = $s } catch {} }   # (the pads' own program reads it now and then: the next look writes it)
 }
 $pos = $Behind; $dist = -1.0; $deg = 0.0; $rate = 0.0; $at = 0.0; $slot = -1; $seen = $null; $over = $false; $ap = @(); $full = $null; $hurt = @{}
-$begun = $null; $inRange = $null; $closing = $true; $aside = $null; $side = 1; $mark = $null; $markDist = 0.0
+$begun = $null; $inRange = $null; $closing = $true; $aside = $null; $side = 1; $mark = $null; $markDist = 0.0; $moved = $false
 $hitAp = ''; $hitAt = $null; $shotAt = $null; $swapAt = [datetime]::MinValue; $quickAt = [datetime]::MinValue
 Say "watching $Log from $Behind$(if ($Strong) { ', the strong one' })$(if ($Quiet) { ', never fires' })$(if ($Wait) { ", fires after $Wait s" })"
 # It ends too when the pads it was started for are gone (their slots.txt is another one or none): it would press through the menus of the next copies.
@@ -78,6 +78,7 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     if ($aside) { if ($now -lt $aside) { Hold (32767 * $side) 20000 $turn 255 0; continue }; $aside = $null; $side = -$side; $mark = $now; $markDist = $dist; $hitAt = $now }
     $closing = if ($closing) { $dist -gt $Near } else { $dist -gt $Far }
     $go = Duel-Go $deg $dist $rate $closing $Near
+    if (-not $moved) { if ([math]::Abs($dist - $markDist) -gt 5) { $moved = $true } else { $mark = $now } }   # (until BATTLE START nobody can move)
     if ($go -gt 0) {
         if ([math]::Abs($dist - $markDist) -gt 25) { $mark = $now; $markDist = $dist }
         elseif (($now - $mark).TotalSeconds -gt 3) { Say "no nearer for 3 s at $dist m: round it"; $aside = $now.AddSeconds(2); continue }
