@@ -4,6 +4,7 @@
 #   Pair-Log a|b [-DefaultA]   the log of copy A or B          Pair-Prof a|b    the folder of a copy that plays from a profile of the tests' own
 #   Pair-Pids                  the file with both copies' process ids
 #   Pair-Ip <n>                copy n's address ONLINE         Pair-Teams       the two kept pilots of the pair, of Team1 to 4 (%USERPROFILE%\ac4_team_online\<n>)
+#   Pair-Port                  the port its host asks for ONLINE (5031, 5032)
 #   Pair-Name <word>           a file or folder name of the test's: the second match's end with _2
 #   Room-Turn, Room-Done       one match at a time makes its room ONLINE and has its players come in
 #   Ac4-TakeRoom               on MATCH LIST: this test's match, chosen with the pad (whoever else has one on the list)
@@ -16,6 +17,9 @@ function Pair-Prof([ValidateSet('a', 'b')][string]$Copy) { "$env:USERPROFILE\ac4
 function Pair-Log([ValidateSet('a', 'b')][string]$Copy, [switch]$DefaultA) { if ($Copy -eq 'b' -or $DefaultA) { "$(Pair-Prof $Copy)\$($Copy.ToLower()).log" } else { "$script:PairRoot\ac4\run$script:PairTag.log" } }
 # (For Answer's matches have 127.0.0.4 to .7, the test of the sealed match its .6 with ports of its own)
 function Pair-Ip([int]$n) { "127.0.0.$(if ($script:PairNo -eq 2) { 7 + $n } else { $n })" }
+# (never the usual 5003: a match by SYSTEM LINK cannot do without that one, as on the console, and the game stops when a match ONLINE beside it on the
+# same PC has it: 2026-12-27)
+function Pair-Port { 5030 + $script:PairNo }
 function Pair-Teams { if ($script:PairNo -eq 2) { 3, 4 } else { 1, 2 } }
 # The second match's profile folders: made once, from the first's, without what is a copy's own (its pilot on the server, its logs, what the
 # damaged-data test left).

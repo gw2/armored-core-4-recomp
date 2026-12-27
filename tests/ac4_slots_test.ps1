@@ -81,7 +81,7 @@ try {
         $in = "$root\work\input_$tag$n"; New-Item -ItemType Directory -Force $in | Out-Null
         $more = @(if ($Kind -eq 'online') {   # (the kept pilots of the four-player test)
             $kept = "$env:USERPROFILE\ac4_team_online\$((Pair-Teams)[$n - 1])"; New-Item -ItemType Directory -Force $kept | Out-Null
-            "--ac4_net_ip=$(Pair-Ip $n)", "--ac4_online_name=Team$((Pair-Teams)[$n - 1])", "--ac4_online_dir=$($kept -replace '\\', '/')" } elseif ($Kind -eq 'lan') { "--ac4_net_ip=10.250.0.$n" })
+            "--ac4_net_ip=$(Pair-Ip $n)", "--ac4_online_port=$(Pair-Port)", "--ac4_online_name=Team$((Pair-Teams)[$n - 1])", "--ac4_online_dir=$($kept -replace '\\', '/')" } elseif ($Kind -eq 'lan') { "--ac4_net_ip=10.250.0.$n" })
         Start-Turn   # (never two in the same moment: tools\test_build.ps1)
         $p = Start-Process "$($dirs[$n])\ac4.exe" -WorkingDirectory $dirs[$n] -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', '--ac4_log_users=true',

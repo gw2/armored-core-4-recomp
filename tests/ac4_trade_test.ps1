@@ -90,9 +90,8 @@ function Trade-Schematics([int]$k) {
     Start-Sleep -Seconds 3
     foreach ($n in $all) { Use-Copy $n $id[$n]; Nav-Shot "trade\6_after$n$k" | Out-Null; "  copy $n after the trade: highlight on $(Ac4-Focus)" }
 }
-$port = 5040 + $PairNo; $form = "$env:USERPROFILE\ac4_team_online\$($team[1])\online.txt"; $was = if (Test-Path $form) { [IO.File]::ReadAllText($form) }   # (what the host form keeps: the port, the server)
+$port = Pair-Port
 try {
-    New-Item -ItemType Directory -Force (Split-Path $form) | Out-Null; Set-Content $form "port=$port`nserver=$Server" -Encoding ascii
     $slots = @(Nav-PadsStart 2)
     foreach ($n in $all) {
         $dir = Nav-TestData -Copy "trade$n"; Remove-Item (Log-Of $n) -ErrorAction SilentlyContinue
@@ -106,7 +105,7 @@ try {
         $p = Start-Process "$($dirs[$n])\ac4.exe" -WorkingDirectory $dirs[$n] -PassThru -ArgumentList '--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=$(Pair-Ip $n)",
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_trade$n" -replace '\\', '/')`"",
-            "--ac4_online_name=Team$($team[$n])", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$($team[$n])"   # (the kept pilots of the team test)
+            "--ac4_online_port=$port", "--ac4_online_name=Team$($team[$n])", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$($team[$n])"   # (the kept pilots of the team test)
         $id[$n] = $p.Id; Keep-Log (Log-Of $n) "trade$n" $p.Id   # (a failed test's logs are kept: tools\keep_logs.ps1)
     }
     Nav-MultiLayout $id[1], $id[2]; Nav-Mute $id[1], $id[2]
@@ -177,7 +176,6 @@ try {
     if ($taken) { $taken.Close() }
     Room-Done
     foreach ($n in $all) { if ($id[$n]) { Stop-Process -Id $id[$n] -Force -ErrorAction SilentlyContinue }; Copy-Item (Log-Of $n) "$work\copy$n.log" -ErrorAction SilentlyContinue }
-    if ($null -ne $was) { [IO.File]::WriteAllText($form, $was) } else { Remove-Item $form -ErrorAction SilentlyContinue }   # (the copies are gone and write it no more)
     Nav-PadsStop
 }
 if ($script:results -ne $Declared) { "this run gave $($script:results) results, but the script declares $Declared"; exit 1000 }

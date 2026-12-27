@@ -94,7 +94,7 @@ try {
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_$crew$n" -replace '\\', '/')`"") + $(
             # (each copy its own pilot on the server, signed up once and kept: Team1 to 4)
             New-Item -ItemType Directory -Force (Kept-Of $n) | Out-Null
-            "--ac4_online_name=$(Name-Of $n)", "--ac4_online_dir=$((Kept-Of $n) -replace '\\', '/')"))
+            "--ac4_online_port=$(Pair-Port)", "--ac4_online_name=$(Name-Of $n)", "--ac4_online_dir=$((Kept-Of $n) -replace '\\', '/')"))
         $id[$n] = $p.Id; Keep-Log (Log-Of $n) "$crew$n" $p.Id   # (a failed test's logs are kept: tools\keep_logs.ps1)
     }
     foreach ($n in $all) { Nav-Mute $id[$n]; $h = Nav-WindowOf $id[$n]; $at = Nav-Place ($n - 1); if ($at) { Nav-PlaceVisible $h $at[0] $at[1] | Out-Null } }

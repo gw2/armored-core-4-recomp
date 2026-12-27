@@ -110,12 +110,14 @@ if ($Lan) {
 } elseif (-not $Online) { $common += "--ac4_net_peers=$(Pair-Ip 1),$(Pair-Ip 2)" }
 $ipA = if ($Lan) { '10.250.0.1' } else { Pair-Ip 1 }; $ipB = if ($Lan) { '10.250.0.2' } else { Pair-Ip 2 }
 $extraA = @(); $extraB = @()
-if ($Online -and $Port) { $extraA += "--ac4_online_port=$Port"; $extraB += "--ac4_online_port=$Port" }   # (the form's PORT starts with it)
+if ($Online -and -not $Port) { $Port = Pair-Port }
+if ($Online) { $extraA += "--ac4_online_port=$Port"; $extraB += "--ac4_online_port=$Port" }   # (the form's PORT starts with it)
 # (-SameSave: the server registrations of the two "Heero" pilots are kept apart from PilotA's and PilotB's, in a folder "same" of the first pair's profiles, for both
 # pairs: the queue never plays two matches of theirs at once, and every new sign-up would make one more Heero)
 $onlineA = $profA; $onlineB = $profB
 if ($SameSave -and $Online) { foreach ($p in 'a', 'b') { $home1 = "$env:USERPROFILE\ac4_prof_$p"; New-Item -ItemType Directory -Force "$home1\same" | Out-Null; Copy-Item "$home1\online.txt" "$home1\same\" -ErrorAction SilentlyContinue; Set-Variable "online$p" "$home1\same" } }
-elseif ($PairNo -eq 2 -and -not $DefaultA) { $onlineA = "$env:USERPROFILE\ac4_team_online\pilotc"; New-Item -ItemType Directory -Force $onlineA | Out-Null }
+elseif (-not $DefaultA) { $onlineA = "$env:USERPROFILE\ac4_team_online\$(if ($PairNo -eq 2) { 'pilotc' } else { 'pilota' })"; New-Item -ItemType Directory -Force $onlineA | Out-Null }   # (never the player's own pilot and server settings)
+if ($Online -and -not $DefaultA -and $PairNo -eq 1) { $extraA += "--ac4_online_dir=$($onlineA -replace '\\', '/')" }
 if ($Online) { $extraB += "--ac4_online_dir=$($onlineB -replace '\\', '/')" }
 $extraA += $GameArgsA; $extraB += $GameArgsB
 if ($Online -and $NoForm) { $extraA += '--ac4_online_ask=false'; $extraB += '--ac4_online_ask=false' }

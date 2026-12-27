@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 260
+$Declared = 261
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -421,10 +421,12 @@ Check 'test_build.ps1 is the same in both games' (-not (Test-Path $otherBuild) -
 
 # --- two matches at the same time (tools\pair.ps1): what the second has for itself ---
 $wasPair = $env:TEST_PAIR; $wasHome = $env:USERPROFILE
-$ofPair = { param($n) $env:TEST_PAIR = $n; . "$root\tools\pair.ps1"; @((Pair-Log a), (Pair-Log b), (Pair-Log A -DefaultA), (Pair-Pids), (Pair-Prof a), (Pair-Prof b), (Pair-Ip 1), (Pair-Ip 2), "Team$((Pair-Teams)[0])", "Team$((Pair-Teams)[1])", (Pair-Name 'input_mp2a')) }
+$ofPair = { param($n) $env:TEST_PAIR = $n; . "$root\tools\pair.ps1"; @((Pair-Log a), (Pair-Log b), (Pair-Log A -DefaultA), (Pair-Pids), (Pair-Prof a), (Pair-Prof b), (Pair-Ip 1), (Pair-Ip 2), "port $(Pair-Port)", "Team$((Pair-Teams)[0])", "Team$((Pair-Teams)[1])", (Pair-Name 'input_mp2a')) }
 $p1 = @(& $ofPair '1'); $p2 = @(& $ofPair '2'); $p0 = @(& $ofPair '')
-Check 'two matches at once share no log, saves folder, address, pilot or file of process ids' (@($p1 + $p2 | Sort-Object -Unique).Count -eq 22) (@($p1 + $p2) -join ', ')
+Check 'two matches at once share no log, saves folder, address, pilot or file of process ids' (@($p1 + $p2 | Sort-Object -Unique).Count -eq 24) (@($p1 + $p2) -join ', ')
 Check 'the first has what every match had before, also when started by hand' (($p0 -join ',') -eq ($p1 -join ',') -and $p1[0] -eq "$root\ac4\run.log" -and $p1[1] -eq "$wasHome\ac4_prof_b\b.log" -and $p1[6] -eq '127.0.0.1' -and $p1[7] -eq '127.0.0.2') ($p1 -join ', ')
+$hosts = @(Get-ChildItem "$root\tests\ac4_*_test.ps1", "$root\tools\mp2.ps1" | Where-Object { $_.Name -ne 'ac4_team_match_test.ps1' } | Where-Object { $x = Get-Content $_.FullName -Raw; $x -match "Ac4-Form 'host'" -and $x -notmatch 'Pair-Port' } | ForEach-Object Name)
+Check 'no match ONLINE hosts on 5003, which a match by SYSTEM LINK beside it cannot do without (but for the team matches, which nothing runs beside)' ($p1[8] -eq 'port 5031' -and $p2[8] -eq 'port 5032' -and -not $hosts.Count) "$($p1[8]), $($p2[8]); $($hosts -join ', ')"
 Check 'the second is at 127.0.0.8 and .9: For Answer''s matches have .4 to .7' ($p2[6] -eq '127.0.0.8' -and $p2[7] -eq '127.0.0.9') "$($p2[6]), $($p2[7])"
 $ph = "$root\work\selftest_pair"; Remove-Item $ph -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force "$ph\ac4_prof_b\B13EBABEBABEBABE", "$ph\ac4_prof_b\same" | Out-Null
 foreach ($n in 'B13EBABEBABEBABE\save.dat', 'ac4.toml', 'online.txt', 'online_key.txt', 'b.log', 'fuzz_inside.txt.1.bin') { Set-Content "$ph\ac4_prof_b\$n" 'first' }
@@ -454,9 +456,9 @@ if ($wasPair) { $env:TEST_PAIR = $wasPair } else { Remove-Item Env:TEST_PAIR -Er
 $named = @(Select-String "$root\tests\*.ps1", "$root\tools\mp2.ps1", "$root\tools\same_save_test.ps1" -Pattern 'ac4\\run\.log|ac4_prof_[ab]\\[ab]\.log|mp2_pids\.txt|ac4_net_ip=127\.0\.0\.\$n' | Where-Object { $_.Line -notmatch '^\s*#' -and $_.Filename -notin 'run_tests_selftest.ps1', 'test_folders_test.ps1', 'ac4_team_match_test.ps1' } | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
 Check 'no match test names a log, a file of process ids or an address itself: they come from pair.ps1 (but for the tests nothing runs beside)' (-not $named.Count) ($named -join ', ')
 $rtKeys = Get-Content $rt -Raw; $keyOf = @{}; foreach ($m in [regex]::Matches($rtKeys, "@\{ Name = '([\w-]+)'; Key = '([\w-]+)'")) { $keyOf[$m.Groups[1].Value] = $m.Groups[2].Value }
-$wantKeys = @{ 'ac4-lan' = 'lan samesave-lan slots-lan slots-lan-3'; 'ac4-ranked' = 'ranked ranked-address ranked-points'; 'ac4-heero' = 'draw samesave-online'; 'ac4-fuzzbuild' = 'cheats fuzz' }
+$wantKeys = @{ 'ac4-lan' = 'lan samesave-lan slots-lan slots-lan-3'; 'ac4-ranked' = 'ranked ranked-address ranked-points'; 'ac4-heero' = 'draw samesave-online' }
 $badKeys = @(foreach ($w in $wantKeys.Keys) { $got = @($keyOf.Keys | Where-Object { $keyOf[$_] -eq $w } | Sort-Object) -join ' '; if ($got -ne $wantKeys[$w]) { "${w}: $got" } })
-Check 'two matches that need the same thing are kept apart: the test LAN, the ranked queue, the Heero pilots, the damaged-data build' (-not $badKeys.Count -and $rtKeys.Contains('@(''~ac4-match'', "ac4-test-$name"')) ($badKeys -join ', ')
+Check 'two matches that need the same thing are kept apart: the test LAN, the ranked queue, the Heero pilots' (-not $badKeys.Count -and $rtKeys.Contains('@(''~ac4-match'', "ac4-test-$name"')) ($badKeys -join ', ')
 
 # --- muting: the helper of a test with two copies takes both and stays while they run (2026-12-14 to 20 it quit at once: two copies were never muted) ---
 $muteFor = @(1..2 | ForEach-Object { Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' })
