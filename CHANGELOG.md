@@ -18,8 +18,15 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   the second's, whichever controllers they had pressed START on.
 - SYSTEM LINK and ONLINE for a player who started with controller 2, 3 or 4: the network now has a name and an ID for them, and the ONLINE forms
   listen to their controller. Before, both were there for the first controller only.
-- Test: `slots-3and4`, `slots-2and1` and `slots-online` (new; the last against the real server). Passed 2026-12-26, as did `menus: SPLIT-SCREEN`,
-  `online`, `quick`, `lan` and the self-test. SYSTEM LINK itself was only played with the first controller.
+- Control settings: each player's vibration, look inversion and buttons were already their own, from their save. Only what a new pilot (or DEFAULT)
+  starts with differed: chat volume 100 on the first controller, 80 on the others. It is the same on all four now.
+- Test: `slots-3and4`, `slots-2and1`, `slots-online` (against the real server), `slots-lan` and `slots-lan-3` (SYSTEM LINK, controller 4 against 2
+  and 3 against 1), all new. Passed 2026-12-26, as did the SPLIT-SCREEN, CONTROL OPTIONS and GAME OPTIONS menus, `online`, `quick`, `lan` and the
+  self-test, and `ranked`, `ranked-address`, `ranked-points` and `ranked-4`. SYSTEM LINK was played on the test LAN of one PC, not between two PCs.
+  The team matches were stopped, not passed: `team-3` passed, `team-4` was stopped during its match, `online-3`, `online-4` and `online-4of8` did not run.
+- Tests: in a test match the weaker pilot fires the heavy weapon too until both have lost AP. With the machine gun alone, which Primal Armor takes
+  nearly all of, `lan` failed once as "never hit". The check of raised windows fails only when a window of its own takes the focus, no longer when
+  the person changes windows.
 - Tests: the menu suite can run beside a match. Each start of it deleted the match's log, and failed while the match had it open.
 
 ## Not released yet (branch match-ping)

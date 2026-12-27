@@ -92,7 +92,7 @@ Known gap of the menu suite on the pad (2026-12-15): the D-pad steps do not reac
 | TRADE over ONLINE between two pilots: a schematic each way, from the ONLINE menu and in a match's lobby | `tools\run_tests.ps1 -Trade` | the game, the matchmaking server |
 | A controller only the downloaded mapping list knows | `tools\run_tests.ps1 -Controller` | the game, ViGEmBus (a gamepad in Windows for about a minute) |
 | Three and four players: TEAM MATCH 4 by SYSTEM LINK and ONLINE, four in a TEAM MATCH 8 ONLINE | `tools\run_tests.ps1 -TeamMatch` | the game, the test LAN with 10.250.0.1 to .4, the matchmaking server |
-| Players on controllers 2 to 4: SPLIT-SCREEN on 3 and 4 and on 2 and 1, each with their own save; an ONLINE match of 4 against 2 | `tools\run_tests.ps1 -Slots` | the game, the matchmaking server |
+| Players on controllers 2 to 4: SPLIT-SCREEN on 3 and 4 and on 2 and 1, each with their own save and control settings; an ONLINE match of 4 against 2; SYSTEM LINK matches of 4 against 2 and 3 against 1 | `tools\run_tests.ps1 -Slots` | the game, the matchmaking server |
 | The port built from nothing but the repository, the game and the SDK | `tools\run_tests.ps1 -CleanBuild` | Visual Studio, the SDK; all processors for some minutes |
 | Starting at the title screen (`ac4_skip_intro`) | `tools\skip_intro_test.ps1` | the game (its controller is a private one, not in Windows) |
 | Two copies on one PC | `tools\mp2.ps1 -Online -Server <name> -Ready` | the game (its controllers are private ones, not in Windows; the mouse stays yours) |

@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
+#include <cmath>
 #include "ac4_online.h"
 #include "ac4_hooks.h"
 #include <cstdint>
@@ -43,6 +45,9 @@ REX_EXTERN(__imp__sub_8258AFD8);  // XamUserGetSigninState(user)
 REX_EXTERN(__imp__sub_8258AFD0);  // XamUserGetName(user, buffer, length)
 REX_EXTERN(__imp__sub_8258B220);  // wrapper around XamUserGetXUID(user, type, out)
 REX_EXTERN(__imp__sub_82968EF0);  // wrapper around XamUserWriteProfileSettings (the game never writes any: it is logged only)
+REX_EXTERN(__imp__sub_82968E88);  // wrapper around XamUserReadProfileSettings(title, user, ...)
+REX_EXTERN(__imp__sub_82202198);  // reads a user's starting settings from their Xbox profile (out: inversion, vibration, chat volume; -, user)
+REX_EXTERN(__imp__sub_82319D58);  // split-screen: makes a match's rules and its two players (out, scene)
 REX_EXTERN(__imp__sub_825896C8);  // wrapper around XamContentCreateEx(user, ...)
 REX_EXTERN(__imp__sub_82589758);  // XamContentCreateEnumerator(user, ...)
 REX_EXTERN(__imp__sub_82589730);  // XamContentDelete(content data, ...)
@@ -179,6 +184,23 @@ REX_HOOK_RAW(sub_8258B220) {
   }
   LogAfter(ctx, "XUID wrapper 8258B220", user);
 }
+// The settings of the console's own profile. The game takes three from there, as what a new pilot (and DEFAULT) starts with: Y inversion,
+// vibration and chat volume. What a player sets in the game's menus is in their save. The SDK answers for user 0 only, and the game then falls
+// back to numbers of its own (chat volume 80, not 100): every user gets the same answer here.
+REX_HOOK_RAW(sub_82968E88) {
+  const uint32_t user = ctx.r4.u32;
+  if (HasLocalProfile(user)) ctx.r4.u64 = 0;
+  __imp__sub_82968E88(ctx, base);
+  LogAfter(ctx, "ReadProfileSettings", user);
+}
+REX_HOOK_RAW(sub_82202198) {
+  const uint32_t out = ctx.r3.u32, user = ctx.r5.u32;
+  __imp__sub_82202198(ctx, base);
+  if (REXCVAR_GET(ac4_log_users)) {
+    auto word = [&](uint32_t a) { return (uint32_t(base[a]) << 24) | (uint32_t(base[a + 1]) << 16) | (uint32_t(base[a + 2]) << 8) | base[a + 3]; };
+    REXLOG_INFO("[ac4] users: starting settings of user {}: inversion {}, vibration {}, chat volume {}", user, word(out), word(out + 4), word(out + 8));
+  }
+}
 REX_HOOK_RAW(sub_82968EF0) {
   const uint32_t user = ctx.r3.u32;
   __imp__sub_82968EF0(ctx, base);
@@ -302,6 +324,19 @@ uint32_t Ac4PlayerUser(const uint8_t* base, uint32_t place) {
   return user < 4 ? user : place;
 }
 
+
+// A SPLIT-SCREEN match is made: what each player's own save gave it (testing). The match's players are 7860 bytes each, from +552: their
+// controls at +7829 (6 and 7 are the look up and down, 4 5 or, inverted, 5 4), the vibration's strength (0 to 1) at +7856.
+REX_HOOK_RAW(sub_82319D58) {
+  const uint32_t match = ctx.r3.u32;
+  __imp__sub_82319D58(ctx, base);
+  if (!REXCVAR_GET(ac4_log_users)) return;
+  for (uint32_t place = 0; place < 2; ++place) {
+    const uint32_t player = match + 552 + 7860 * place;
+    REXLOG_INFO("[ac4] split: the match has player {} (user {}) with vibration {}, up and down {} {}", place + 1, Ac4PlayerUser(base, place),
+                int(std::lround(std::bit_cast<float>(Be32(base, player + 7856)) * 100.0f)), base[player + 7829 + 6], base[player + 7829 + 7]);
+  }
+}
 
 // The per-frame split-screen step (sub_82318C40) assigns the controller that pressed START to player 2 and then, when the "player 2's
 // data loaded" flag (+0x31D4) is still 0, asks "Load 1P data?" (sub_82318238, message 0x291F) instead of loading player 2's own data:

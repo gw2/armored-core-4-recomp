@@ -22,21 +22,22 @@ public class QuietForm : Form {   // (a window that opens without taking the foc
   public bool Above(IntPtr other) { for (IntPtr w = GetWindow(other, 3); w != IntPtr.Zero; w = GetWindow(w, 3)) if (w == Handle) return true; return false; }
 }
 '@
-$front = [QuietForm]::GetForegroundWindow()
+$fronts = New-Object Collections.ArrayList; $look = { [void]$fronts.Add([QuietForm]::GetForegroundWindow()) }   # (what was in front, all along: the person may change windows meanwhile)
 $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-$mk = { param($x, $text) $f = New-Object QuietForm; $f.Text = $text; $f.StartPosition = 'Manual'; $f.ShowInTaskbar = $false; $f.SetBounds($x, $area.Bottom - 140, 200, 120); $f.Show(); $f }
+$mk = { param($x, $text) $f = New-Object QuietForm; $f.Text = $text; $f.StartPosition = 'Manual'; $f.ShowInTaskbar = $false; $f.SetBounds($x, $area.Bottom - 140, 200, 120); $f.Show(); & $look; $f }
 $person = & $mk ($area.Right - 420) 'raise check: yours'; $test = & $mk ($area.Right - 320) 'raise check: test'; $apart = & $mk ($area.Right - 660) 'raise check: apart'
 try {
-    $test.OnTop(); $apart.OnTop(); [Windows.Forms.Application]::DoEvents()
+    $test.OnTop(); $apart.OnTop(); [Windows.Forms.Application]::DoEvents(); & $look
     $me = @($PID)
     Check 'the test window lies over the other one' ($test.Above($person.Handle))
     Check 'a click on a window that is not the active one is left to Windows' (-not (Raise-IfCovered $person.Handle $test.Handle $me) -and $test.Above($person.Handle))
     Check 'a window that no test window covers is left alone' (-not (Raise-IfCovered $apart.Handle $apart.Handle $me))
     $did = Raise-IfCovered $person.Handle $person.Handle $me
-    $end = (Get-Date).AddSeconds(2); while ($test.Above($person.Handle) -and (Get-Date) -lt $end) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }
+    $end = (Get-Date).AddSeconds(2); while ($test.Above($person.Handle) -and (Get-Date) -lt $end) { [Windows.Forms.Application]::DoEvents(); & $look; Start-Sleep -Milliseconds 20 }
     Check 'a click on the active window, covered by a test window, brings it above' ($did -and $person.Above($test.Handle))
     Check 'once it is above, another click changes nothing' (-not (Raise-IfCovered $person.Handle $person.Handle $me))
-    Check 'nothing took the focus' ($front -eq [QuietForm]::GetForegroundWindow())
+    for ($i = 0; $i -lt 10; $i++) { [Windows.Forms.Application]::DoEvents(); & $look; Start-Sleep -Milliseconds 20 }
+    Check 'none of the three windows took the focus' (-not @($fronts | Where-Object { $_ -in $person.Handle, $test.Handle, $apart.Handle }).Count)
 } finally { $person.Close(); $test.Close(); $apart.Close() }
 ""
 "$checks checks, $fails failed"

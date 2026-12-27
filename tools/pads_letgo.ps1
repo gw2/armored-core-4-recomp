@@ -7,6 +7,7 @@ param([int]$Pad, [string]$State = '', [string]$Logs = '', [string]$Pattern = '',
 # -Then, -After: that many seconds after the battle has begun (the first "state: match AP" line) State gives way to Then. Its buttons are
 # pressed and let go over and over when it ends in "pulse" (pads.ps1 does it): a weapon held since before BATTLE START does not fire. Then can be several, one after the other, each with
 # its seconds ("0 0 0 0 0 0 A,X pulse @34; 0 0 0 0 0 0 Y @0.3; 0 0 0 0 0 0 A,X pulse"); the last one stays.
+# A button with * after it ("RightShoulder,LeftShoulder*") is pressed only until every pilot of the match has lost AP, by the logs' "state: match AP" lines.
 # -Behind: how long each log was, in bytes, with | between them: only what comes after that counts (another match in the same logs).
 $logFiles = @($Logs -split '\|' | Where-Object { $_ })   # (one string, the paths with | between them)
 $file = Join-Path $PadsDir "$Pad.hold"
@@ -21,7 +22,7 @@ function Write-Hold([string]$what, [string]$why) {
 }
 # Each log is read as it grows, from where the last look ended, so its last "state:" line is always known (during a match the game logs a lot
 # and the state not at all, so a look at its end only would not find it).
-$script:readTo = @{}; $script:lastState = @{}; $script:begun = $null; $script:over = $false
+$script:readTo = @{}; $script:lastState = @{}; $script:begun = $null; $script:over = $false; $script:full = $null; $script:hurt = @{}
 if ($Behind) { $n = 0; foreach ($at in $Behind -split '\|') { $script:readTo[$logFiles[$n++]] = [long]$at } }
 function Read-State([string]$path) {
     try {
@@ -35,6 +36,10 @@ function Read-State([string]$path) {
             while ($n -lt $buf.Length -and ($k = $s.Read($buf, $n, $buf.Length - $n)) -gt 0) { $n += $k }
             $whole = if ($n) { [Array]::LastIndexOf($buf, [byte]10, $n - 1) + 1 } else { 0 }
             foreach ($line in ([Text.Encoding]::UTF8.GetString($buf, 0, $whole) -split "`n")) { if ($Behind -and $Pattern -and $line -match $Pattern) { $script:over = $true }; if ($line.Contains('state: top=')) { $script:lastState[$path] = $line.TrimEnd() } elseif (-not $script:begun -and $line.Contains('state: match AP')) { $script:begun = Get-Date } }   # (the "state: top=" lines, not "state: value")
+            foreach ($m in [regex]::Matches([Text.Encoding]::UTF8.GetString($buf, 0, $whole), 'state: match AP((?: \d+)+)')) {
+                $ap = @($m.Groups[1].Value.Trim() -split ' ' | ForEach-Object { [int]$_ }); if (-not $script:full) { $script:full = $ap }
+                for ($i = 0; $i -lt $ap.Count; $i++) { if ($i -lt $script:full.Count -and $ap[$i] -lt $script:full[$i]) { $script:hurt[$i] = $true } }
+            }
             $script:readTo[$path] = $from + $whole
         } finally { $s.Close() }
     } catch {}
@@ -61,6 +66,7 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end; Start-Sleep -M
         if ($in -and $holding -and $Then -and $script:begun -and ((Get-Date) - $script:begun).TotalSeconds -ge $After) {
             $t = ((Get-Date) - $script:begun).TotalSeconds - $After; $now = ''
             foreach ($part in ($Then -split ';')) { $q = $part -split '@'; $now = $q[0].Trim(); if ($q.Count -lt 2 -or $t -lt [double]$q[1]) { break }; $t -= [double]$q[1] }
+            $now = if ($script:full -and $script:hurt.Count -ge $script:full.Count) { $now -replace ',\w+\*', '' } else { $now -replace '\*', '' }
             if ($now -ne $fighting) { $fighting = $now; Write-Hold $now 'stands and fires' }
         }
     }

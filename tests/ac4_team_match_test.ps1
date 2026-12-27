@@ -144,8 +144,8 @@ try {
     } else { Start-Sleep -Seconds 3; Result 'START with all players asks nothing' ((Ac4-Focus) -ne '2') "highlight on $(Ac4-Focus)" }
     # (the fight, tools\mp2.ps1's: forward until they stand in front of each other, then firing; each pad is let go when its match is over)
     foreach ($n in $all) {
-        Use-Copy $n $id[$n]; $fire = if ($n % 2) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder' }
-        Nav-PadHold $n '0 32767 0 0 0 0' @($all | ForEach-Object { Log-Of $_ }) 'match over' -InMatch -Seconds 330 -Then "0 0 0 0 0 0 $fire pulse @34; 0 0 0 0 0 0 A,X @0.35; 0 0 0 0 0 0 @1.5; 0 0 0 0 0 0 $fire pulse" -After 43
+        Use-Copy $n $id[$n]
+        Nav-PadHold $n '0 32767 0 0 0 0' @($all | ForEach-Object { Log-Of $_ }) 'match over' -InMatch -Seconds 330 -Then (Nav-Fire ([bool]($n % 2))) -After 43
     }
     Use-Copy 1 $id[1]
     $end = (Get-Date).AddSeconds(60); $ap = 'state: match AP((?: \d+)+)\s*$'

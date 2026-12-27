@@ -32,7 +32,8 @@
 #                 (tests\ac4_team_match_test.ps1): all four window spots
 #     -Ranked     RANKED MATCH through the server, 1 VS 1 and 4 PILOTS, to its leaderboard and the pilots' statistics; and 1 VS 1 between two
 #                 players on one address, which is not rated (tests\ac4_ranked_test.ps1); four matches against the same opponent, which give fewer points (tests\ac4_ranked_points_test.ps1)
-#     -Slots      players on controllers 2 to 4: SPLIT-SCREEN with 3 and 4 and with 2 and 1, each with their own save, and an ONLINE match of 4 against 2
+#     -Slots      players on controllers 2 to 4: SPLIT-SCREEN with 3 and 4 and with 2 and 1, each with their own save and settings, an ONLINE match of 4
+#                 against 2, and SYSTEM LINK matches of 4 against 2 and 3 against 1
 #                 (tests\ac4_slots_test.ps1)
 #     -Trade      ONLINE's TRADE through the server: two copies trade schematics, from the menu and from a match's lobby (tests\ac4_trade_test.ps1)
 #     -Draw       a match that ends in a draw, reported by both copies and counted by the server (tests\ac4_draw_test.ps1)
@@ -121,6 +122,7 @@ $bothInLobby = { param($code, $text)
 $passLines = { param($code, $text) $f = @($text -split "`n" | Where-Object { $_ -match '^FAIL' }); if ($f.Count) { $f -join '; ' } elseif ($text -match '(?m)^PASS') { '' } else { 'no PASS line' } }
 $menuArgs = @(); if ($Mouse) { $menuArgs += '-WithMouse' }; if ($Keyboard) { $menuArgs += '-WithKeyboard' }
 $none = { param($what) { "no $what test in Armored Core 4 yet" }.GetNewClosure() }
+$noLan = { if (-not (Get-NetIPAddress -IPAddress 10.250.0.2 -ErrorAction SilentlyContinue)) { 'the test LAN adapter is not there (tools\test_lan.ps1 adds it)' } }
 $noLan4 = { if (@(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -match '^10\.250\.0\.[1-4]$' }).Count -lt 4) { 'the test LAN adapter has not the four addresses 10.250.0.1 to .4 (both games'' tools\test_lan.ps1 add them)' } }
 $tests = @(
     # (Total: how many results the test gives, counted from the test itself before the run starts; Rule: how its results are read
@@ -150,6 +152,8 @@ $tests = @(
     @{ Name = 'slots-3and4'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'split', '-First', '3', '-Second', '4'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'split') } }
     @{ Name = 'slots-2and1'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'split', '-First', '2', '-Second', '1'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'split') } }
     @{ Name = 'slots-online'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'online', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'online') } }
+    @{ Name = 'slots-lan'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'lan', '-First', '4', '-Second', '2'); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'lan') }; Skip = $noLan }
+    @{ Name = 'slots-lan-3'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'lan', '-First', '3', '-Second', '1'); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'lan') }; Skip = $noLan }
     @{ Name = 'quick'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-Quick', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
     @{ Name = 'trade'; Row = 'Multiplayer'; On = $Trade; File = 'tests\ac4_trade_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_trade_test.ps1' } }
     @{ Name = 'draw'; Row = 'Multiplayer'; On = $Draw; File = 'tests\ac4_draw_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_draw_test.ps1' } }

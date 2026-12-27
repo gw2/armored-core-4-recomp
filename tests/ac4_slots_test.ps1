@@ -2,18 +2,23 @@
 # presses START in SPLIT-SCREEN is the second. Each has the saves, the name and the network ID of their own controller. Every copy here has four
 # controllers (private ones), of which only the players' are pressed, and saves for these players only, each pilot named after his controller.
 #   -Kind split -First 3 -Second 4   one copy: the first player on controller 3, SPLIT-SCREEN with the second on 4: the saves of both, SYSTEM by the
-#                                    second player, a match started, ended by its pause menu, and the setup page again
+#                                    second player, a match started, ended by its pause menu, and the setup page again. The two saves have
+#                                    different control settings (the first: vibration off; the second: 70 and the look up and down inverted), and
+#                                    each player plays with their own
 #   -Kind online                     two copies through the matchmaking server: a pilot on controller 4 hosts, one on controller 2 finds the match
 #                                    (the ONLINE forms with these controllers too), and they fight it out
+#   -Kind lan -First 4 -Second 2     the same by SYSTEM LINK, each copy with an address of its own on the test LAN (tools\test_lan.ps1): the pilot on
+#                                    the first controller creates the match, the one on the second enters it
 #
 #   powershell -File tools\run_tests.ps1 -Slots        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
-param([ValidateSet('split', 'online')][string]$Kind = 'split', [ValidateRange(1, 4)][int]$First = 3, [ValidateRange(1, 4)][int]$Second = 4,
+param([ValidateSet('split', 'online', 'lan')][string]$Kind = 'split', [ValidateRange(1, 4)][int]$First = 3, [ValidateRange(1, 4)][int]$Second = 4,
       [string]$Server = 'acmp.duckdns.org', [switch]$Count, [int]$Worker = 0, [int]$CopyPid = 0, [int]$Slot = 0)
-$Declared = if ($Kind -eq 'split') { 8 } else { 7 }
+$Declared = if ($Kind -eq 'split') { 11 } else { 7 }
+if ($Kind -eq 'online') { $First = 4; $Second = 2 }
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
-$tag = if ($Kind -eq 'split') { "slots$First$Second" } else { 'slotson' }
+$tag = if ($Kind -eq 'split') { "slots$First$Second" } elseif ($Kind -eq 'lan') { "slotslan$First$Second" } else { 'slotson' }
 function Log-Of([int]$n) { "$env:USERPROFILE\ac4_$tag$n.log" }
 # The copy the presses go to, and the controller (1 to 4) of it they come from.
 function Use-Copy([int]$n, [int]$id, [int]$controller) { $env:NAV_PID = "$id"; $env:NAV_PAD = "$controller"; $env:NAV_LOG = (Log-Of $n); $script:Ac4Log = $env:NAV_LOG; $script:who = "copy $n" }
@@ -43,8 +48,8 @@ function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++
 . "$root\tools\ac4_pad.ps1"
 $exe = "$(Test-Build "$root\ac4\out\build\win-amd64-relwithdebinfo")\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 $work = "$root\work\$tag"; New-Item -ItemType Directory -Force $work | Out-Null
-$copies = @(if ($Kind -eq 'split') { @{ N = 1; Players = @($First, $Second) } } else { @{ N = 1; Players = @(4) }; @{ N = 2; Players = @(2) } })
-$id = @{}
+$copies = @(if ($Kind -eq 'split') { @{ N = 1; Players = @($First, $Second) } } else { @{ N = 1; Players = @($First) }; @{ N = 2; Players = @($Second) } })
+$id = @{}; $shake = @{ $First = 0; $Second = 70 }; $look = @{ $First = @(4, 5); $Second = @(5, 4) }
 function Pilot([int]$controller) { "Pilot No$controller" }
 function Lines-Of([int]$n, [string]$pattern) { @(Select-String -LiteralPath (Log-Of $n) -Pattern $pattern | ForEach-Object Line) }
 # The saves of a copy: the test save once for each of its players, in the folder of their controller's profile, and none for another. The pilot's
@@ -58,6 +63,8 @@ function Make-Saves([string]$dir, [int[]]$players) {
         foreach ($f in Get-ChildItem "$dir\$($ids[$p - 1])" -Recurse -Filter 'APGD.DAT') {
             $bytes = [IO.File]::ReadAllBytes($f.FullName); $letters = [Text.Encoding]::BigEndianUnicode.GetBytes((Pilot $p) + "`0")
             foreach ($at in 0x64, 0x2E4C) { [Array]::Copy($letters, 0, $bytes, $at, $letters.Length) }
+            # (CONTROL OPTIONS, from 0x2DBC: the controls are one's own (2), the vibration, and at + 4 the buttons, of which 6 and 7 are the look up and down)
+            if ($Kind -eq 'split') { $bytes[0x2DBC] = 2; $bytes[0x2DBD] = $shake[$p]; $bytes[0x2DC6], $bytes[0x2DC7] = $look[$p] }
             [IO.File]::WriteAllBytes($f.FullName, $bytes)
         }
     }
@@ -73,7 +80,7 @@ try {
         $in = "$root\work\input_$tag$n"; New-Item -ItemType Directory -Force $in | Out-Null
         $more = @(if ($Kind -eq 'online') {   # (the kept pilots of the four-player test)
             New-Item -ItemType Directory -Force "$env:USERPROFILE\ac4_team_online\$($n + 2)" | Out-Null
-            "--ac4_net_ip=127.0.0.$n", "--ac4_online_name=Team$($n + 2)", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$($n + 2)" })
+            "--ac4_net_ip=127.0.0.$n", "--ac4_online_name=Team$($n + 2)", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$($n + 2)" } elseif ($Kind -eq 'lan') { "--ac4_net_ip=10.250.0.$n" })
         Start-Turn   # (never two in the same moment: tools\test_build.ps1)
         $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', '--ac4_log_users=true',
@@ -115,7 +122,15 @@ try {
         $plays = Ac4-WaitLog 'picture: gameplay' 60
         Result 'the match starts' $plays "highlight on $(Ac4-Focus)"
         if (-not $plays) { throw 'no match' }
+        $made = @(Lines-Of 1 'split: the match has player' | Select-Object -Last 2 | ForEach-Object { $_ -replace '^.*has player ', '' })
+        $want = @("1 (user $($First - 1)) with vibration $($shake[$First]), up and down $($look[$First])", "2 (user $($Second - 1)) with vibration $($shake[$Second]), up and down $($look[$Second])")
+        Result 'the match has each player''s own vibration and look direction, from their save' (($made -join '; ') -eq ($want -join '; ')) "$($made -join '; ')"
         Start-Sleep -Seconds 12   # (the countdown takes no START)
+        foreach ($c in $First, $Second, $First, $Second) { $env:NAV_PAD = "$c"; Nav-Keys 'e,q,e,q' }   # (both fire both arms' weapons)
+        $on2 = Ac4-WaitLog "test pad $($slots[$Second - 1]): shakes" 5; $on1 = [bool](Lines-Of 1 "test pad $($slots[$First - 1]): shakes").Count
+        Result "controller $Second shakes in the match, and controller $First, whose player has vibration off, does not" ($on2 -and -not $on1) "controller $Second`: $on2, controller $First`: $on1"
+        $start = @(foreach ($c in $First, $Second) { "$(Lines-Of 1 "users: starting settings of user $($c - 1):" | Select-Object -Last 1)" -replace '^.*user \d: ', '' })
+        Result 'a new pilot would start with the same settings on both controllers' ($start[0] -and $start[0] -eq $start[1]) ($start -join '; ')
         $env:NAV_PAD = "$Second"; Nav-Keys 'enter'; Start-Sleep -Seconds 2   # (the second player pauses it, and ends it)
         $paused = $false   # (the question starts on CANCEL)
         $end = (Get-Date).AddSeconds(60); while ((Ac4-Focus) -ne '1C2A' -and (Get-Date) -lt $end) { if ((Ac4-Focus) -in '2', '7') { Nav-Keys 'left'; Start-Sleep -Milliseconds 500 }; if ((Ac4-Focus) -in '1', '6') { $paused = $true; Nav-Keys 'space' }; Start-Sleep -Milliseconds 1500 }
@@ -125,13 +140,19 @@ try {
         # (not $pad: the pads' own scripts have a variable of that name)
         $padOf = @{}; foreach ($c in $copies) { $padOf[$c.N] = $c.Base + $c.Players[0] }
         $on = { param($n) Use-Copy $n $id[$n] $padOf[$n] }
+        if ($Kind -eq 'lan') {
+            foreach ($n in 1, 2) { . $on $n; Go '1B59' @('1B78', '1B79') }
+            . $on 1; Go '1B79' @('1B81', '1B84') 30; Go '1B84' @('1B8A') 30
+            Start-Sleep -Seconds 2; . $on 2; Go '1B78'
+        } else {
         foreach ($n in 1, 2) { . $on $n; Go '1B58' @('1B6C', '1B6D'); Go '1B6D' @('1B7A', '1B76', '1B77') }
         . $on 1; Go '1B77'; Ac4-Form 'host' $Server; if (-not (Ac4-WaitFocus @('1B81', '1B84') 30)) { throw "copy 1: after the form the highlight is on $(Ac4-Focus)" }
         Go '1B84' @('1B8A') 30; if (-not (Ac4-WaitLog 'matchmaking: listed as' 20)) { throw 'copy 1: the match did not come on the server''s list' }
         . $on 2; Go '1B76'; Ac4-Form 'connect' $Server; if (-not (Ac4-WaitLog 'matchmaking: \d+ matches listed' 20)) { throw 'copy 2: no list of matches' }
         Start-Sleep -Milliseconds 1200; Nav-Keys 'space'
+        }
         $joined = Ac4-WaitFocus @('1B8A') 45
-        Result 'the pilot on controller 4 hosts and the one on controller 2 joins, each filling in the form with that controller' $joined "copy 2: highlight on $(Ac4-Focus)"
+        Result "the pilot on controller $First hosts and the one on controller $Second joins$(if ($Kind -eq 'online') { ', each filling in the form with that controller' })" $joined "copy 2: highlight on $(Ac4-Focus)"
         if (-not $joined) { throw 'not both in the lobby' }
         $ids = @{}; foreach ($c in $copies) { $m = [regex]::Match("$(Lines-Of $c.N 'the network knows this copy as')", "as (\w+) \(user $($c.Players[0] - 1)\)"); $ids[$c.N] = $m.Groups[1].Value }
         Result 'the network knows each by an ID of that controller''s' ($ids[1] -and $ids[2] -and $ids[1] -ne $ids[2]) "copy 1: $($ids[1]), copy 2: $($ids[2])"
@@ -146,8 +167,7 @@ try {
         if (-not (Ac4-WaitFocus @('0') 6) -and (Ac4-Focus) -eq '1B9F') { Ac4-Note RETRY 'copy 1: START did nothing in 6 s: pressed again'; Nav-Keys 'space' }
         $logs = @((Log-Of 1), (Log-Of 2))
         foreach ($n in 1, 2) {
-            $fire = if ($n -eq 1) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder' }
-            Nav-PadHold $padOf[$n] '0 32767 0 0 0 0' $logs 'match over' -InMatch -Seconds 330 -Behind $behind -Then "0 0 0 0 0 0 $fire pulse @34; 0 0 0 0 0 0 A,X @0.35; 0 0 0 0 0 0 @1.5; 0 0 0 0 0 0 $fire pulse" -After 43
+            Nav-PadHold $padOf[$n] '0 32767 0 0 0 0' $logs 'match over' -InMatch -Seconds 330 -Behind $behind -Then (Nav-Fire ($n -eq 1)) -After 43
         }
         . "$root\tools\ac4_match_check.ps1"
         $bad = @(Ac4-MatchResult $logs[0] $logs[1] -Minutes 6 -Pids $id[1], $id[2])

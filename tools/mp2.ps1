@@ -271,10 +271,9 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
             foreach ($n in 1, 2) {
                 $waits = $Shooter -and $Shooter -ne 'AB'[$n - 1]
                 if ($waits -and -not $Late) { Nav-PadHold $n '0 32767 0 0 0 0' @($logs.A, $logs.B) 'match over' -InMatch -Seconds 330 -Then '0 0 0 0 0 0' -After 43 -Behind $behind; continue }
-                $fire = if ($n -eq 1 -or $Shooter) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder' }
-                Nav-PadHold $n '0 32767 0 0 0 0' @($logs.A, $logs.B) 'match over' -InMatch -Seconds 330 -Behind $behind -Then "$(if ($waits) { "0 0 0 0 0 0 @$Late; " })0 0 0 0 0 0 $fire pulse @34; 0 0 0 0 0 0 A,X @0.35; 0 0 0 0 0 0 @1.5; 0 0 0 0 0 0 $fire pulse" -After 43
+                Nav-PadHold $n '0 32767 0 0 0 0' @($logs.A, $logs.B) 'match over' -InMatch -Seconds 330 -Behind $behind -Then (Nav-Fire ($n -eq 1 -or [bool]$Shooter) $(if ($waits) { $Late } else { 0 })) -After 43
             }
-            # (they walk until they stand in front of each other, 43 s, and fire there: A both weapons, B one (the shoulder buttons, as the test
+            # (they walk until they stand in front of each other, 43 s, and fire there: A both weapons, B one once both are hit (the shoulder buttons, as the test
             # save has them), so that two equal ACs do not destroy each other at once; after 34 s, when the ammunition is gone, A and X bring
             # out the other weapons. Until 2026-12-19 the triggers were held, which only boost: nobody fired, and the match ended when a pilot
             # had walked off the battlefield)

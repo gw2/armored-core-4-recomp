@@ -187,6 +187,14 @@ function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$
     if ($Behind) { $argv += '-Behind', "`"$($Behind -join '|')`"" }   # (the length of each log before this match, when it is not the first in them)
     Start-Process powershell -WindowStyle Hidden -ArgumentList $argv | Out-Null
 }
+# What a pilot of a test match fires, for Nav-PadHold's -Then, once they stand in front of each other: the strong one both weapons, the other the
+# machine gun, and the heavy weapon too until every pilot has lost AP. (Primal Armor takes nearly all of the machine gun's hits: until 2026-12-26 it
+# was luck whether the strong one lost any AP, and a match failed as "never hit".) Two who fire everything all along would destroy each other at once.
+# After 34 s, when the ammunition is gone, A and X bring out the other weapons. -Wait: stands there for so many seconds first.
+function Nav-Fire([bool]$Strong, [double]$Wait = 0) {
+    $fire = if ($Strong) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder,LeftShoulder*' }
+    return "$(if ($Wait) { "0 0 0 0 0 0 @$Wait; " })0 0 0 0 0 0 $fire pulse @34; 0 0 0 0 0 0 A,X @0.35; 0 0 0 0 0 0 @1.5; 0 0 0 0 0 0 $fire pulse"
+}
 # Whether the pads of the folder are really there. (Their slots.txt alone says nothing: pads ended by force leave it, and their numbers are given to another
 # test's pads: two copies then listened to one controller, 2026-12-25)
 function Nav-PadsAlive {

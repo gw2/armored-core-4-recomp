@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 231
+$Declared = 233
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -37,8 +37,8 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (46: cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, slots-3and4, slots-2and1, slots-online, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 46) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 46)
+Check 'with no switch every test is listed (48: cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, slots-3and4, slots-2and1, slots-online, slots-lan, slots-lan-3, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 48) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 48)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'),
                     @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-Fps', 'fps'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-DefaultServer', 'default-server'), @('-Draw', 'draw'), @('-Trade', 'trade'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
@@ -49,7 +49,7 @@ Check '-Cheats picks the matches with a cheating copy and the judging alone' ($l
 $l = @(Run-List @('-TeamMatch'))
 Check '-TeamMatch plays SYSTEM LINK with three copies and with four, and ONLINE with three, four, and four in a TEAM MATCH 8' ($l.Count -eq 5 -and @($l -match '-Online -Server acmp\.duckdns\.org|-Online -Rules 8 -Server acmp\.duckdns\.org').Count -eq 3 -and $l[0] -match '^team-3\s.*-Players 3$' -and $l[1] -match '^team-4\s.*-Players 4$') ($l -join ' | ')
 $l = @(Run-List @('-Slots'))
-Check '-Slots plays SPLIT-SCREEN on controllers 3 and 4 and on 2 and 1, and ONLINE' ($l.Count -eq 3 -and $l[0] -match '^slots-3and4\s.*-First 3 -Second 4' -and $l[1] -match '^slots-2and1\s.*-First 2 -Second 1' -and $l[2] -match '^slots-online\s.*-Kind online -Server acmp\.duckdns\.org') ($l -join ' | ')
+Check '-Slots plays SPLIT-SCREEN on controllers 3 and 4 and on 2 and 1, ONLINE, and SYSTEM LINK twice' ($l.Count -eq 5 -and $l[0] -match '^slots-3and4\s.*-First 3 -Second 4' -and $l[1] -match '^slots-2and1\s.*-First 2 -Second 1' -and $l[2] -match '^slots-online\s.*-Kind online -Server acmp\.duckdns\.org' -and $l[3] -match '^slots-lan\s.*-Kind lan -First 4 -Second 2' -and $l[4] -match '^slots-lan-3\s.*-Kind lan -First 3 -Second 1') ($l -join ' | ')
 $l = @(Run-List @('-Online'))
 Check '-Online plays two copies by CUSTOM MATCH and by QUICK MATCH' ($l.Count -eq 2 -and $l[0] -match '^online\s' -and $l[1] -match '^quick\s.*-Quick') ($l -join ' | ')
 $l = @(Run-List @('-SkipIntro'))
@@ -86,6 +86,18 @@ Check 'Nav-Stop closes only test copies (a test folder or a test pad), never eve
 $hp = Get-Content "$root\tools\hold_pad.ps1" -Raw; $mt2 = Get-Content "$root\tools\mp_test.ps1" -Raw
 $rc = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tests\raise_clicked_check.ps1"); $rcCode = $LASTEXITCODE
 Check 'a clicked window that a test window covers comes to the front, and nothing takes the focus (tests\raise_clicked_check.ps1)' ($rcCode -eq 0) (($rc | Where-Object { $_ -match '^FAIL' }) -join '; ')
+# (the weaker pilot of a test match, with a made-up log: tools\pads_letgo.ps1 as Nav-PadHold starts it)
+$fd = "$root\work\run_tests_selftest\fire"; Remove-Item $fd -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $fd | Out-Null
+'1' | Set-Content "$fd\slots.txt"; [IO.File]::WriteAllText("$fd\a.log", "x state: top=0 focus=0`r`nx state: match AP 900 900`r`n")
+$plan = & powershell -NoProfile -ExecutionPolicy Bypass -Command ". '$root\tools\nav.ps1'; Nav-Fire `$false"
+$pl = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$root\tools\pads_letgo.ps1`"", '-Pad', '1', '-Seconds', '30', '-PadsDir', "`"$fd`"", '-Logs', "`"$fd\a.log`"", '-Pattern', '"match over"', '-State', '"0 1 0 0 0 0"', '-InMatch', '"state: top=.* focus=0\s*$"', '-Then', "`"$plan`"", '-After', '0'
+function Holds([string]$what) { $end = (Get-Date).AddSeconds(12); do { $now = "$(Get-Content "$fd\1.hold" -ErrorAction SilentlyContinue)".Trim(); if ($now -eq $what) { return $true }; Start-Sleep -Milliseconds 100 } while ((Get-Date) -lt $end); $script:held = $now; return $false }
+$both = Holds '0 0 0 0 0 0 RightShoulder,LeftShoulder pulse'
+[IO.File]::AppendAllText("$fd\a.log", "x state: match AP 900 850`r`n"); Start-Sleep -Milliseconds 1500; $still = Holds '0 0 0 0 0 0 RightShoulder,LeftShoulder pulse'
+Check 'the weaker pilot of a test match fires both weapons while a pilot has lost no AP' ($both -and $still) "holds '$held', plan '$plan'"
+[IO.File]::AppendAllText("$fd\a.log", "x state: match AP 890 850`r`n")
+Check 'and the machine gun alone once both have' (Holds '0 0 0 0 0 0 RightShoulder pulse') "holds '$held'"
+Stop-Process -Id $pl.Id -Force -ErrorAction SilentlyContinue
 Check 'hold_pad.ps1 refuses a pad with no number and writes it for --ac4_test_pad' ($hp -match '\$slot -lt 0' -and $hp -match 'padhold_slot\.txt')
 Check 'mp_test.ps1 uses the pads of pads.ps1 and ties its game to them' ($mt2 -match 'Nav-PadsStart 2' -and $mt2 -match '--ac4_test_pad=\$\(\$slots\[0\]\)' -and $mt2 -notmatch 'CreateXbox360Controller')
 Check 'the menu suite and the skip-intro test stop their pads in a finally' ($suiteText -match '(?s)\ntry \{.*\n\} finally \{ Pad2-Stop -NoBoot \| Out-Null; Nav-PadsStop \}' -and (Get-Content "$root\tools\skip_intro_test.ps1" -Raw) -match '(?s)\} finally \{.*?Nav-PadsStop')
