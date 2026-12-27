@@ -90,7 +90,7 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     $turn = Duel-Turn $deg
     # braced: walk, without boost, until it can move again (and without fire: another heavy shot would brace it again)
     $v = if ($here) { $here } else { "$dist $deg" }; if ($v -ne $view) { $view = $v; $viewAt = $now }
-    if ($walk -and $now -ge $walk) { $walk = $null; $viewAt = $now; $side = -$side }
+    if ($walk -and $now -ge $walk) { $walk = $null; $viewAt = $now; $side = -$side; $mark = $now; $markDist = $dist; $hitAt = $now }
     if (-not $walk -and (Duel-Braced ($now - $viewAt).TotalSeconds $moved)) { $walk = $now.AddSeconds(1.5); $aside = $null; Say "has not moved for 1 s at $dist m, $deg degrees: walk out of it" }
     # something is in the way: up and to one side for a moment, the other side the next time
     if ($aside -and -not $walk) { if ($now -lt $aside) { Hold (32767 * $side) 20000 $turn 255 0; continue }; $aside = $null; $side = -$side; $mark = $now; $markDist = $dist; $hitAt = $now }
