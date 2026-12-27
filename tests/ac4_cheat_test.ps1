@@ -52,7 +52,7 @@ foreach ($cheat in $Cheats) {
     try {
         foreach ($c in 'A', 'B') { Set-Content $said_in[$c] $(if ($c -eq $cheater) { $cheat } else { '' }) -Encoding ascii; $from[$c] = if ($up) { (Get-Item -LiteralPath $logs[$c]).Length } else { 0L } }
         $mp2 = @{ Online = $true; Server = $Server; Ready = $true; Fight = $true; Shooter = $(if ($cheat -in 'speed', 'blade') { $cheater } else { $honest }) }
-        if ($cheat -eq 'shield') { $mp2.Late = 20 }   # (seconds of the honest one's fire: more than twice what an AC has)
+        if ($cheat -eq 'shield') { $mp2.Late = 82000 }   # (what the honest one must have shot at it first: more than twice an AC's AP of 36892, from which missing damage is told: ac4\src\match_watch.cpp)
         if ($up) { $mp2.Next = $true } else { $mp2 += @{ ShortTime = $true; Exe = $exe; GameArgsA = @("--ac4_cheat=`"@$($said_in.A -replace '\\', '/')`""); GameArgsB = @("--ac4_cheat=`"@$($said_in.B -replace '\\', '/')`"") } }
         # (a build of its own is a new program to Windows, whose firewall asks about it once: the question is the user's to answer, also one about the other game. The round
         # waits for that, up to 15 minutes, with its copies left up, or the question would go with them, and is then played from its start)

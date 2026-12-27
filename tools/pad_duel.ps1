@@ -6,15 +6,15 @@
 # (For Answer's pilot, tools\pad_duel.ps1 there, with this game's controls. Until 2026-12-26 the pilots of a test match walked straight ahead for 43 s
 # and then fired ahead without turning: most shots went past.)
 #
-#   pad_duel.ps1 -Pad 1 -Log <this copy's log> -PadsDir <dir> [-Strong] [-Quiet] [-Wait 20] [-Behind <bytes>] [-Seconds 330]
+#   pad_duel.ps1 -Pad 1 -Log <this copy's log> -PadsDir <dir> [-Strong] [-Quiet] [-Wait 80000 -WaitLog <the other copy's log>] [-Behind <bytes>] [-Seconds 330]
 #     -Strong  fires both weapons all along. Without it: the machine gun, and the heavy weapon too only until every pilot has lost AP. (Primal Armor takes
 #              nearly all of the machine gun's hits. Two who fire everything all along would destroy each other at once, a draw.)
-#     -Quiet   never fires     -Wait  fires only so many seconds after it was in range for the first time
+#     -Quiet   never fires     -Wait  fires only once so much damage was shot at others' ACs, by the log -WaitLog (another copy's, from now on)
 #     -Near, -Far   metres: it goes on until nearer than Near, and again when farther than Far; it fires from Far on
 #     -Behind  how long the log was, in bytes, before this match (another one in the same log)
 # Buttons, as the test save has them: RB machine gun, LB heavy weapon, A and X bring out the other weapons (once the ammunition is gone), LT boost, RT quick boost.
 # What it does goes to <dir>\duel<Pad>.log.
-param([int]$Pad, [string]$Log, [string]$PadsDir, [switch]$Strong, [switch]$Quiet, [double]$Wait = 0, [int]$Near = 80, [int]$Far = 160, [long]$Behind = 0, [int]$Seconds = 330, [switch]$Library)
+param([int]$Pad, [string]$Log, [string]$PadsDir, [switch]$Strong, [switch]$Quiet, [double]$Wait = 0, [string]$WaitLog = '', [int]$Near = 80, [int]$Far = 160, [long]$Behind = 0, [int]$Seconds = 330, [switch]$Library)
 # How the right stick is held for an angle: the turn, 0 when the enemy is about straight ahead.
 function Duel-Turn([double]$deg) {
     $a = [math]::Abs($deg)
@@ -56,10 +56,11 @@ function Hold([int]$lx, [int]$ly, [int]$rx, [int]$lt, [int]$rt, [string]$fire = 
     $s = "$lx $ly $rx 0 $lt $rt$(if ($fire) { " $fire" })"
     if ($s -ne $script:held) { try { Set-Content $file $s -ErrorAction Stop; $script:held = $s } catch {} }   # (the pads' own program reads it now and then: the next look writes it)
 }
+$waited = 0.0; $waitPos = if ($Wait) { (Get-Item -LiteralPath $WaitLog).Length } else { 0L }
 $pos = $Behind; $dist = -1.0; $deg = 0.0; $rate = 0.0; $at = 0.0; $slot = -1; $seen = $null; $over = $false; $ap = @(); $full = $null; $hurt = @{}; $partners = @(); $blocked = $false; $here = ''; $view = ''; $viewAt = $null; $walk = $null
 $begun = $null; $inRange = $null; $closing = $true; $aside = $null; $side = 1; $mark = $null; $markDist = 0.0; $moved = $false
 $hitAp = ''; $hitAt = $null; $shotAt = $null; $swapAt = [datetime]::MinValue; $quickAt = [datetime]::MinValue
-Say "watching $Log from $Behind$(if ($Strong) { ', the strong one' })$(if ($Quiet) { ', never fires' })$(if ($Wait) { ", fires after $Wait s" })"
+Say "watching $Log from $Behind$(if ($Strong) { ', the strong one' })$(if ($Quiet) { ', never fires' })$(if ($Wait) { ", fires after $Wait damage in $WaitLog" })"
 # It ends too when the pads it was started for are gone (their slots.txt is another one or none): it would press through the menus of the next copies.
 $pads = Join-Path $PadsDir 'slots.txt'; $padsAt = (Get-Item $pads -ErrorAction SilentlyContinue).LastWriteTimeUtc
 for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over; Start-Sleep -Milliseconds 80) {
@@ -93,6 +94,15 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
         $pos += $whole
     } catch {}
     if ($over) { break }
+    if ($waited -lt $Wait) {
+        try {
+            $s = [IO.File]::Open($WaitLog, 'Open', 'Read', 'ReadWrite,Delete')
+            try { [void]$s.Seek($waitPos, 'Begin'); $t = New-Object byte[] ($s.Length - $waitPos); $n = $s.Read($t, 0, $t.Length) } finally { $s.Close() }
+            $whole = if ($n) { [Array]::LastIndexOf($t, [byte]10, $n - 1) + 1 } else { 0 }; $waitPos += $whole
+            foreach ($h in [regex]::Matches([Text.Encoding]::UTF8.GetString($t, 0, $whole), 'state: hit the pilot at \d+ for (\d+)')) { $waited += [double]$h.Groups[1].Value }
+        } catch {}
+        if ($waited -ge $Wait) { Say "$waited damage was shot: fires from now on" }
+    }
     if (-not $seen -or ($now - $seen).TotalSeconds -gt 1.5) { Hold 0 0 0 0 0; continue }   # (no battle now, or this pilot is down)
     if (-not $begun) { $begun = $now; $mark = $now; $markDist = $dist; Say "the battle has begun: $dist m, $deg degrees" }
     $turn = Duel-Turn $deg
@@ -113,7 +123,7 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     $shoot = Duel-Aimed $deg $dist $Far
     if ($shoot -and -not $inRange) { $inRange = $now; Say "in range $([int]($now - $begun).TotalSeconds) s after the start: $dist m, $deg degrees" }
     if ([bool]$step -ne $blocked) { $blocked = [bool]$step; Say $(if ($blocked) { "a partner is in the line of fire: $(@($partners | ForEach-Object { "$($_[0]) m, $($_[1]) degrees" }) -join '; ')" } else { 'the line is free' }) }
-    $shoot = $shoot -and -not $step -and -not $Quiet -and ($now - $inRange).TotalSeconds -ge $Wait
+    $shoot = $shoot -and -not $step -and -not $Quiet -and $waited -ge $Wait
     if ($shoot) {
         # (the shots do nothing: a wall or a hill is between)
         $has = "$slot $($ap[$slot])"; if ($has -ne $hitAp -or -not $hitAt) { $hitAp = $has; $hitAt = $now }

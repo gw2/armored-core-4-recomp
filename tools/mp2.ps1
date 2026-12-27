@@ -13,7 +13,7 @@
 #   ... -ShortTime     the host sets TIME in the lobby to the shortest, 3 MIN (from 5), for a match that is to run out
 #   ... -Mouse         with the mouse, for tests of the mouse: each copy's own (--ac4_test_input), never the person's pointer
 #   ... -Exe <ac4.exe> [-GameArgsA <options>] [-GameArgsB <options>]   another build of the game for both copies, and options for one alone (the damaged-data and cheat tests)
-#   ... -Shooter A|B   (with -Fight) only this one fires, with both weapons; the other flies there too but does not fire (-Late <seconds>: and fires too, that much later)
+#   ... -Shooter A|B   (with -Fight) only this one fires, with both weapons; the other flies there too but does not fire (-Late <damage>: and fires too, once so much was shot at it, by the other's log)
 #   mp2.ps1 -Next -Online -Ready -Fight    another match of the two copies that are up, in the room they are in (the results are behind them)
 # Each copy has a virtual controller of its own.
 # Logs: A ac4\run.log, B %USERPROFILE%\ac4_prof_b\b.log. The windows are 1152x648 (game area), side by side in the test layout's row (tools\nav.ps1), and need not be in front.
@@ -270,7 +270,7 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         if ($Fight) {   # (from now tools\pad_duel.ps1 flies each copy: it turns to the other pilot, goes near and fires, until the match is over)
             foreach ($n in 1, 2) {
                 $waits = $Shooter -and $Shooter -ne 'AB'[$n - 1]
-                Nav-Duel $n $logs["$('AB'[$n - 1])"] ($n -eq 1 -or [bool]$Shooter) -Quiet:($waits -and -not $Late) -Wait $(if ($waits) { $Late } else { 0 }) -Behind $behind[$n - 1]
+                Nav-Duel $n $logs["$('AB'[$n - 1])"] ($n -eq 1 -or [bool]$Shooter) -Quiet:($waits -and -not $Late) -Wait $(if ($waits) { $Late } else { 0 }) -Behind $behind[$n - 1] -WaitLog $logs["$('BA'[$n - 1])"]
             }
             # (A fires both weapons, B one once both are hit (the shoulder buttons, as the test save has them), so that two equal ACs do not destroy
             # each other at once)

@@ -186,11 +186,11 @@ function Nav-PadHold([int]$Pad, [string]$State, [string[]]$Logs = @(), [string]$
     Start-Process powershell -WindowStyle Hidden -ArgumentList $argv | Out-Null
 }
 # Flies one pad's AC in a match until it is over: tools\pad_duel.ps1, a program of its own, turns to the nearest enemy, boosts in and fires, by the copy's log.
-# -Strong: with both weapons all along (one pilot, or one team, should be: see there). -Quiet: never fires. -Wait: only so many seconds after it is in range.
+# -Strong: with both weapons all along (one pilot, or one team, should be: see there). -Quiet: never fires. -Wait: only once so much damage was shot at others' ACs by the log -WaitLog.
 # -Behind: how long the log was before this match, when it is not the first in it.
-function Nav-Duel([int]$Pad, [string]$Log, [bool]$Strong, [switch]$Quiet, [double]$Wait = 0, [long]$Behind = 0) {
+function Nav-Duel([int]$Pad, [string]$Log, [bool]$Strong, [switch]$Quiet, [double]$Wait = 0, [long]$Behind = 0, [string]$WaitLog = '') {
     Start-Process powershell -WindowStyle Hidden -ArgumentList (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\pad_duel.ps1`"", '-Pad', "$Pad", '-PadsDir', "`"$script:PadsDir`"",
-        '-Log', "`"$Log`"", '-Wait', "$Wait", '-Behind', "$Behind") + $(if ($Strong) { '-Strong' }) + $(if ($Quiet) { '-Quiet' })) | Out-Null
+        '-Log', "`"$Log`"", '-Wait', "$Wait", '-Behind', "$Behind") + $(if ($Strong) { '-Strong' }) + $(if ($Quiet) { '-Quiet' }) + $(if ($Wait) { '-WaitLog', "`"$WaitLog`"" })) | Out-Null
 }
 # Whether the pads of the folder are really there. (Their slots.txt alone says nothing: pads ended by force leave it, and their numbers are given to another
 # test's pads: two copies then listened to one controller, 2026-12-25)
