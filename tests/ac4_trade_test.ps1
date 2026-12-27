@@ -1,8 +1,8 @@
 # ONLINE > TRADE between two copies, through the real menus and the matchmaking server: copy 1 opens a trade and waits in the game's trade
 # screen, copy 2 finds it in TRADE's list and joins it. Each offers a schematic, both press OK, and each copy must have saved what the other
 # offered (its log counts the pilot's schematics and images before and after). Then a match's lobby: TRADE there, the other pilot chosen, the
-# invitation accepted, a second schematic each, and both are back in the lobby, still in the match. The port copy 1 hosts on (5003) is taken by
-# this test all along: the trade and the match have to be on a free port, by themselves, and the other copy has to come in all the same.
+# invitation accepted, a second schematic each, and both are back in the lobby, still in the match. The port copy 1 hosts on is taken by
+# this test all along (one of its own, not the usual 5003, which the match beside it may host on and leave at any time): the trade and the match have to be on a free port, by themselves, and the other copy has to come in all the same.
 #
 #   powershell -File tools\run_tests.ps1 -Trade        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
@@ -52,11 +52,10 @@ function On-List([string]$version) {
 # TRADE pressed on the ONLINE menu, the form filled in: TRADE's list is there.
 function Open-Trades([int]$n) { Use-Copy $n $id[$n]; Go '1B6E'; Ac4-Form 'connect' $Server | Out-Host; if (-not (Ac4-WaitLog 'matchmaking: \d+ trades listed' 20)) { throw "copy ${n}: no list of trades ($(Ac4-Overlay))" }; Start-Sleep -Milliseconds 1200 }
 # Takes a UDP port, as another program on this PC would, before a copy hosts on it: with a server set the game has to host on a free one by itself.
-# (one that is taken already, by another test's copy, does as well)
 function Take-Port([int]$port) {
     $s = New-Object Net.Sockets.Socket ([Net.Sockets.AddressFamily]::InterNetwork), ([Net.Sockets.SocketType]::Dgram), ([Net.Sockets.ProtocolType]::Udp)
     $s.ExclusiveAddressUse = $true
-    try { $s.Bind((New-Object Net.IPEndPoint ([Net.IPAddress]::Any), $port)); "  port $port is taken by this test" | Write-Host } catch { "  port $port is taken already: $_" | Write-Host }
+    $s.Bind((New-Object Net.IPEndPoint ([Net.IPAddress]::Any), $port)); "  port $port is taken by this test" | Write-Host
     $s
 }
 # Copy 1 hosts on another port than the taken one: what the game wrote of it since line $from of its log.
@@ -91,7 +90,9 @@ function Trade-Schematics([int]$k) {
     Start-Sleep -Seconds 3
     foreach ($n in $all) { Use-Copy $n $id[$n]; Nav-Shot "trade\6_after$n$k" | Out-Null; "  copy $n after the trade: highlight on $(Ac4-Focus)" }
 }
+$port = 5040 + $PairNo; $form = "$env:USERPROFILE\ac4_team_online\$($team[1])\online.txt"; $was = if (Test-Path $form) { [IO.File]::ReadAllText($form) }   # (what the host form keeps: the port, the server)
 try {
+    New-Item -ItemType Directory -Force (Split-Path $form) | Out-Null; Set-Content $form "port=$port`nserver=$Server" -Encoding ascii
     $slots = @(Nav-PadsStart 2)
     foreach ($n in $all) {
         $dir = Nav-TestData -Copy "trade$n"; Remove-Item (Log-Of $n) -ErrorAction SilentlyContinue
@@ -115,7 +116,6 @@ try {
     Result 'both copies reach the ONLINE menu' (-not @($run | Where-Object { -not $_.HasExited -or $_.ExitCode }).Count)
 
     # --- copy 1 opens a trade ---
-    $said = Get-Content "$env:USERPROFILE\ac4_team_online\$($team[1])\online.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^port=\d+$' }; $port = if ($said) { [int]($said -replace '^port=', '') } else { 5003 }
     $taken = Take-Port $port; $from = @(Get-Content (Log-Of 1)).Count
     Open-Trades 1
     Nav-Keys 'space'
@@ -177,6 +177,7 @@ try {
     if ($taken) { $taken.Close() }
     Room-Done
     foreach ($n in $all) { if ($id[$n]) { Stop-Process -Id $id[$n] -Force -ErrorAction SilentlyContinue }; Copy-Item (Log-Of $n) "$work\copy$n.log" -ErrorAction SilentlyContinue }
+    if ($null -ne $was) { [IO.File]::WriteAllText($form, $was) } else { Remove-Item $form -ErrorAction SilentlyContinue }   # (the copies are gone and write it no more)
     Nav-PadsStop
 }
 if ($script:results -ne $Declared) { "this run gave $($script:results) results, but the script declares $Declared"; exit 1000 }
