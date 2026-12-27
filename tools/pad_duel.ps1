@@ -1,7 +1,8 @@
 # Flies one test copy's AC in a match until the match is over, as a player does with the picture: it turns to the nearest enemy, boosts in and fires,
 # through the copy's own test controller (tools\pads.ps1, its .hold file). Started by Nav-Duel (tools\nav.ps1). What the picture would show comes from
 # the copy's log (ac4_log_state, ac4\src\ac4_online.cpp): "state: sight <metres> <degrees> <slot>", five times a second, the nearest enemy's distance (never
-# a partner's), how far to the right (or left, negative) of straight ahead they are, and which pilot of the AP line it is; and "state: match AP <own> <others>".
+# a partner's), how far to the right (or left, negative) of straight ahead they are, and which pilot of the AP line it is, then the same of each partner; and
+# "state: match AP <own> <others>".
 # (For Answer's pilot, tools\pad_duel.ps1 there, with this game's controls. Until 2026-12-26 the pilots of a test match walked straight ahead for 43 s
 # and then fired ahead without turning: most shots went past.)
 #
@@ -28,6 +29,12 @@ function Duel-Go([double]$deg, [double]$dist, [double]$rate, [bool]$closing, [in
     if ($dist -lt $near / 2) { return -32767 }
     return 0
 }
+# Whether a partner is where the shots go ($partners: metres and degrees of each): -1 or 1, the side to step to for a free line, else 0. (Shots hit partners
+# too: two of a team who stood in each other's line destroyed each other, 2026-12-26.)
+function Duel-Clear($partners, [double]$dist) {
+    foreach ($p in @($partners)) { if ($p -and $p[0] -lt $dist + 60 -and [math]::Abs($p[1]) -le [math]::Min(60, 6 + 1200 / [math]::Max(1, $p[0]))) { if ($p[1] -ge 0) { return -1 } else { return 1 } } }
+    return 0
+}
 if ($Library) { return }
 $file = Join-Path $PadsDir "$Pad.hold"; $said = Join-Path $PadsDir "duel$Pad.log"
 function Say([string]$t) { Add-Content $said "$(Get-Date -Format HH:mm:ss.fff) $t" -ErrorAction SilentlyContinue }
@@ -36,7 +43,7 @@ function Hold([int]$lx, [int]$ly, [int]$rx, [int]$lt, [int]$rt, [string]$fire = 
     $s = "$lx $ly $rx 0 $lt $rt$(if ($fire) { " $fire" })"
     if ($s -ne $script:held) { try { Set-Content $file $s -ErrorAction Stop; $script:held = $s } catch {} }   # (the pads' own program reads it now and then: the next look writes it)
 }
-$pos = $Behind; $dist = -1.0; $deg = 0.0; $rate = 0.0; $at = 0.0; $slot = -1; $seen = $null; $over = $false; $ap = @(); $full = $null; $hurt = @{}
+$pos = $Behind; $dist = -1.0; $deg = 0.0; $rate = 0.0; $at = 0.0; $slot = -1; $seen = $null; $over = $false; $ap = @(); $full = $null; $hurt = @{}; $partners = @(); $blocked = $false
 $begun = $null; $inRange = $null; $closing = $true; $aside = $null; $side = 1; $mark = $null; $markDist = 0.0; $moved = $false
 $hitAp = ''; $hitAt = $null; $shotAt = $null; $swapAt = [datetime]::MinValue; $quickAt = [datetime]::MinValue
 Say "watching $Log from $Behind$(if ($Strong) { ', the strong one' })$(if ($Quiet) { ', never fires' })$(if ($Wait) { ", fires after $Wait s" })"
@@ -55,9 +62,10 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
         } finally { $s.Close() }
         $whole = if ($n) { [Array]::LastIndexOf($buf, [byte]10, $n - 1) + 1 } else { 0 }
         foreach ($l in ([Text.Encoding]::UTF8.GetString($buf, 0, $whole) -split "`n")) {
-            if ($l -match '^\S+ (\d+):(\d+):([\d.]+)\].*state: sight (\d+) (-?\d+) (\d+)') {
-                $t = 3600 * [int]$Matches[1] + 60 * [int]$Matches[2] + [double]$Matches[3]; $d = [double]$Matches[4]; $deg = [double]$Matches[5]; $seen = $now
-                if ([int]$Matches[6] -ne $slot) { $slot = [int]$Matches[6]; $dist = -1.0; $rate = 0.0; Say "enemy: pilot $slot, $d m, $deg degrees" }
+            if ($l -match '^\S+ (\d+):(\d+):([\d.]+)\].*state: sight (\d+) (-?\d+) (\d+)((?: partner \d+ -?\d+)*)') {
+                $t = 3600 * [int]$Matches[1] + 60 * [int]$Matches[2] + [double]$Matches[3]; $d = [double]$Matches[4]; $deg = [double]$Matches[5]; $seen = $now; $who = [int]$Matches[6]
+                $partners = @([regex]::Matches($Matches[7], 'partner (\d+) (-?\d+)') | ForEach-Object { , @([double]$_.Groups[1].Value, [double]$_.Groups[2].Value) })
+                if ($who -ne $slot) { $slot = $who; $dist = -1.0; $rate = 0.0; Say "enemy: pilot $slot, $d m, $deg degrees" }
                 if ($dist -ge 0 -and $t -gt $at) { $rate = 0.5 * $rate + 0.5 * ($dist - $d) / ($t - $at) }   # (how fast they come nearer, m/s)
                 $dist = $d; $at = $t
             }
@@ -85,7 +93,9 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     } else { $mark = $now; $markDist = $dist }
     $shoot = $dist -le $Far -and [math]::Abs($deg) -le [math]::Min(12, [math]::Max(4, 600 / [math]::Max(1, $dist)))   # (near enough to the middle to hit an AC)
     if ($shoot -and -not $inRange) { $inRange = $now; Say "in range $([int]($now - $begun).TotalSeconds) s after the start: $dist m, $deg degrees" }
-    $shoot = $shoot -and -not $Quiet -and ($now - $inRange).TotalSeconds -ge $Wait
+    $step = if ($dist -le $Far + 60) { Duel-Clear $partners $dist } else { 0 }
+    if ([bool]$step -ne $blocked) { $blocked = [bool]$step; Say $(if ($blocked) { "a partner is in the line of fire: $(@($partners | ForEach-Object { "$($_[0]) m, $($_[1]) degrees" }) -join '; ')" } else { 'the line is free' }) }
+    $shoot = $shoot -and -not $step -and -not $Quiet -and ($now - $inRange).TotalSeconds -ge $Wait
     if ($shoot) {
         # (the shots do nothing: a wall or a hill is between)
         $has = "$slot $($ap[$slot])"; if ($has -ne $hitAp -or -not $hitAt) { $hitAp = $has; $hitAt = $now }
@@ -100,7 +110,7 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     # (on the way in: boost, let go two seconds of five for the energy, and a quick boost now and then on a long way)
     $far_off = $go -gt 0 -and $dist -gt $Near + 40
     $quick = $far_off -and $dist -gt 350 -and [math]::Abs($deg) -le 15 -and ($now - $quickAt).TotalSeconds -ge 2; if ($quick) { $quickAt = $now }
-    Hold 0 $go $turn $(if ($far_off -and $now.Second % 5 -lt 3) { 255 } else { 0 }) $(if ($quick) { 255 } else { 0 }) $fire
+    Hold (32767 * $step) $go $turn $(if ($step -or ($far_off -and $now.Second % 5 -lt 3)) { 255 } else { 0 }) $(if ($quick) { 255 } else { 0 }) $fire
 }
 for ($i = 0; $i -lt 20; $i++) { try { Set-Content $file '0 0 0 0 0 0' -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 100 } }
 Say "ended$(if ($over) { ': the match is over' }), AP $($ap -join ' / ')"

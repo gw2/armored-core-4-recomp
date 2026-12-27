@@ -1260,10 +1260,10 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
 // By it the host also knows that a match is being played, and with how many pilots.
 // Every change is told, at most twice a second and always the last two, before a pilot is down and then: "state: match AP <slot 0> <slot 1>". The tests see by it that shots
 // decided the match, on both copies, and not a pilot who left the battlefield. Only read, and only with the setting.
-// And five times a second what tools\pad_duel.ps1 flies by, as in For Answer: "state: sight <metres> <degrees> <slot>", where the nearest enemy still
+// And five times a second what tools\pad_duel.ps1 flies by, as in For Answer: "state: sight <metres> <degrees> <slot>[ partner <metres> <degrees>]...", where the nearest enemy still
 // flying is for this copy's own pilot (slot 0), degrees to the right of straight ahead. An AC's matrix (virtual method +56) has its axes at +0 (left),
 // +16 (up) and +32 (backward) and its place at +48. The match's judge is at +0xC0, with each slot's team (1 or 2) in the bytes at +0xDC (it decides
-// a team match by them: sub_82358F70): a partner is no enemy.
+// a team match by them: sub_82358F70): a partner is no enemy, and shots hit partners too, so it says where they are.
 static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::vector<int32_t>& left) {
   static std::chrono::steady_clock::time_point s_told{};
   const auto now = std::chrono::steady_clock::now();
@@ -1284,16 +1284,22 @@ static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::
   const auto me = matrix_of(0);
   uint32_t enemy = 0;
   float nearest = 0.0f, degrees = 0.0f;
+  std::string partners;
   for (uint32_t i = 1; i < left.size(); ++i) {
-    if (left[i] <= 0 || (left.size() > 2 && base[scene + kTeams + i] == base[scene + kTeams])) continue;
+    if (left[i] <= 0) continue;
     const auto them = matrix_of(i);
     const float dx = them[12] - me[12], dz = them[14] - me[14], away = std::hypot(dx, dz);
+    const float right = std::atan2(-(dx * me[0] + dz * me[2]), -(dx * me[8] + dz * me[10])) * 57.29578f;
+    if (left.size() > 2 && base[scene + kTeams + i] == base[scene + kTeams]) {
+      partners += fmt::format(" partner {:.0f} {:.0f}", away, right);
+      continue;
+    }
     if (enemy && away >= nearest) continue;
     enemy = i;
     nearest = away;
-    degrees = std::atan2(-(dx * me[0] + dz * me[2]), -(dx * me[8] + dz * me[10])) * 57.29578f;
+    degrees = right;
   }
-  if (enemy) REXLOG_INFO("[ac4] state: sight {:.0f} {:.0f} {}", nearest, degrees, enemy);
+  if (enemy) REXLOG_INFO("[ac4] state: sight {:.0f} {:.0f} {}{}", nearest, degrees, enemy, partners);
 }
 
 REX_EXTERN(__imp__sub_824BED28);
