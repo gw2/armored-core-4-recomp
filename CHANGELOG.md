@@ -18,7 +18,9 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   the second's, whichever controllers they had pressed START on.
 - SYSTEM LINK and ONLINE for a player who started with controller 2, 3 or 4: the network now has a name and an ID for them, and the ONLINE forms
   listen to their controller. Before, both were there for the first controller only.
-- Test: `slots-3and4`, `slots-2and1` and `slots-online` (new). Not run yet.
+- Test: `slots-3and4`, `slots-2and1` and `slots-online` (new; the last against the real server). Passed 2026-12-26, as did `menus: SPLIT-SCREEN`,
+  `online`, `quick`, `lan` and the self-test. SYSTEM LINK itself was only played with the first controller.
+- Tests: the menu suite can run beside a match. Each start of it deleted the match's log, and failed while the match had it open.
 
 ## Not released yet (branch match-ping)
 

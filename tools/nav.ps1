@@ -287,7 +287,10 @@ function Nav-GameArgs([int]$n) {
 function Nav-Launch([string[]]$GameArgs = @()) {
     Nav-Stop
     Start-Sleep -Milliseconds 500
-    Clear-OldLog "$script:Root\$script:Game\run.log"
+    # (only by a launch that writes it: a copy with a log of its own left it alone only when nobody had it open, and beside a match, whose first
+    # copy writes it, every start of the menu suite failed here)
+    $own = "$script:Root\$script:Game\run.log"; $to = "$(@($GameArgs | Where-Object { $_ -like '--log_file=*' }) | Select-Object -Last 1)" -replace '^[^=]*=', '' -replace '"', '' -replace '/', '\'
+    if ($to -eq $own -or (-not $to -and -not $env:NAV_COPY -and -not $env:NAV_LOG)) { Clear-OldLog $own }
     # (--ac4_test_saved_games: a folder instead of Windows' Saved Games, tests\ac4_startup_test.ps1: the copy's data and settings are in it)
     if (-not @($GameArgs | Where-Object { $_ -like '--user_data_root=*' -or $_ -like '--ac4_test_saved_games=*' }).Count) {
         # (NAV_KEEP_DATA: a planned restart inside a case, an option kept after a restart: the copy's folder as the last launch left it)

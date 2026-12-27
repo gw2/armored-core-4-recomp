@@ -471,7 +471,7 @@ function Boot {
         $script:launches++
         $r = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\menu_test.ps1" -Tag suite -KeepRunning -GameArgs (($gameArgs + ' ' + $script:gameArgsPads + ' --ac4_log_pad=true') -replace ' ', ',') 2>&1 | Out-String
         Start-Sleep -Milliseconds 800
-        if (-not (Nav-Game)) { continue }
+        if (-not (Nav-Game)) { Say "    (the game is not there after its start: $(("$r" -replace '\s+', ' ').Trim()))"; continue }
         $end = (Get-Date).AddSeconds(25)
         while ((Get-Date) -lt $end -and (Last-Buttons) -notmatch '(^|\s)BC2@') { Start-Sleep -Milliseconds 500 }
         # (this script's pad is plugged in now, not at its first press: the game takes a moment to notice a new pad, and that press was lost)

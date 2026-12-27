@@ -106,7 +106,7 @@ try {
         if (-not (Ac4-WaitFocus @('1C2A') 15)) { throw "not on the setup page after the loads (highlight on $(Ac4-Focus))" }
         Start-Sleep -Seconds 1; $env:NAV_PAD = "$First"
         Go '1C2E' @('1C34', '1C35'); if (-not (Ac4-FocusTo '1C35')) { throw "PLAYER 02 was not reached (highlight on $(Ac4-Focus))" }
-        $env:NAV_PAD = "$Second"; Nav-Keys 'space'; $up = Ac4-WaitFocus @('2328') 15; Start-Sleep -Milliseconds 1500; $at = Ac4-Focus
+        $env:NAV_PAD = "$Second"; Nav-Keys 'space'; $up = Ac4-WaitFocus @('2328', '2329') 15; Start-Sleep -Milliseconds 1500; $at = Ac4-Focus
         Nav-Keys 'backspace'; $back = Ac4-WaitFocus @('1C2A', '1C2E', '1C34', '1C35') 10
         Result "SYSTEM, PLAYER 02 opens and closes with controller $Second" ($up -and $back) "highlight on $at, then on $(Ac4-Focus)"
         # --- a match
@@ -117,12 +117,14 @@ try {
         if (-not $plays) { throw 'no match' }
         Start-Sleep -Seconds 12   # (the countdown takes no START)
         $env:NAV_PAD = "$Second"; Nav-Keys 'enter'; Start-Sleep -Seconds 2   # (the second player pauses it, and ends it)
-        $end = (Get-Date).AddSeconds(60); while ((Ac4-Focus) -ne '1C2A' -and (Get-Date) -lt $end) { if ((Ac4-Focus) -notin '', '0') { Nav-Keys 'space' }; Start-Sleep -Milliseconds 1500 }
+        $paused = $false   # (the question starts on CANCEL)
+        $end = (Get-Date).AddSeconds(60); while ((Ac4-Focus) -ne '1C2A' -and (Get-Date) -lt $end) { if ((Ac4-Focus) -in '2', '7') { Nav-Keys 'left'; Start-Sleep -Milliseconds 500 }; if ((Ac4-Focus) -in '1', '6') { $paused = $true; Nav-Keys 'space' }; Start-Sleep -Milliseconds 1500 }
         $crash = -not (Get-Process -Id $id[1] -ErrorAction SilentlyContinue) -or (Lines-Of 1 '\[ac4\] crash:').Count
-        Result 'the second player''s START pauses it, it is ended there, and the setup page is back' ((Ac4-Focus) -eq '1C2A' -and -not $crash) "highlight on $(Ac4-Focus), crashed: $crash"
+        Result 'the second player''s START pauses it, it is ended there, and the setup page is back' ((Ac4-Focus) -eq '1C2A' -and $paused -and -not $crash) "highlight on $(Ac4-Focus), crashed: $crash"
     } else {
-        $pad = @{}; foreach ($c in $copies) { $pad[$c.N] = $c.Base + $c.Players[0] }
-        $on = { param($n) Use-Copy $n $id[$n] $pad[$n] }
+        # (not $pad: the pads' own scripts have a variable of that name)
+        $padOf = @{}; foreach ($c in $copies) { $padOf[$c.N] = $c.Base + $c.Players[0] }
+        $on = { param($n) Use-Copy $n $id[$n] $padOf[$n] }
         foreach ($n in 1, 2) { . $on $n; Go '1B58' @('1B6C', '1B6D'); Go '1B6D' @('1B7A', '1B76', '1B77') }
         . $on 1; Go '1B77'; Ac4-Form 'host' $Server; if (-not (Ac4-WaitFocus @('1B81', '1B84') 30)) { throw "copy 1: after the form the highlight is on $(Ac4-Focus)" }
         Go '1B84' @('1B8A') 30; if (-not (Ac4-WaitLog 'matchmaking: listed as' 20)) { throw 'copy 1: the match did not come on the server''s list' }
@@ -145,7 +147,7 @@ try {
         $logs = @((Log-Of 1), (Log-Of 2))
         foreach ($n in 1, 2) {
             $fire = if ($n -eq 1) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder' }
-            Nav-PadHold $pad[$n] '0 32767 0 0 0 0' $logs 'match over' -InMatch -Seconds 330 -Behind $behind -Then "0 0 0 0 0 0 $fire pulse @34; 0 0 0 0 0 0 A,X @0.35; 0 0 0 0 0 0 @1.5; 0 0 0 0 0 0 $fire pulse" -After 43
+            Nav-PadHold $padOf[$n] '0 32767 0 0 0 0' $logs 'match over' -InMatch -Seconds 330 -Behind $behind -Then "0 0 0 0 0 0 $fire pulse @34; 0 0 0 0 0 0 A,X @0.35; 0 0 0 0 0 0 @1.5; 0 0 0 0 0 0 $fire pulse" -After 43
         }
         . "$root\tools\ac4_match_check.ps1"
         $bad = @(Ac4-MatchResult $logs[0] $logs[1] -Minutes 6 -Pids $id[1], $id[2])
