@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 241
+$Declared = 243
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -177,6 +177,10 @@ Check 'a winner who was never hit fails' (@(Ac4-JudgeFight @{ Mine = 36892, 3689
 Check 'a copy whose log has no AP fails' (@(Ac4-JudgeFight $shotA @{ Mine = @(); Other = @() }).Count -ge 2)
 Check 'both pilots destroyed fails' (@(Ac4-JudgeFight @{ Mine = 36892, 9000, 0; Other = 36892, 8290, 0 } $shotB | Where-Object { $_ -match '2 pilots' }).Count -eq 1)
 Set-Content $mlog '[x] [ac4] state: match AP 100 90', '[x] [ac4] state: match AP 80 70', '[x] [ac4] match over (SYSTEM LINK or split screen: nothing reported): slot 1 of 2: loss, AP 0, 0 destroyed, 90 s'; $map = Ac4-ReadAp $mlog; Remove-Item $mlog
+$jl = @(1..4 | ForEach-Object { "$env:TEMP\ac4_judge_selftest$_.log" })
+function Judged([string[]]$ends) { for ($i = 0; $i -lt 4; $i++) { $o, $ap = $ends[$i] -split ' ', 2; Set-Content $jl[$i] "[x] [ac4] state: match AP $ap", "[x] [ac4] online: match over: slot 0 of 4: $o, AP $(($ap -split ' ')[0]), 0 destroyed, 180 s" }; $r = @(Ac4-JudgeShotDown $jl); Remove-Item $jl; return $r }
+Check 'a team match whose losers were all shot down is one' (-not @(Judged @('win 900 0 0 0', 'loss 0 900 0 0', 'win 0 900 0 0', 'loss 0 900 0 0')).Count)
+Check 'a team match that ran out the clock with a loser still flying fails, by every copy''s log' (@(Judged @('win 900 0 0 700', 'loss 0 900 0 700', 'win 0 900 0 700', 'loss 700 900 0 0') | Where-Object { $_ -match 'copy 4 with AP 700' }).Count -eq 4)
 Check 'the AP lines are read for the own slot' ("$($map.Mine)" -eq '90 70' -and "$($map.Other)" -eq '100 80')
 Set-Content $mlog '[x] [ac4] state: match AP 100 90', '[x] [ac4] state: match AP 80 0', '[x] [ac4] state: match AP 40 0', '[x] [ac4] state: match AP 0 0'; $map = Ac4-ReadAp $mlog; Remove-Item $mlog
 Check 'the AP lines end when a pilot is down: what still hits the winner afterwards does not count' ("$($map.Mine)" -eq '100 80' -and "$($map.Other)" -eq '90 0')

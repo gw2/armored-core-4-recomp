@@ -8,6 +8,8 @@
 #   Ac4-ReadAp $log         the AP lines of one copy's match: @{ Mine; Other }, lists, the first to the last
 #   Ac4-JudgeFight $a $b    what is wrong with the fight by both copies' AP lines: both pilots hit, and one shot down step by step (a pilot who
 #                           walks off the battlefield goes from the AP they have to 0 at once; every match until 2026-12-19 ended so)
+#   Ac4-JudgeShotDown $l    what is wrong with a match of any number of pilots by all its copies' logs: every pilot who lost was shot down. (A match that
+#                           ran out the clock has a winner too, the team with more AP: one passed the team test on 2026-12-26)
 #   Ac4-JudgeWatch $log 'A' what is wrong with the cheat detection's word about the other pilots, who are honest
 #   Ac4-JudgeResults $a $b  what is wrong with two results (no game: tests\run_tests_selftest.ps1 tries it)
 # The game's line (ac4\src\ac4_online.cpp): "match over...: slot 0 of 2: win, AP 31692, 1 destroyed, 142 s", ONLINE always, SYSTEM LINK with
@@ -56,6 +58,21 @@ function Ac4-JudgeFight($A, $B) {
             }
         }
         if ($down -ne 1) { "$down pilots were destroyed by $($c[0])'s log, not 1" }
+    }
+}
+function Ac4-JudgeShotDown([string[]]$Logs) {   # (the logs of all copies, in the order of the copies: a copy's AP line has its own pilot at its slot, the others in their order)
+    $res = @(foreach ($l in $Logs) { $r = Select-String -LiteralPath $l -Pattern 'match over.*: slot (\d+) of (\d+): (win|loss|draw), AP (\d+), \d+ destroyed, (\d+) s' -ErrorAction SilentlyContinue | Select-Object -Last 1; if ($r) { , $r.Matches[0].Groups } else { , $null } })
+    if (@($res | Where-Object { $_ }).Count -ne $Logs.Count) { 'not every copy has a match result'; return }
+    $lost = @(0..($Logs.Count - 1) | Where-Object { $res[$_][3].Value -ne 'win' })
+    for ($n = 0; $n -lt $Logs.Count; $n++) {
+        $line = Select-String -LiteralPath $Logs[$n] -Pattern 'state: match AP((?: -?\d+)+)' -ErrorAction SilentlyContinue | Select-Object -Last 1
+        if (-not $line) { "copy $($n + 1) has no AP of the match"; continue }
+        $ap = @($line.Matches[0].Groups[1].Value.Trim() -split ' ' | ForEach-Object { [int]$_ }); $me = [int]$res[$n][1].Value
+        if ($ap.Count -ne $Logs.Count) { "copy $($n + 1) has the AP of $($ap.Count) pilots, not $($Logs.Count)"; continue }
+        $others = @(0..($ap.Count - 1) | Where-Object { $_ -ne $me }); $k = 0
+        $of = @(for ($i = 0; $i -lt $ap.Count; $i++) { if ($i -eq $n) { $ap[$me] } else { $ap[$others[$k]]; $k++ } })
+        $up = @($lost | Where-Object { $of[$_] -gt 0 })
+        if ($up.Count) { "by copy $($n + 1)'s log the match took $($res[$n][5].Value) s and pilots who did not win were never shot down: $(($up | ForEach-Object { "copy $($_ + 1) with AP $($of[$_])" }) -join ', ')" }
     }
 }
 function Ac4-JudgeWatch([string]$Log, [string]$Copy) {   # (the cheat detection, on honest pilots: it must have watched, and seen nothing wrong)

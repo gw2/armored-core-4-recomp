@@ -21,6 +21,7 @@ $board = if ($Kind -eq 'four') { 'multi' } else { 'duel' }; $other = if ($Kind -
 $crew = @{ address = 'house'; points = 'rival' }[$Kind]; if (-not $crew) { $crew = 'team' }; $numbers = @($Pair -split ',' | ForEach-Object { [int]$_ })
 function Name-Of([int]$n) { "$((Get-Culture).TextInfo.ToTitleCase($crew))$($numbers[$n - 1])" }
 function Kept-Of([int]$n) { "$env:USERPROFILE\ac4_team_online\$(if ($crew -ne 'team') { $crew })$($numbers[$n - 1])" }   # (where a pilot's key is kept, for both games)
+. "$root\tools\ac4_match_check.ps1"
 function Log-Of([int]$n) { "$env:USERPROFILE\ac4_$crew$n.log" }
 # Everything pressed from here on goes to copy $n.
 function Use-Copy([int]$n, [int]$id) { $env:NAV_PID = "$id"; $env:NAV_PAD = "$n"; $env:NAV_LOG = (Log-Of $n); $script:who = "copy $n" }
@@ -125,7 +126,9 @@ try {
     $over = 'online: match over: slot (\d+) of (\d+): (win|loss|draw), AP (\d+), (\d+) destroyed, (\d+) s'; $end = (Get-Date).AddMinutes(5)
     while ((Get-Date) -lt $end -and @($all | Where-Object { -not (Last-In $_ $over) }).Count -and @($all | Where-Object { Get-Process -Id $id[$_] -ErrorAction SilentlyContinue }).Count -eq $Players) { Start-Sleep -Seconds 1 }
     $res = @(foreach ($n in $all) { $m = Last-In $n $over; "  copy ${n}: $($m.Value)" | Write-Host; if ($m) { $m.Groups[3].Value } })
-    Result 'the match is played to its end on every copy, with results that fit' ($res.Count -eq $Players -and ((@($res -eq 'win').Count -eq $Players / 2 -and @($res -eq 'loss').Count -eq $Players / 2) -or @($res -eq 'draw').Count -eq $Players)) ($res -join ', ')
+    # (and shots decided it, not the clock: every pilot who lost was shot down)
+    $wrong = @(Ac4-JudgeShotDown @($all | ForEach-Object { Log-Of $_ }))
+    Result 'shots decide the match, not the clock, and every copy has a result that fits' (-not $wrong.Count -and $res.Count -eq $Players -and ((@($res -eq 'win').Count -eq $Players / 2 -and @($res -eq 'loss').Count -eq $Players / 2) -or @($res -eq 'draw').Count -eq $Players)) "$($res -join ', '); $($wrong -join '; ')"
     $knows = @($all | ForEach-Object { Last-In $_ "the server knows the $Players pilots of match \d+: status 200" }).Count; $saw = @($all | Where-Object { (Last-In $_ 'match over: the others: (.*)$').Value -match "^match over: the others: (win|loss|draw) \d+(, (win|loss|draw) \d+){$($Players - 2)}\s*$" })
     Result 'the host tells the server who plays, and every copy says what it saw of the others' ($knows -eq 1 -and $saw.Count -eq $Players) "copies that told the server: $knows; copies that saw all the others: $($saw -join ', ')"
     $told = @(foreach ($n in $all) { "$((Wait-In $n 'online: result \w+ reported for match .*$' 40).Value)" })

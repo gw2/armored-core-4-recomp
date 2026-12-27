@@ -1299,6 +1299,12 @@ static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::
     nearest = away;
     degrees = right;
   }
+  // (once a second where this pilot is, how high above them the enemy is, and whether it stands upright: for a pilot that is stuck)
+  static std::chrono::steady_clock::time_point s_placed{};
+  if (enemy && now - s_placed >= std::chrono::seconds(1)) {
+    s_placed = now;
+    REXLOG_INFO("[ac4] state: own place {:.1f} {:.1f} {:.1f}, upright {:.2f}, the enemy {:.1f} higher", me[12], me[13], me[14], me[5], matrix_of(enemy)[13] - me[13]);
+  }
   if (enemy) REXLOG_INFO("[ac4] state: sight {:.0f} {:.0f} {}{}", nearest, degrees, enemy, partners);
 }
 

@@ -18,6 +18,7 @@ $Declared = if ($Online) { 17 } else { 10 }
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
+. "$root\tools\ac4_match_check.ps1"
 function Log-Of([int]$n) { "$env:USERPROFILE\ac4_team$n.log" }
 # Everything pressed from here on goes to copy $n.
 function Use-Copy([int]$n, [int]$id) { $env:NAV_PID = "$id"; $env:NAV_PAD = "$n"; $env:NAV_LOG = (Log-Of $n); $script:who = "copy $n" }
@@ -158,7 +159,9 @@ try {
     $end = (Get-Date).AddMinutes(5)
     while ((Get-Date) -lt $end -and @($all | Where-Object { -not (Select-String -LiteralPath (Log-Of $_) -Pattern $over -Quiet) }).Count -and @($all | Where-Object { Get-Process -Id $id[$_] -ErrorAction SilentlyContinue }).Count -eq $Players) { Start-Sleep -Seconds 1 }
     $res = @(foreach ($n in $all) { $m = Select-String -LiteralPath (Log-Of $n) -Pattern $over | Select-Object -Last 1; if ($m) { $g = $m.Matches[0].Groups; "  copy $($n): $($g[3].Value), slot $($g[1].Value), AP $($g[4].Value), $($g[5].Value) s" | Write-Host; [pscustomobject]@{ Players = [int]$g[2].Value; Slot = [int]$g[1].Value; Outcome = $g[3].Value; Ap = [int]$g[4].Value; Seconds = [int]$g[5].Value } } })
-    Result 'the match is played to its end on every copy, in the same time' ($res.Count -eq $Players -and ($res.Seconds | Measure-Object -Minimum).Minimum -ge 20 -and (($res.Seconds | Measure-Object -Maximum).Maximum - ($res.Seconds | Measure-Object -Minimum).Minimum) -le 2) "$($res.Count) results, seconds: $($res.Seconds -join ', ')"
+    # (and shots decided it, not the clock: every pilot who lost was shot down)
+    $wrong = @(Ac4-JudgeShotDown @($all | ForEach-Object { Log-Of $_ }))
+    Result 'shots decide the match, not the clock, and it ends on every copy in the same time' (-not $wrong.Count -and $res.Count -eq $Players -and ($res.Seconds | Measure-Object -Minimum).Minimum -ge 20 -and (($res.Seconds | Measure-Object -Maximum).Maximum - ($res.Seconds | Measure-Object -Minimum).Minimum) -le 2) "$($res.Count) results, seconds: $($res.Seconds -join ', '); $($wrong -join '; ')"
     # (the game puts them in two teams by turns as they come in: copies 1 and 3 against 2 and 4)
     $one = @(@($res)[0].Outcome, @($res)[2].Outcome | Sort-Object -Unique); $two = @(@($res)[1].Outcome, $(if ($Players -eq 4) { @($res)[3].Outcome }) | Where-Object { $_ } | Sort-Object -Unique)
     Result 'the results fit each other: the partners have the same, the other team the opposite, or it is a draw for all' ($res.Count -eq $Players -and $one.Count -eq 1 -and $two.Count -eq 1 -and "$one $two" -in 'win loss', 'loss win', 'draw draw') "copies 1 to $($Players): $($res.Outcome -join ', ')"
