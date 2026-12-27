@@ -117,7 +117,7 @@ Check 'and it ends when the match is over' ($ended -and "$(Get-Content "$fd\1.ho
 # (one who fires only after so much damage, by the other copy's log: against the shield cheat, tests\ac4_cheat_test.ps1)
 Set-Content "$fd\b.log" 'x state: hit the pilot at 1 for 900'; $before = (Get-Item "$fd\a.log").Length
 $pl = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$root\tools\pad_duel.ps1`"", '-Pad', '1', '-Seconds', '60', '-PadsDir', "`"$fd`"", '-Log', "`"$fd\a.log`"", '-Behind', "$before", '-Wait', '500', '-WaitLog', "`"$fd\b.log`""
-$far = Holds '^0 32767 0 0 255 ' '600 0 2' 'match AP 900 900 900'; $early = Holds 'pulse$' '100 0 2'; [IO.File]::AppendAllText("$fd\b.log", "x state: hit the pilot at 1 for 300`r`nx state: hit the pilot at 1 for 250`r`n"); $late = Holds 'pulse$' '100 0 2'
+$far = Holds '^0 32767 0 0 255 ' '600 0 2' 'match AP 900 900 900'; $early = Holds 'pulse$' '78 0 2'; [IO.File]::AppendAllText("$fd\b.log", "x state: hit the pilot at 1 for 300`r`nx state: hit the pilot at 1 for 250`r`n"); $late = Holds 'pulse$' '78 0 2'
 [IO.File]::AppendAllText("$fd\a.log", "x match over: slot 0 of 2`r`n"); [void]$pl.WaitForExit(8000); if (-not $pl.HasExited) { $pl.Kill() }
 Check 'one who waits fires only once so much damage was shot by the other copy''s log' ($far -and -not $early -and $late) "far $far, before $early, after $late"
 if (-not $ended) { Stop-Process -Id $pl.Id -Force -ErrorAction SilentlyContinue }

@@ -57,7 +57,7 @@ function Hold([int]$lx, [int]$ly, [int]$rx, [int]$lt, [int]$rt, [string]$fire = 
     if ($s -ne $script:held) { try { Set-Content $file $s -ErrorAction Stop; $script:held = $s } catch {} }   # (the pads' own program reads it now and then: the next look writes it)
 }
 $waited = 0.0; $waitPos = if ($Wait) { (Get-Item -LiteralPath $WaitLog).Length } else { 0L }
-$pos = $Behind; $dist = -1.0; $deg = 0.0; $rate = 0.0; $at = 0.0; $slot = -1; $seen = $null; $over = $false; $ap = @(); $full = $null; $hurt = @{}; $partners = @(); $blocked = $false; $here = ''; $view = ''; $viewAt = $null; $walk = $null
+$pos = $Behind; $dist = -1.0; $deg = 0.0; $rate = 0.0; $at = 0.0; $slot = -1; $seen = $null; $over = $false; $ap = @(); $full = $null; $hurt = @{}; $partners = @(); $blocked = $false; $here = ''; $view = ''; $viewAt = $null; $walk = $null; $round = 0.0; $again = $false; $missed = 0
 $begun = $null; $inRange = $null; $closing = $true; $aside = $null; $side = 1; $mark = $null; $markDist = 0.0; $moved = $false
 $hitAp = ''; $hitAt = $null; $shotAt = $null; $swapAt = [datetime]::MinValue; $quickAt = [datetime]::MinValue
 Say "watching $Log from $Behind$(if ($Strong) { ', the strong one' })$(if ($Quiet) { ', never fires' })$(if ($Wait) { ", fires after $Wait damage in $WaitLog" })"
@@ -109,10 +109,13 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     # braced: walk, without boost, until it can move again (and without fire: another heavy shot would brace it again)
     $v = if ($here) { $here } else { "$dist $deg" }; $step = if ($dist -le $Far + 60) { Duel-Clear $partners $dist } else { 0 }
     if ((Duel-Moved $view $v) -or -not ($aside -or $step -or -not (Duel-Aimed $deg $dist $Far))) { $view = $v; $viewAt = $now }
-    if ($walk -and $now -ge $walk) { $walk = $null; $viewAt = $now; $side = -$side; $mark = $now; $markDist = $dist; $hitAt = $now }
-    if (-not $walk -and (Duel-Braced ($now - $viewAt).TotalSeconds $moved)) { $walk = $now.AddSeconds(1.5); $aside = $null; Say "has not moved for 1 s at $dist m, $deg degrees: walk out of it" }
+    if ($walk -and $now -ge $walk) {
+        $walk = $null; $viewAt = $now; $mark = $now; $markDist = $dist; $hitAt = $now
+        if ($round) { $aside = $now.AddSeconds($round); $round = 0.0; $again = $true } else { $side = -$side }   # (it was on its way round something: on with that, to the same side, once)
+    }
+    if (-not $walk -and (Duel-Braced ($now - $viewAt).TotalSeconds $moved)) { $walk = $now.AddSeconds(1.5); $round = if ($aside -and -not $again) { [math]::Max(1, ($aside - $now).TotalSeconds + 1) } else { 0.0 }; $again = $false; $aside = $null; Say "has not moved for 1 s at $dist m, $deg degrees: walk out of it" }
     # something is in the way: up and to one side for a moment, the other side the next time
-    if ($aside -and -not $walk) { if ($now -lt $aside) { Hold (32767 * $side) 20000 $turn 255 0; continue }; $aside = $null; $side = -$side; $mark = $now; $markDist = $dist; $hitAt = $now }
+    if ($aside -and -not $walk) { if ($now -lt $aside) { Hold (32767 * $side) 20000 $turn 255 0; continue }; $aside = $null; $again = $false; $side = -$side; $mark = $now; $markDist = $dist; $hitAt = $now }
     $closing = if ($closing) { $dist -gt $Near } else { $dist -gt $Far }
     $go = Duel-Go $deg $dist $rate $closing $Near
     if (-not $moved) { if ([math]::Abs($dist - $markDist) -gt 5) { $moved = $true } else { $mark = $now } }   # (until BATTLE START nobody can move)
@@ -123,11 +126,11 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     $shoot = Duel-Aimed $deg $dist $Far
     if ($shoot -and -not $inRange) { $inRange = $now; Say "in range $([int]($now - $begun).TotalSeconds) s after the start: $dist m, $deg degrees" }
     if ([bool]$step -ne $blocked) { $blocked = [bool]$step; Say $(if ($blocked) { "a partner is in the line of fire: $(@($partners | ForEach-Object { "$($_[0]) m, $($_[1]) degrees" }) -join '; ')" } else { 'the line is free' }) }
-    $shoot = $shoot -and -not $step -and -not $Quiet -and $waited -ge $Wait
+    $shoot = $shoot -and -not $walk -and -not $step -and -not $Quiet -and $waited -ge $Wait
     if ($shoot) {
         # (the shots do nothing: a wall or a hill is between)
-        $has = "$slot $($ap[$slot])"; if ($has -ne $hitAp -or -not $hitAt) { $hitAp = $has; $hitAt = $now }
-        if (($now - $hitAt).TotalSeconds -gt 8) { Say "8 s of fire without a hit at $dist m: round it"; $aside = $now.AddSeconds(2); continue }
+        $has = "$slot $($ap[$slot])"; if ($has -ne $hitAp) { $missed = 0 }; if ($has -ne $hitAp -or -not $hitAt) { $hitAp = $has; $hitAt = $now }
+        if (($now - $hitAt).TotalSeconds -gt $(if ($missed) { 4 } else { 8 })) { $missed++; $aside = $now.AddSeconds([math]::Min(6, 2 * $missed)); Say "fire without a hit at $dist m, the $missed. time: round it"; $hitAt = $now; continue }   # (further each time)
         # (it fires and no shot comes: the ammunition is gone. The other weapons)
         if (-not $firing) { $firing = $now }
         $last = if ($shotAt -and $shotAt -gt $firing) { $shotAt } else { $firing }
