@@ -116,7 +116,7 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     if (-not $walk -and (Duel-Braced ($now - $viewAt).TotalSeconds $moved)) { $walk = $now.AddSeconds(1.5); $round = if ($aside -and -not $again) { [math]::Max(1, ($aside - $now).TotalSeconds + 1) } else { 0.0 }; $again = $false; $aside = $null; Say "has not moved for 1 s at $dist m, $deg degrees: walk out of it" }
     # something is in the way: up and to one side for a moment, the other side the next time
     if ($aside -and -not $walk) { if ($now -lt $aside) { Hold (32767 * $side) 20000 $turn 255 0; continue }; $aside = $null; $again = $false; $side = -$side; $mark = $now; $markDist = $dist; $hitAt = $now }
-    $closing = if ($closing) { $dist -gt $Near } else { $dist -gt $Far }
+    $closing = if ($closing) { $dist -gt $Near } else { $dist -gt $Near + 30 }   # (it fires from -Far on, but stays near: from further off most of it goes into the ground)
     $go = Duel-Go $deg $dist $rate $closing $Near
     if (-not $moved) { if ([math]::Abs($dist - $markDist) -gt 5) { $moved = $true } else { $mark = $now } }   # (until BATTLE START nobody can move)
     if ($go -gt 0) {
@@ -130,11 +130,11 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     if ($shoot) {
         # (the shots do nothing: a wall or a hill is between)
         $has = "$slot $($ap[$slot])"; if ($has -ne $hitAp) { $missed = 0 }; if ($has -ne $hitAp -or -not $hitAt) { $hitAp = $has; $hitAt = $now }
-        if (($now - $hitAt).TotalSeconds -gt $(if ($missed) { 4 } else { 8 })) { $missed++; $aside = $now.AddSeconds([math]::Min(6, 2 * $missed)); Say "fire without a hit at $dist m, the $missed. time: round it"; $hitAt = $now; continue }   # (further each time)
         # (it fires and no shot comes: the ammunition is gone. The other weapons)
         if (-not $firing) { $firing = $now }
         $last = if ($shotAt -and $shotAt -gt $firing) { $shotAt } else { $firing }
-        if (($now - $last).TotalSeconds -gt 4 -and ($now - $swapAt).TotalSeconds -gt 8) { Say 'no shot for 4 s: the other weapons'; $swapAt = $now; Hold 0 0 $turn 0 0 'A,X'; Start-Sleep -Milliseconds 350; Hold 0 0 $turn 0 0; Start-Sleep -Milliseconds 1200; $firing = $null; continue }
+        if (($now - $last).TotalSeconds -gt 4 -and ($now - $swapAt).TotalSeconds -gt $(if ($shotAt -and $shotAt -gt $swapAt) { 8 } else { 20 })) { Say 'no shot for 4 s: the other weapons'; $swapAt = $now; $hitAt = $now.AddSeconds(1.5); Hold 0 0 $turn 0 0 'A,X'; Start-Sleep -Milliseconds 350; Hold 0 0 $turn 0 0; Start-Sleep -Milliseconds 1200; $firing = $null; continue }
+        if (($now - $hitAt).TotalSeconds -gt $(if ($missed) { 5 } else { 8 })) { $missed++; $aside = $now.AddSeconds([math]::Min(6, 2 * $missed)); Say "fire without a hit at $dist m, the $missed. time: round it"; $hitAt = $now; continue }   # (further each time)
     } else { $hitAt = $null; $firing = $null }
     $all = $full -and $hurt.Count -ge $full.Count
     # (the weaker one stops at half its AP: two who are both nearly down shoot each other down in the same moment, a draw, 2026-12-27)

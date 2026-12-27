@@ -32,6 +32,10 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   They hold fire and step aside while a partner is in the line of fire (shots hit partners too), and walk out of the brace of the heavy shoulder
   weapon: an AC that has fired it neither moves nor turns until the left stick is held for about a second without boost. Two pilots who did not
   do that stood still in `online-4of8` until the match time was over.
+  They stay near, go round an obstacle that takes their shots, and change weapons when one is empty. The weaker one stops firing at half its AP: two
+  who were both nearly down shot each other down in the same moment, a draw, in `slots-lan-3`.
+- Tests: `cheats`: against the shield the cheating pilot fires only once enough damage was shot at it (`mp2.ps1 -Late` is damage now, not seconds), and
+  the false place of `speed` and `blade` stays well inside the battlefield: at its edge the match ended on the honest copy.
 - Tests: `team-*`, `online-3`, `online-4`, `online-4of8` and `ranked*` fail when the clock decides the match: every pilot who did not win must have
   been shot down, by every copy's log. Until now such a match passed.
 - Tests: the menu suite can run beside a match. Each start of it deleted the match's log, and failed while the match had it open.
