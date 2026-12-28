@@ -12,6 +12,13 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch time-left)
+
+- Tests: the time left in the status window is right again. The times of earlier runs are one list for all branches, beside the shared test queue, so
+  a new branch no longer starts with none. The queue works the time left out by its own rules: tests that run side by side, tests that wait for
+  each other, and the other game's tests all count. Tests with no time yet are said ("at least 4:00 left (2 tests not timed yet)", or "time left
+  not known yet"); they counted as 0:00 before. The checks without the game pass (263, and 65 of the shared queue).
+
 ## Not released yet (branch two-matches)
 
 - Tests: two matches of two game copies run at the same time, the second from the test folders 3 and 4 with logs, saves, addresses and pilots of
