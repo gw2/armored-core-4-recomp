@@ -18,6 +18,7 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   its own (`tools/pair.ps1`, TESTING.md). Before, one match of this game ran at a time. The checks without the game pass (261, and 51 of the shared
   queue). All 19 tests of two copies passed two at a time on 2026-12-27, the online ones against the real server: 18 in one run, `cheats` after the
   correction below.
+- Tests: the three- and four-player tests (`team-3`, `team-4`, `online-3`, `online-4`, `online-4of8`, `ranked-4`) and the short menu suite passed the same day.
 - Tests: a match ONLINE hosts on port 5031 or 5032. On 5003 it stopped the SYSTEM LINK match beside it, and `trade` could not host again.
 - Tests: `cheats`: the false place of `speed` and `blade` is 300 m up. Over low ground the honest copy let that AC fall under the battlefield, which
   ended the match there and failed the round. The test's build logs when an AC is outside the battlefield.
