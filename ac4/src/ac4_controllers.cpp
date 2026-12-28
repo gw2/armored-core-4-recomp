@@ -54,6 +54,9 @@ REXCVAR_DEFINE_INT32(ac4_test_pad, -1, "AC4",
 REXCVAR_DEFINE_INT32(ac4_test_pad2, -1, "AC4",
                      "Testing, with ac4_test_pad: the controller (0 to 3, or a private one, 10 and up) that is player 2, for SPLIT-SCREEN (-1: none)");
 
+REXCVAR_DEFINE_INT32(ac4_test_pad3, -1, "AC4", "Testing, with ac4_test_pad: a private controller (10 and up) in the third slot (-1: none)");
+REXCVAR_DEFINE_INT32(ac4_test_pad4, -1, "AC4", "Testing, with ac4_test_pad: a private controller (10 and up) in the fourth slot (-1: none)");
+
 REXCVAR_DEFINE_BOOL(ac4_auto_controller_db, true, "AC4",
                     "Download the community controller mapping list (gamecontrollerdb.txt) at "
                     "startup when it is missing");
@@ -141,6 +144,8 @@ class Ac4DeviceAssignment final : public rex::input::DeviceAssignment {
       if (user_index == 0 && Ac4TestInputOn()) out.insert(out.end(), synthetic_.begin(), synthetic_.end());
       if (const int32_t pad2 = REXCVAR_GET(ac4_test_pad2); user_index == 1 && pad2 >= 0 && pads)
         out.push_back(pad2 >= kAc4PrivatePad ? Ac4TestPadId(pad2) : static_cast<rex::input::DeviceId>(kXInput + uint32_t(pad2)));
+      const int32_t more = user_index == 2 ? REXCVAR_GET(ac4_test_pad3) : user_index == 3 ? REXCVAR_GET(ac4_test_pad4) : -1;
+      if (more >= kAc4PrivatePad && pads) out.push_back(Ac4TestPadId(more));
       return;
     }
     if (!g_keyboard_only.load(std::memory_order_relaxed)) {

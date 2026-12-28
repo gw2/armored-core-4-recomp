@@ -1,6 +1,6 @@
 // Armored Core 4 - a test copy's private controller (testing only).
 //
-// --ac4_test_pad=<n> with n from 10 up (and --ac4_test_pad2 for player 2): the copy's controller is not one of Windows' but a small piece of
+// --ac4_test_pad=<n> with n from 10 up (and --ac4_test_pad2, 3 and 4 for the other slots): the copy's controller is not one of Windows' but a small piece of
 // shared memory that a test script writes (tools\testpad.ps1, tools\pads.ps1). Windows has no controller then, so no other program can
 // hear the test's presses: Windows lets any Xbox controller, a virtual one too, drive its own apps (Snipping Tool, Settings) while they
 // are in front. Numbers 0 to 3 stay what they were, Windows' own controller slots.
@@ -33,6 +33,8 @@
 
 REXCVAR_DECLARE(int32_t, ac4_test_pad);
 REXCVAR_DECLARE(int32_t, ac4_test_pad2);
+REXCVAR_DECLARE(int32_t, ac4_test_pad3);
+REXCVAR_DECLARE(int32_t, ac4_test_pad4);
 
 namespace {
 using namespace rex;
@@ -49,7 +51,7 @@ static_assert(sizeof(Pad) == 12);
 class TestPadDriver final : public InputDriver {
  public:
   explicit TestPadDriver(rex::ui::Window* window) : InputDriver(window, 0) {
-    for (const int32_t n : {REXCVAR_GET(ac4_test_pad), REXCVAR_GET(ac4_test_pad2)})
+    for (const int32_t n : {REXCVAR_GET(ac4_test_pad), REXCVAR_GET(ac4_test_pad2), REXCVAR_GET(ac4_test_pad3), REXCVAR_GET(ac4_test_pad4)})
       if (n >= kAc4PrivatePad) pads_.push_back(One{.number = n});
   }
   X_STATUS Setup() override { return X_STATUS_SUCCESS; }
@@ -88,9 +90,16 @@ class TestPadDriver final : public InputDriver {
     }
     return X_ERROR_SUCCESS;
   }
-  X_RESULT SetDeviceVibration(DeviceId id, X_INPUT_VIBRATION*) override {
+  X_RESULT SetDeviceVibration(DeviceId id, X_INPUT_VIBRATION* motors) override {
     std::lock_guard<std::mutex> lock(mutex_);
-    return Find(id) ? X_ERROR_SUCCESS : X_ERROR_DEVICE_NOT_CONNECTED;
+    One* p = Find(id);
+    if (!p) return X_ERROR_DEVICE_NOT_CONNECTED;
+    // (the first time only: a test sees which players' controllers shake)
+    if (motors && (motors->left_motor_speed || motors->right_motor_speed) && !p->shook) {
+      p->shook = true;
+      REXLOG_INFO("[ac4] test pad {}: shakes", p->number);
+    }
+    return X_ERROR_SUCCESS;
   }
   // As XInput gives them: a press and a release for each button, and a held one again after 400 ms, then every 100 ms.
   X_RESULT GetDeviceKeystroke(DeviceId id, uint32_t, X_INPUT_KEYSTROKE* out) override {
@@ -137,6 +146,7 @@ class TestPadDriver final : public InputDriver {
     uint32_t packet = 1, keys = 0;
     std::array<uint64_t, 24> repeat_at{};
     std::deque<Stroke> strokes;
+    bool shook = false;
   };
 
   static uint32_t Keys(const Pad& p) {

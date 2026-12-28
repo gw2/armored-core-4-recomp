@@ -6,6 +6,7 @@
 // A call with no overlapped record waits for the answer.
 
 #include "ac4_keyboard.h"
+#include "ac4_hooks.h"
 
 #include "ac4_menu_patch.h"
 
@@ -131,6 +132,8 @@ struct Fnt {
 
 enum Pad { kPadUp, kPadDown, kPadLeft, kPadRight, kPadA, kPadB, kPadX, kPadY, kPadStart };
 
+// (our own screens listen to the first player's controller, whichever of the four it is: Ac4KeyboardFilterPad looks it up)
+constexpr uint32_t kFirstPlayer = ~0u;
 struct Session {
   bool active = false;
   bool done = false;
@@ -1125,7 +1128,8 @@ bool Ac4KeyboardOpen() { return g_active.load(); }
 
 void Ac4KeyboardFilterPad(uint8_t* base, uint32_t user, uint32_t state) {
   if (!g_active.load()) {
-    if (g_wait_release.load() && state && user == g_last_user.load()) {
+    const uint32_t last_user = g_last_user.load();
+    if (g_wait_release.load() && state && user == (last_user == kFirstPlayer ? Ac4PlayerUser(base, 0) : last_user)) {
       uint32_t any = 0;
       for (uint32_t o = 4; o < 8; ++o) any |= base[state + o];  // (buttons and triggers; a stick may drift)
       // One read without a button is not yet "let go": the overlay can hear a key of the PC keyboard a read or two before the keyboard
@@ -1163,6 +1167,7 @@ void Ac4KeyboardFilterPad(uint8_t* base, uint32_t user, uint32_t state) {
     std::lock_guard<std::mutex> lock(g_mutex);
     session_user = g_session.user;
   }
+  if (session_user == kFirstPlayer) session_user = Ac4PlayerUser(base, 0);
   if (user != session_user) return;
   uint16_t b = uint16_t((uint16_t(base[state + 4]) << 8) | base[state + 5]);
   const int16_t lx = int16_t((uint16_t(base[state + 8]) << 8) | base[state + 9]);
@@ -1201,7 +1206,7 @@ bool Ac4KeyboardRequest(const std::u16string& title, const std::u16string& descr
   if (g_session.active) return false;
   g_session = Session{};
   g_session.active = true;
-  g_session.user = 0;
+  g_session.user = kFirstPlayer;
   g_session.buffer_len = max_chars;
   g_session.text = initial;
   if (max_chars && g_session.text.size() >= max_chars) g_session.text.resize(max_chars - 1);
@@ -1221,7 +1226,7 @@ bool Ac4PilotRequest(Ac4PilotStats stats, const std::string& note, std::function
   if (g_session.active) return false;
   g_session = Session{};
   g_session.active = true;
-  g_session.user = 0;
+  g_session.user = kFirstPlayer;
   g_session.buffer_len = 64;
   g_session.is_list = true;
   g_session.is_pilot = true;
@@ -1240,7 +1245,7 @@ bool Ac4BoardRequest(std::vector<Ac4BoardRow> rows, const std::string& note, std
   if (g_session.active) return false;
   g_session = Session{};
   g_session.active = true;
-  g_session.user = 0;
+  g_session.user = kFirstPlayer;
   g_session.buffer_len = 64;
   g_session.is_list = true;
   g_session.is_board = true;
@@ -1261,7 +1266,7 @@ bool Ac4TrustRequest(const std::string& server, const std::string& fingerprint, 
   if (g_session.active) return false;
   g_session = Session{};
   g_session.active = true;
-  g_session.user = 0;
+  g_session.user = kFirstPlayer;
   g_session.buffer_len = 64;
   g_session.is_list = true;
   g_session.is_trust = true;
@@ -1281,7 +1286,7 @@ bool Ac4WaitRequest(const std::string& title, const std::string& text, std::func
   if (g_session.active) return false;
   g_session = Session{};
   g_session.active = true;
-  g_session.user = 0;
+  g_session.user = kFirstPlayer;
   g_session.buffer_len = 64;
   g_session.is_list = true;
   g_session.is_wait = true;
@@ -1308,7 +1313,7 @@ bool Ac4ListRequest(Ac4ListScreen screen, std::function<void(int)> done) {
   if (g_session.active) return false;
   g_session = Session{};
   g_session.active = true;
-  g_session.user = 0;
+  g_session.user = kFirstPlayer;
   g_session.buffer_len = 64;
   g_session.is_list = true;
   g_session.list = std::move(screen);
@@ -1325,7 +1330,7 @@ bool Ac4ConnectRequest(bool host, const Ac4ConnectResult& initial, const std::st
   if (g_session.active) return false;
   g_session = Session{};
   g_session.active = true;
-  g_session.user = 0;
+  g_session.user = kFirstPlayer;
   g_session.buffer_len = 64;
   g_session.is_connect = true;
   g_session.conn_host = host;

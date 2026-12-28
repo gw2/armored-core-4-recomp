@@ -37,8 +37,10 @@ REX_EXTERN(sub_822A3528);          // Battlefield::Inside(battlefield, matrix)
 namespace {
 
 constexpr uint32_t kState = 0x400, kStateSize = 38, kLongest = 0x80;  // (matches of two; with more pilots the form is another)
-constexpr uint32_t kX = 11, kZ = 19, kAp = 35;
+constexpr uint32_t kX = 11, kY = 15, kZ = 19, kAp = 35;
 constexpr float kJump = 1200;  // metres, to a place inside the battlefield: outside it the match would be over
+constexpr float kRoom = 1.5f;  // ... and half as far again is still inside
+constexpr float kUp = 300;  // ... and this much higher: where the ground is low the other copy lets the AC fall, and 100 m down it is under the battlefield
 constexpr double kFrom = 5;  // seconds into the match
 constexpr double kJumpsTo = 35;  // ... until which it jumps (speed, blade): from then on it is where it says, so that the fight can end the match
 
@@ -74,6 +76,7 @@ struct Match {
 // Where each AC is, and how it can jump and still be inside the battlefield.
 struct Jump {
   float x = 0, z = 0, by_x = 0, by_z = 0;
+  int way = 0;  // (of the sixteen that are tried)
 };
 std::map<uint32_t, Jump> g_jumps;
 std::mutex g_jumps_mutex;
@@ -92,6 +95,7 @@ void JumpAway(uint8_t* p) {
   if (!mine) return;
   PutFloat(p, kX, x + mine->by_x);
   PutFloat(p, kZ, z + mine->by_z);
+  PutFloat(p, kY, GetFloat(p, kY) + kUp);
 }
 
 // Changes a message about this pilot's AC (at `p`, of `size` bytes, with room behind it). Returns its new size.
@@ -141,7 +145,7 @@ REX_HOOK_RAW(sub_824B41F0) {
 
 // Asked every frame for every pilot's AC: finds a jump for it with the game's own test of the battlefield.
 REX_HOOK_RAW(sub_822A1460) {
-  constexpr uint32_t kMatrixMethod = 0x38, kField = 0xD0, kPlaceX = 0x30, kPlaceZ = 0x38, kMatrixSize = 0x40;
+  constexpr uint32_t kMatrixMethod = 0x38, kField = 0xD0, kPlaceX = 0x30, kPlaceY = 0x34, kPlaceZ = 0x38, kMatrixSize = 0x40;
   const uint32_t ac = ctx.r3.u32;
   if (Is("speed") || Is("blade")) {
     const Ac4KeepRegisters keep(ctx);
@@ -155,14 +159,25 @@ REX_HOOK_RAW(sub_822A1460) {
       matrix(ctx, base);
       std::memcpy(base + copy, base + ctx.r3.u32, kMatrixSize);
       Jump jump{GetFloat(base, copy + kPlaceX), GetFloat(base, copy + kPlaceZ)};
-      for (int i = 0; i < 16 && !jump.by_x && !jump.by_z; ++i) {
-        const float by_x = kJump * std::cos(float(i) * 0.3926991f), by_z = kJump * std::sin(float(i) * 0.3926991f);
+      PutFloat(base, copy + kPlaceY, GetFloat(base, copy + kPlaceY) + kUp);
+      auto inside = [&](float by_x, float by_z) {
         PutFloat(base, copy + kPlaceX, jump.x + by_x);
         PutFloat(base, copy + kPlaceZ, jump.z + by_z);
         ctx.r3.u64 = field;
         ctx.r4.u64 = copy;
         sub_822A3528(ctx, base);
-        if (ctx.r3.u32) jump.by_x = by_x, jump.by_z = by_z;
+        return ctx.r3.u32 != 0;
+      };
+      {
+        std::lock_guard<std::mutex> lock(g_jumps_mutex);
+        if (const auto last = g_jumps.find(ac); last != g_jumps.end()) jump.way = last->second.way;
+      }
+      // (the same way as before while it can be, and well inside: this AC flies, and the other copy moves it on between two messages. A jump
+      // that turned at the edge ended the match on that copy, 2026-12-27)
+      for (int i = 0; i < 16 && !jump.by_x && !jump.by_z; ++i) {
+        const int way = (jump.way + i) % 16;
+        const float by_x = kJump * std::cos(float(way) * 0.3926991f), by_z = kJump * std::sin(float(way) * 0.3926991f);
+        if (inside(by_x, by_z) && inside(by_x * kRoom, by_z * kRoom)) jump.by_x = by_x, jump.by_z = by_z, jump.way = way;
       }
       std::lock_guard<std::mutex> lock(g_jumps_mutex);
       if (!g_jumps.contains(ac)) REXLOG_INFO("[ac4] cheat: an AC at {:.0f} {:.0f} can jump by {:.0f} {:.0f}", jump.x, jump.z, jump.by_x, jump.by_z);
@@ -170,6 +185,22 @@ REX_HOOK_RAW(sub_822A1460) {
     }
   }
   __imp__sub_822A1460(ctx, base);
+  // (said once for each time it happens: it ends the match on this copy)
+  if (REXCVAR_GET(ac4_cheat).empty()) return;
+  static std::mutex mutex;
+  static std::map<uint32_t, bool> s_out;
+  const bool out = ctx.r3.u32 != 0;
+  std::lock_guard<std::mutex> lock(mutex);
+  if (s_out[ac] == out) return;
+  s_out[ac] = out;
+  if (!out) return;
+  const Ac4KeepRegisters keep(ctx);
+  PPCFunc* const matrix = REX_KERNEL_STATE()->function_dispatcher()->GetFunction(Get(base, Get(base, ac) + kMatrixMethod));
+  if (!matrix) return;
+  ctx.r3.u64 = ac;
+  matrix(ctx, base);
+  const uint32_t m = ctx.r3.u32;
+  REXLOG_INFO("[ac4] cheat: an AC at {:.0f} {:.0f} {:.0f} is outside the battlefield", GetFloat(base, m + kPlaceX), GetFloat(base, m + kPlaceY), GetFloat(base, m + kPlaceZ));
 }
 
 // The result, from the host: it wins, and everybody else is destroyed.

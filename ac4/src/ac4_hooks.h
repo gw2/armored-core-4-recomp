@@ -28,6 +28,8 @@ void Ac4AskRestart(PPCContext& ctx, uint8_t* base);
 
 // The dialog on top of the dialog list the menus last changed, or 0 if none is open.
 uint32_t Ac4TopDialog(const uint8_t* base);
+// The user (0 to 3, whose controller) that plays a place: 0 the first player, 1 split-screen's second. Any controller can be either.
+uint32_t Ac4PlayerUser(const uint8_t* base, uint32_t place);
 // A mission or a match is played (the player's HUD is there).
 bool Ac4InGameplay();
 // Whether the dialog has been closed and not opened again.

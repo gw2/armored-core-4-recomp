@@ -15,6 +15,7 @@
 #include <map>
 #include <mutex>
 
+#include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/system/function_dispatcher.h>
@@ -25,6 +26,8 @@
 #ifdef AC4_NET_FUZZ
 #include "ac4_cheat_test.h"
 #endif
+
+REXCVAR_DECLARE(bool, ac4_log_state);
 
 REX_EXTERN(__imp__sub_824BB538);
 REX_EXTERN(__imp__sub_82284E58);
@@ -114,7 +117,10 @@ REX_HOOK_RAW(sub_82284E58) {
     const float amount = LoadFloat(base, ctx.r4.u32 + kAmount);
     const double now = Now();
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (const auto it = g_watch.place_of.find(ctx.r3.u32); it != g_watch.place_of.end() && Watching(now)) PilotAt(it->second).Hit(now, amount);
+    if (const auto it = g_watch.place_of.find(ctx.r3.u32); it != g_watch.place_of.end() && Watching(now)) {
+      PilotAt(it->second).Hit(now, amount);
+      if (amount >= 1.0f && REXCVAR_GET(ac4_log_state)) REXLOG_INFO("[ac4] state: hit the pilot at {} for {:.0f}", it->second, amount);  // (the tests: how many of the shots hit)
+    }
   }
 #ifdef AC4_NET_FUZZ
   if (!ctx.r5.u32 && Ac4CheatNoDamage()) {  // (the other pilots' ACs: what their games say, comes this way too)

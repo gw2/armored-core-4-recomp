@@ -19,11 +19,11 @@ $helper = $null; $ids = @()
 try {
     # --- A in its lobby, B on the PLAYER MATCH page ---
     $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File "$root\tools\mp2.ps1" -Online -Server $Server -NoEnter 2>&1); $out | ForEach-Object { "  $_" }
-    $ids = @(Get-Content "$root\work\mp2_pids.txt" | ForEach-Object { [int]$_ })
+    . "$root\tools\pair.ps1"; $ids = @(Get-Content (Pair-Pids) | ForEach-Object { [int]$_ })
     Result 'A hosts a match and is in its lobby' ([bool]($out -match '^A: in the lobby'))
     $helper = Start-Process python -PassThru -WindowStyle Hidden -RedirectStandardOutput "$work\rooms.log" -RedirectStandardError "$work\rooms.err" -ArgumentList '-I', "`"$root\tests\list_rooms.py`"", $Server, "`"$rooms`""
     $end = (Get-Date).AddSeconds(20); while (@(Get-Content "$work\rooms.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^listed' }).Count -lt 2 -and -not $helper.HasExited -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 200 }
-    $env:NAV_PID = "$($ids[1])"; $env:NAV_PAD = '2'; $env:NAV_LOG = "$env:USERPROFILE\ac4_prof_b\b.log"
+    $env:NAV_PID = "$($ids[1])"; $env:NAV_PAD = '2'; $env:NAV_LOG = Pair-Log b
     . "$root\tools\ac4_pad.ps1"
     Nav-PadConnect
     $script:mark = 0
@@ -36,7 +36,7 @@ try {
     function Row([int]$r, [string]$b = '-1') { "overlay: MATCH LIST, row $r, button $b, of " }
     # The ping the row chosen last shows, and the ones A measured (when it was listed, and with every heartbeat).
     function Row-Ping { if ((Last-Overlay) -match ", of \d+: '.*' '([^']*)' '[^']*'$") { $Matches[1] } }
-    function A-Pings { @(Select-String -LiteralPath "$root\ac4\run.log" -Pattern "matchmaking: this host's ping to the server is (\d+) ms" | ForEach-Object { "$($_.Matches[0].Groups[1].Value) ms" }) }
+    function A-Pings { @(Select-String -LiteralPath (Pair-Log a) -Pattern "matchmaking: this host's ping to the server is (\d+) ms" | ForEach-Object { "$($_.Matches[0].Groups[1].Value) ms" }) }
     $anyRow = 'overlay: MATCH LIST, row \d+, button -?\d+'
     function Point([double]$x, [double]$y) { $p = Nav-ClientPoint $x $y; "move $($p[0]) $($p[1])" }
     $rowY = { param($i) 236 + 48 * $i }; $btnX = @{ JOIN = 344; REFRESH = 564; BACK = 784 }; $btnY = 593
@@ -91,7 +91,7 @@ try {
     # --- JOIN ---
     Step 'mouse: JOIN takes the match' { Nav-Input @((Point 640 (& $rowY 0)), 'wait 300', (Point $btnX.JOIN $btnY), 'wait 300', 'click left') } 'online: matchmaking: match [0-9a-f]+' 10
     Result 'and B is in A''s lobby' (Ac4-WaitFocus @('1B8A') 45) "highlight on $(Ac4-Focus)"
-    foreach ($c in 'A', 'B') { Copy-Item $(if ($c -eq 'A') { "$root\ac4\run.log" } else { $env:NAV_LOG }) "$work\$c.log" }
+    foreach ($c in 'A', 'B') { Copy-Item $(if ($c -eq 'A') { Pair-Log a } else { $env:NAV_LOG }) "$work\$c.log" }
     Result 'neither copy crashed' (@($ids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -eq 2 -and -not (Select-String -LiteralPath "$work\A.log", "$work\B.log" -Pattern '\[ac4\] crash:' -Quiet))
 } finally {
     Set-Content $rooms '0' -Encoding ascii

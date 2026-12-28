@@ -3,11 +3,7 @@
 # otherwise nothing. It ends, holding nothing, once a log has a line like Pattern (the match is over) or after Seconds, also if the test
 # that started it has stopped or failed. A held stick and triggers therefore never go through a menu on their own.
 # Without InMatch: State is held from the start (it was written by Nav-PadHold) until Pattern or Seconds.
-param([int]$Pad, [string]$State = '', [string]$Logs = '', [string]$Pattern = '', [string]$InMatch = '', [int]$Seconds = 180, [string]$PadsDir, [string]$Then = '', [double]$After = 0, [string]$Behind = '')
-# -Then, -After: that many seconds after the battle has begun (the first "state: match AP" line) State gives way to Then. Its buttons are
-# pressed and let go over and over when it ends in "pulse" (pads.ps1 does it): a weapon held since before BATTLE START does not fire. Then can be several, one after the other, each with
-# its seconds ("0 0 0 0 0 0 A,X pulse @34; 0 0 0 0 0 0 Y @0.3; 0 0 0 0 0 0 A,X pulse"); the last one stays.
-# -Behind: how long each log was, in bytes, with | between them: only what comes after that counts (another match in the same logs).
+param([int]$Pad, [string]$State = '', [string]$Logs = '', [string]$Pattern = '', [string]$InMatch = '', [int]$Seconds = 180, [string]$PadsDir)
 $logFiles = @($Logs -split '\|' | Where-Object { $_ })   # (one string, the paths with | between them)
 $file = Join-Path $PadsDir "$Pad.hold"
 $nothing = '0 0 0 0 0 0'
@@ -21,8 +17,7 @@ function Write-Hold([string]$what, [string]$why) {
 }
 # Each log is read as it grows, from where the last look ended, so its last "state:" line is always known (during a match the game logs a lot
 # and the state not at all, so a look at its end only would not find it).
-$script:readTo = @{}; $script:lastState = @{}; $script:begun = $null; $script:over = $false
-if ($Behind) { $n = 0; foreach ($at in $Behind -split '\|') { $script:readTo[$logFiles[$n++]] = [long]$at } }
+$script:readTo = @{}; $script:lastState = @{}
 function Read-State([string]$path) {
     try {
         $s = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite,Delete')
@@ -34,7 +29,7 @@ function Read-State([string]$path) {
             $buf = New-Object byte[] ($s.Length - $from); $n = 0
             while ($n -lt $buf.Length -and ($k = $s.Read($buf, $n, $buf.Length - $n)) -gt 0) { $n += $k }
             $whole = if ($n) { [Array]::LastIndexOf($buf, [byte]10, $n - 1) + 1 } else { 0 }
-            foreach ($line in ([Text.Encoding]::UTF8.GetString($buf, 0, $whole) -split "`n")) { if ($Behind -and $Pattern -and $line -match $Pattern) { $script:over = $true }; if ($line.Contains('state: top=')) { $script:lastState[$path] = $line.TrimEnd() } elseif (-not $script:begun -and $line.Contains('state: match AP')) { $script:begun = Get-Date } }   # (the "state: top=" lines, not "state: value")
+            foreach ($line in ([Text.Encoding]::UTF8.GetString($buf, 0, $whole) -split "`n")) { if ($line.Contains('state: top=')) { $script:lastState[$path] = $line.TrimEnd() } }   # (the "state: top=" lines, not "state: value")
             $script:readTo[$path] = $from + $whole
         } finally { $s.Close() }
     } catch {}
@@ -42,7 +37,7 @@ function Read-State([string]$path) {
 }
 $since = @{}; foreach ($l in $logFiles) { $since[$l] = (Get-Item $l -ErrorAction SilentlyContinue).Length }
 $start = (Get-Item $file -ErrorAction SilentlyContinue).LastWriteTimeUtc
-$holding = -not $InMatch; $fighting = ''
+$holding = -not $InMatch
 Add-Content (Join-Path $PadsDir 'letgo.log') "$(Get-Date -Format HH:mm:ss.fff) pad $Pad watching (in match: [$InMatch], over: [$Pattern], logs: $($logFiles.Count))" -ErrorAction SilentlyContinue
 # It ends too when the pads it was started for are gone (their slots.txt is another one or none): a match that never began left it holding, and it
 # pressed through the menus of the next copies on a pad with the same number (2026-12-20).
@@ -50,19 +45,13 @@ $pads = Join-Path $PadsDir 'slots.txt'; $padsAt = (Get-Item $pads -ErrorAction S
 for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end; Start-Sleep -Milliseconds 200) {
     if ((Get-Item $pads -ErrorAction SilentlyContinue).LastWriteTimeUtc -ne $padsAt) { exit }
     if (-not $InMatch -and (Get-Item $file -ErrorAction SilentlyContinue).LastWriteTimeUtc -ne $start) { exit }   # (held anew since: not ours)
-    if ($Behind) { foreach ($l in $logFiles) { [void](Read-State $l) }; if ($script:over) { break } }
-    elseif ($Pattern -and $logFiles -and (Select-String -Path $logFiles -Pattern $Pattern -Quiet -ErrorAction SilentlyContinue)) { break }
+    if ($Pattern -and $logFiles -and (Select-String -Path $logFiles -Pattern $Pattern -Quiet -ErrorAction SilentlyContinue)) { break }
     if ($InMatch) {
         if ($null -ne $script:wrote -and ((Get-Content $file -ErrorAction SilentlyContinue) -join '') -ne $script:wrote) { exit }   # (somebody else holds or let go since)
         $in = $logFiles.Count -gt 0
         foreach ($l in $logFiles) { if ((Read-State $l) -notmatch $InMatch) { $in = $false } }
         if ($in -and -not $holding) { Write-Hold $State 'in the match'; $holding = $true }
         elseif (-not $in -and $holding) { Write-Hold $nothing 'a menu'; $holding = $false }
-        if ($in -and $holding -and $Then -and $script:begun -and ((Get-Date) - $script:begun).TotalSeconds -ge $After) {
-            $t = ((Get-Date) - $script:begun).TotalSeconds - $After; $now = ''
-            foreach ($part in ($Then -split ';')) { $q = $part -split '@'; $now = $q[0].Trim(); if ($q.Count -lt 2 -or $t -lt [double]$q[1]) { break }; $t -= [double]$q[1] }
-            if ($now -ne $fighting) { $fighting = $now; Write-Hold $now 'stands and fires' }
-        }
     }
 }
 Write-Hold $nothing 'done'

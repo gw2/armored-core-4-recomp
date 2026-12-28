@@ -1,12 +1,15 @@
-// Armored Core 4 - player profiles (work in progress).
+// Armored Core 4 - player profiles.
 //
-// The SDK knows one profile, for player 1: the sign-in calls answer "no such user" for players 2 to 4 (so START from
-// a pad in another slot asks the player to sign in), and the save-data calls ignore the player number. These hooks
-// are read-only for now: with ac4_log_users on they log which player numbers the game asks about and what it gets
-// back, once for each different (call, player, result), so the next step can be designed from facts.
+// The SDK knows one profile, for user 0 (the first controller): its calls answer "no such user" for users 1 to 3, and the save-data calls
+// ignore the user number. The game takes any of the four controllers: whoever presses START at PRESS START is its first player, and whoever
+// else presses START in SPLIT-SCREEN is the second. So all four users are signed in here, each with saves, a name and a network ID of their
+// own, and nothing takes the user number from a player's place (Ac4PlayerUser below).
+// With ac4_log_users on, the log has which users the game asks about and what it gets back.
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
+#include <cmath>
 #include "ac4_online.h"
 #include "ac4_hooks.h"
 #include <cstdint>
@@ -41,7 +44,10 @@ REXCVAR_DEFINE_INT32(ac4_signin_state, 1, "AC4", "Sign-in state reported for pla
 REX_EXTERN(__imp__sub_8258AFD8);  // XamUserGetSigninState(user)
 REX_EXTERN(__imp__sub_8258AFD0);  // XamUserGetName(user, buffer, length)
 REX_EXTERN(__imp__sub_8258B220);  // wrapper around XamUserGetXUID(user, type, out)
-REX_EXTERN(__imp__sub_82968EF0);  // wrapper around XamUserGetXUID
+REX_EXTERN(__imp__sub_82968EF0);  // wrapper around XamUserWriteProfileSettings (the game never writes any: it is logged only)
+REX_EXTERN(__imp__sub_82968E88);  // wrapper around XamUserReadProfileSettings(title, user, ...)
+REX_EXTERN(__imp__sub_82202198);  // reads a user's starting settings from their Xbox profile (out: inversion, vibration, chat volume; -, user)
+REX_EXTERN(__imp__sub_82319D58);  // split-screen: makes a match's rules and its two players (out, scene)
 REX_EXTERN(__imp__sub_825896C8);  // wrapper around XamContentCreateEx(user, ...)
 REX_EXTERN(__imp__sub_82589758);  // XamContentCreateEnumerator(user, ...)
 REX_EXTERN(__imp__sub_82589730);  // XamContentDelete(content data, ...)
@@ -142,11 +148,14 @@ REX_HOOK_RAW(sub_8258AFD8) {
   if (REXCVAR_GET(ac4_local_profiles) && user >= 1 && user <= 3) ctx.r3.u64 = uint32_t(REXCVAR_GET(ac4_signin_state));
   LogAfter(ctx, "SigninState", user);
 }
+// The SDK has a profile for user 0 only: the name and the ID of users 1 to 3 are asked for as user 0's, then made their own below.
+static bool HasLocalProfile(uint32_t user) { return user >= 1 && user <= 3 && REXCVAR_GET(ac4_local_profiles); }
 REX_HOOK_RAW(sub_8258AFD0) {
   const uint32_t user = ctx.r3.u32, buffer = ctx.r4.u32, length = ctx.r5.u32;
+  if (HasLocalProfile(user)) ctx.r3.u64 = 0;
   __imp__sub_8258AFD0(ctx, base);
   // (the SDK's profile has no gamertag: other players would all see the same one. It is the pilot's name instead)
-  if (const std::string name = Ac4PilotName(); user == 0 && !name.empty() && buffer && length) {
+  if (const std::string name = Ac4PilotName(); (user == 0 || HasLocalProfile(user)) && !name.empty() && buffer && length) {
     const uint32_t n = std::min<uint32_t>(uint32_t(name.size()), length - 1);
     for (uint32_t i = 0; i < n; ++i) base[buffer + i] = uint8_t(name[i]);
     base[buffer + n] = 0;
@@ -161,22 +170,41 @@ REX_HOOK_RAW(sub_8258B220) {
   // (the library's own player, its LAN session, and the property of a player that its other parts read the ID from)
   constexpr uint32_t kNetworkCallers[] = {0x821AD7E0, 0x821C4BE4, 0x82946154};
   const uint32_t user = ctx.r3.u32, out = ctx.r4.u32, caller = uint32_t(ctx.lr);
+  if (HasLocalProfile(user)) ctx.r3.u64 = 0;
   __imp__sub_8258B220(ctx, base);
   if (ctx.r3.u32 == 0 && out && std::find(std::begin(kNetworkCallers), std::end(kNetworkCallers), caller) != std::end(kNetworkCallers)) {
-    static const uint64_t id = [] {
+    static const uint64_t first = [] {
       std::random_device random;
       return (kPlayer1Xuid & 0xFFFF000000000000ull) | ((uint64_t(random()) << 32 | random()) & 0x0000FFFFFFFFFFFFull);
     }();
+    const uint64_t id = first ^ user;  // (each user of this copy their own)
     for (int i = 0; i < 8; ++i) base[out + i] = uint8_t(id >> (56 - 8 * i));
-    static std::atomic<bool> said{false};
-    if (!said.exchange(true)) REXLOG_INFO("[ac4] profiles: the network knows this copy as {:X}", id);
+    static std::atomic<uint32_t> said{0};
+    if (!(said.fetch_or(1u << (user & 31)) & (1u << (user & 31)))) REXLOG_INFO("[ac4] profiles: the network knows this copy as {:X} (user {})", id, user);
   }
   LogAfter(ctx, "XUID wrapper 8258B220", user);
+}
+// The settings of the console's own profile. The game takes three from there, as what a new pilot (and DEFAULT) starts with: Y inversion,
+// vibration and chat volume. What a player sets in the game's menus is in their save. The SDK answers for user 0 only, and the game then falls
+// back to numbers of its own (chat volume 80, not 100): every user gets the same answer here.
+REX_HOOK_RAW(sub_82968E88) {
+  const uint32_t user = ctx.r4.u32;
+  if (HasLocalProfile(user)) ctx.r4.u64 = 0;
+  __imp__sub_82968E88(ctx, base);
+  LogAfter(ctx, "ReadProfileSettings", user);
+}
+REX_HOOK_RAW(sub_82202198) {
+  const uint32_t out = ctx.r3.u32, user = ctx.r5.u32;
+  __imp__sub_82202198(ctx, base);
+  if (REXCVAR_GET(ac4_log_users)) {
+    auto word = [&](uint32_t a) { return (uint32_t(base[a]) << 24) | (uint32_t(base[a + 1]) << 16) | (uint32_t(base[a + 2]) << 8) | base[a + 3]; };
+    REXLOG_INFO("[ac4] users: starting settings of user {}: inversion {}, vibration {}, chat volume {}", user, word(out), word(out + 4), word(out + 8));
+  }
 }
 REX_HOOK_RAW(sub_82968EF0) {
   const uint32_t user = ctx.r3.u32;
   __imp__sub_82968EF0(ctx, base);
-  LogAfter(ctx, "XUID wrapper 82968EF0", user);
+  LogAfter(ctx, "WriteProfileSettings", user);
 }
 REX_HOOK_RAW(sub_825896C8) {
   const uint32_t user = ctx.r3.u32;
@@ -286,6 +314,29 @@ namespace {
 uint32_t Be32(const uint8_t* base, uint32_t a) { return (uint32_t(base[a]) << 24) | (uint32_t(base[a + 1]) << 16) | (uint32_t(base[a + 2]) << 8) | base[a + 3]; }
 }  // namespace
 
+// The user (0 to 3) whose controller plays a place (0 the first player, 1 the second), as the game has it: two bytes at 82B3A914 say which
+// of its pads each place has, and the pads' owner (the application object at 87C93C04, +0x18) which user each pad was given to when they
+// pressed START (sub_821FA358 / sub_821FA368 and sub_821F9988 read the same). Before that a place has no user: its own number then.
+uint32_t Ac4PlayerUser(const uint8_t* base, uint32_t place) {
+  const uint32_t pad = base[0x82B3A914 + place], application = Be32(base, 0x87C93C04);
+  const uint32_t pads = application ? Be32(base, application + 0x18) : 0;
+  const uint32_t user = pads && pad < 4 ? Be32(base, pads + 8 + 4 * pad) : ~0u;
+  return user < 4 ? user : place;
+}
+
+
+// A SPLIT-SCREEN match is made: what each player's own save gave it (testing). The match's players are 7860 bytes each, from +552: their
+// controls at +7829 (6 and 7 are the look up and down, 4 5 or, inverted, 5 4), the vibration's strength (0 to 1) at +7856.
+REX_HOOK_RAW(sub_82319D58) {
+  const uint32_t match = ctx.r3.u32;
+  __imp__sub_82319D58(ctx, base);
+  if (!REXCVAR_GET(ac4_log_users)) return;
+  for (uint32_t place = 0; place < 2; ++place) {
+    const uint32_t player = match + 552 + 7860 * place;
+    REXLOG_INFO("[ac4] split: the match has player {} (user {}) with vibration {}, up and down {} {}", place + 1, Ac4PlayerUser(base, place),
+                int(std::lround(std::bit_cast<float>(Be32(base, player + 7856)) * 100.0f)), base[player + 7829 + 6], base[player + 7829 + 7]);
+  }
+}
 
 // The per-frame split-screen step (sub_82318C40) assigns the controller that pressed START to player 2 and then, when the "player 2's
 // data loaded" flag (+0x31D4) is still 0, asks "Load 1P data?" (sub_82318238, message 0x291F) instead of loading player 2's own data:
@@ -315,20 +366,21 @@ static void RequestStorageDevice(PPCContext& ctx, uint8_t* base, uint32_t user) 
 }
 // Player 2 joining: the game asks "Load 1P data?" because player 2's data was never loaded (flag +0x31D4 still 0), and loading it by
 // hand fails with "No storage device has been selected" since the game only ever asked for player 1's device. So: ask for player 2's
-// device (user 1) first, give the storage thread a moment, then run the game's own connect-and-load (sub_82318B40) instead of the
+// device first, give the storage thread a moment, then run the game's own connect-and-load (sub_82318B40) instead of the
 // question, which makes player 2 read their own save.
 
-// Asks the game's storage scene to load player 2's newest save into player 2's data, the way its SYSTEM > LOAD GAME does after a slot is
+// Asks the game's storage scene to load the newest save of a place's player (0 the first, 1 the second) into their data, the way its SYSTEM > LOAD GAME does after a slot is
 // chosen: it fills the scene's request fields (user +380, target data +360, slot +9112, request +21872/+21876/+21880/+21884) and its
 // per-frame update (sub_824CFAB0) carries the request out.
-static void RequestPlayerLoad(uint8_t* base, uint32_t split, uint32_t user) {
+static void RequestPlayerLoad(uint8_t* base, uint32_t split, uint32_t place) {
   constexpr uint32_t kScene = 0x82B34CD8;
+  const uint32_t user = Ac4PlayerUser(base, place);
   auto put = [&](uint32_t a, uint32_t v) { base[a] = uint8_t(v >> 24); base[a + 1] = uint8_t(v >> 16); base[a + 2] = uint8_t(v >> 8); base[a + 3] = uint8_t(v); };
   if (Be32(base, kScene + 21872) != 0) return;  // the scene is busy
   // Player 2's data sits inside the split-screen object; player 1's is pointed to from +0x258.
-  const uint32_t data = user == 1 ? split + 0x260 : Be32(base, split + 0x258);
+  const uint32_t data = place == 1 ? split + 0x260 : Be32(base, split + 0x258);
   if (data < 0x83000000u || data >= 0x88000000u) return;
-  if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: loading player {}'s newest save into {:X}", user + 1, data);
+  if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: loading player {}'s newest save (user {}) into {:X}", place + 1, user, data);
   put(kScene + 380, user);
   put(kScene + 360, data);
   put(kScene + 9112, 0);
@@ -347,10 +399,11 @@ REX_HOOK_RAW(sub_82318238) {
   const auto now = std::chrono::steady_clock::now();
   if (now - last > std::chrono::seconds(10)) {
     last = now;
-    if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: asking for player 2's storage device");
+    const uint32_t user = Ac4PlayerUser(base, 1);
+    if (REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: asking for player 2's storage device (user {})", user);
     {
       const Ac4KeepRegisters keep(ctx);  // (the question's own arguments, for the call below)
-      RequestStorageDevice(ctx, base, 1);
+      RequestStorageDevice(ctx, base, user);
     }
     if (REXCVAR_GET(ac4_split_force_p2)) g_p2_wait.store(1);
   }
@@ -412,7 +465,17 @@ static void ProgressSplitLoads(PPCContext& ctx, uint8_t* base) {
         }
       }
       ctx.r3.u64 = self;
-      if (idle && REXCVAR_GET(ac4_log_users)) REXLOG_INFO("[ac4] split: player 2's panel redrawn");
+      if (idle && REXCVAR_GET(ac4_log_users)) {
+        auto name = [base](uint32_t d) {  // (the pilot's name in a player's data, as TakePilotName reads it)
+          std::string n;
+          for (uint32_t a = d + 0x2E4C; n.size() < 24 && (base[a] || base[a + 1]); a += 2) n += !base[a] && base[a + 1] >= 32 && base[a + 1] < 127 ? char(base[a + 1]) : '?';
+          return n;
+        };
+        const uint32_t d1 = Be32(base, self + 0x258);
+        REXLOG_INFO("[ac4] split: both loaded: player 1 is '{}' (user {}), player 2 is '{}' (user {})", d1 >= 0x83000000u && d1 < 0x88000000u ? name(d1) : "",
+                    Ac4PlayerUser(base, 0), name(data), Ac4PlayerUser(base, 1));
+        REXLOG_INFO("[ac4] split: player 2's panel redrawn");
+      }
     } else if (w > 1500) g_p2_wait.store(0);
   }
 }

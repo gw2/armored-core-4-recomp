@@ -22,7 +22,12 @@ $env:PATH = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$vs\VC\T
 $cmd = "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cd /d `"$proj`" && $configure" +
        "cmake -DAC4_NET_FUZZ=ON `"$dir`" >> `"$log`" 2>&1 && cmake --build `"$dir`" >> `"$log`" 2>&1"
 $t = [Diagnostics.Stopwatch]::StartNew()
+# (one at a time: the damaged-data test and the cheat test can start together, and the second finds everything built)
+$one = New-Object Threading.Mutex $false, "Local\ac_test_fuzz_build_$(($dir.ToLowerInvariant()) -replace '[^a-z0-9]', '_')"
+try { $mine = $one.WaitOne(1800000) } catch [Threading.AbandonedMutexException] { $mine = $true }
+if (-not $mine) { "another test's build in $dir did not end in 30 minutes"; exit 1 }
 cmd /c $cmd
+$one.ReleaseMutex()
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) {
     "the fuzz build failed after $([math]::Round($t.Elapsed.TotalMinutes, 1)) min (ac4\fuzz_build.log):"
     Select-String -Path $log -Pattern 'error|not recognized' | Select-Object -First 12 | ForEach-Object { "  $($_.Line)" }

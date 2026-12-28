@@ -17,16 +17,17 @@ $fail = @()
 if (-not ($out -match 'A: in the lobby')) { $fail += 'A did not reach the lobby' }
 if (-not ($out -match 'B: in the lobby')) { $fail += 'B did not reach the lobby' }
 if (-not ($out -match 'START pressed')) { $fail += 'the match was not started' }
-$ids = Get-Content "$root\work\mp2_pids.txt"
-$logs = @("$env:USERPROFILE\ac4_prof_a\a.log", "$env:USERPROFILE\ac4_prof_b\b.log")
+. "$PSScriptRoot\pair.ps1"
+$ids = Get-Content (Pair-Pids)
+$logs = @((Pair-Log a -DefaultA), (Pair-Log b))
 . "$PSScriptRoot\ac4_pad.ps1"
 if (-not $fail) {
     # (the match to its end, judged: one win and one loss, the same match time; a draw fails)
     . "$PSScriptRoot\ac4_match_check.ps1"
     $fail += @(Ac4-MatchResult $logs[0] $logs[1] -Minutes $MatchMinutes -Pids ([int[]]$ids))
 }
-$env:NAV_PID = $ids[0]; Nav-Shot 'same_end_a' | Out-Null
-$env:NAV_PID = $ids[1]; Nav-Shot 'same_end_b' | Out-Null
+$env:NAV_PID = $ids[0]; Nav-Shot (Pair-Name 'same_end_a') | Out-Null
+$env:NAV_PID = $ids[1]; Nav-Shot (Pair-Name 'same_end_b') | Out-Null
 foreach ($l in $logs) { Select-String -Path $l -Pattern 'online: (result|match of)|match over' -ErrorAction SilentlyContinue | Select-Object -Last 2 | ForEach-Object { "  $(Split-Path $l -Leaf): $($_.Line.Substring($_.Line.IndexOf('[ac4]')))" } }
 if ($Server) {
     try {

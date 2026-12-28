@@ -12,6 +12,46 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch two-matches)
+
+- Tests: two matches of two game copies run at the same time, the second from the test folders 3 and 4 with logs, saves, addresses and pilots of
+  its own (`tools/pair.ps1`, TESTING.md). Before, one match of this game ran at a time. The checks without the game pass (261, and 51 of the shared
+  queue). All 19 tests of two copies passed two at a time on 2026-12-27, the online ones against the real server: 18 in one run, `cheats` after the
+  correction below.
+- Tests: the three- and four-player tests (`team-3`, `team-4`, `online-3`, `online-4`, `online-4of8`, `ranked-4`) and the short menu suite passed the same day.
+- Tests: a match ONLINE hosts on port 5031 or 5032. On 5003 it stopped the SYSTEM LINK match beside it, and `trade` could not host again.
+- Tests: `cheats`: the false place of `speed` and `blade` is 300 m up. Over low ground the honest copy let that AC fall under the battlefield, which
+  ended the match there and failed the round. The test's build logs when an AC is outside the battlefield.
+- Tests: a copy that comes in by CUSTOM MATCH takes its own test's match from the list, by the host's name; before, it took the first.
+
+## Not released yet (branch split-screen-players)
+
+- SPLIT-SCREEN: each player gets the save of the controller they play with. Before, player 1 always got the first controller's and player 2
+  the second's, whichever controllers they had pressed START on.
+- SYSTEM LINK and ONLINE for a player who started with controller 2, 3 or 4: the network now has a name and an ID for them, and the ONLINE forms
+  listen to their controller. Before, both were there for the first controller only.
+- Control settings: each player's vibration, look inversion and buttons were already their own, from their save. Only what a new pilot (or DEFAULT)
+  starts with differed: chat volume 100 on the first controller, 80 on the others. It is the same on all four now.
+- Test: `slots-3and4`, `slots-2and1`, `slots-online` (against the real server), `slots-lan` and `slots-lan-3` (SYSTEM LINK, controller 4 against 2
+  and 3 against 1), all new. Passed 2026-12-26, as did the SPLIT-SCREEN, CONTROL OPTIONS and GAME OPTIONS menus, `online`, `quick`, `lan` and the
+  self-test, and `ranked`, `ranked-address`, `ranked-points` and `ranked-4`. SYSTEM LINK was played on the test LAN of one PC, not between two PCs.
+  The team matches were stopped, not passed: `team-3` passed, `team-4` was stopped during its match, `online-3`, `online-4` and `online-4of8` did not run.
+- Tests: in a test match the weaker pilot fires the heavy weapon too until both have lost AP. With the machine gun alone, which Primal Armor takes
+  nearly all of, `lan` failed once as "never hit". The check of raised windows fails only when a window of its own takes the focus, no longer when
+  the person changes windows.
+- Tests: the pilots of a test match really fly (`tools/pad_duel.ps1`, as in For Answer): each turns to the nearest enemy, never a partner, boosts in and
+  fires. Until now they walked straight ahead for 43 s and fired ahead. The game logs where the enemy is only for the tests (`ac4_log_state`).
+  They hold fire and step aside while a partner is in the line of fire (shots hit partners too), and walk out of the brace of the heavy shoulder
+  weapon: an AC that has fired it neither moves nor turns until the left stick is held for about a second without boost. Two pilots who did not
+  do that stood still in `online-4of8` until the match time was over.
+  They stay near, go round an obstacle that takes their shots, and change weapons when one is empty. The weaker one stops firing at half its AP: two
+  who were both nearly down shot each other down in the same moment, a draw, in `slots-lan-3`.
+- Tests: `cheats`: against the shield the cheating pilot fires only once enough damage was shot at it (`mp2.ps1 -Late` is damage now, not seconds), and
+  the false place of `speed` and `blade` stays well inside the battlefield: at its edge the match ended on the honest copy.
+- Tests: `team-*`, `online-3`, `online-4`, `online-4of8` and `ranked*` fail when the clock decides the match: every pilot who did not win must have
+  been shot down, by every copy's log. Until now such a match passed.
+- Tests: the menu suite can run beside a match. Each start of it deleted the match's log, and failed while the match had it open.
+
 ## Not released yet (branch match-ping)
 
 - The list of matches shows each host's ping to the server, in ms. The host's game measures it when the match is listed and every 20 seconds

@@ -20,7 +20,8 @@ param([Parameter(Mandatory)][ValidateSet('strangers', 'damage', 'replay', 'relay
 $Declared = @{ strangers = 5; damage = 8; replay = 8; relay = 6 }[$Kind]
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
-$logA = "$root\ac4\run.log"; $logB = "$env:USERPROFILE\ac4_prof_b\b.log"
+. "$root\tools\pair.ps1"   # (which of the two matches that can be up at once this is: its logs, and the proxy's port)
+$logA = Pair-Log a; $logB = Pair-Log b
 $out = "$root\work\ac4_security_$Kind.txt"
 $res = @(); $fails = 0
 function Check([string]$name, [bool]$ok, [string]$why = '') { if ($ok) { $l = "ok    $name" } else { $script:fails++; $l = "FAIL  $name : $why" }; $script:res += $l; $l }
@@ -33,8 +34,8 @@ try {
     if ($Kind -ne 'strangers') {
         $mp2.Ready = $true; $mp2.Fight = $true; $mp2.GameArgs = @('--ac4_online_direct=false')
         if ($Kind -ne 'relay') {
-            $port = 5121
-            $proxy = Start-Process python -PassThru -WindowStyle Hidden -RedirectStandardOutput "$root\work\ac4_security_proxy.txt" -RedirectStandardError "$root\work\ac4_security_proxy.err" `
+            $port = 5120 + $PairNo
+            $proxy = Start-Process python -PassThru -WindowStyle Hidden -RedirectStandardOutput "$root\work\$(Pair-Name ac4_security_proxy).txt" -RedirectStandardError "$root\work\$(Pair-Name ac4_security_proxy).err" `
                 -ArgumentList '-I', '-u', "`"$root\tests\tunnel\path_proxy.py`"", "127.0.0.6:$port", $Server, $UdpPort, $Kind, '0.1'
             $mp2.ViaB = "127.0.0.6:$port"   # (an address and port of its own on this PC: For Answer's test uses 127.0.0.5:5120)
         }
@@ -86,7 +87,7 @@ try {
         Check 'the match went through the server only (ac4_online_direct = false)' ($heard -eq 2 -and $direct -eq 0) "heard through the server in $heard of 2 logs, reached directly in $direct"
         if ($Kind -ne 'relay') {
             Start-Sleep -Seconds 6
-            $said = @(Get-Content "$root\work\ac4_security_proxy.txt" -ErrorAction SilentlyContinue)
+            $said = @(Get-Content "$root\work\$(Pair-Name ac4_security_proxy).txt" -ErrorAction SilentlyContinue)
             "      path_proxy.py: $($said | Select-Object -Last 1)"
             $did = if ($Kind -eq 'damage') { 'changed' } else { 'sent again' }
             $last = "$($said | Select-Object -Last 1)"
@@ -102,7 +103,7 @@ Copy-Item -LiteralPath $logA "$root\work\ac4_security_${Kind}_A.log" -Force -Err
 $res + "$($res.Count) checks, $fails failed" | Set-Content $out
 "$($res.Count) checks, $fails failed"
 # (the two test copies and their pads)
-$ids = @(Get-Content "$root\work\mp2_pids.txt" -ErrorAction SilentlyContinue)
+$ids = @(Get-Content (Pair-Pids) -ErrorAction SilentlyContinue)
 foreach ($i in $ids) { Stop-Process -Id ([int]$i) -Force -ErrorAction SilentlyContinue }
 . "$root\tools\ac4_pad.ps1"; Nav-PadsStop
 if ($res.Count -ne $Declared) { "this run made $($res.Count) checks, but the script declares $Declared"; exit ($fails + 1000) }

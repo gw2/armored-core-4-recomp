@@ -1,8 +1,8 @@
 # ONLINE > TRADE between two copies, through the real menus and the matchmaking server: copy 1 opens a trade and waits in the game's trade
 # screen, copy 2 finds it in TRADE's list and joins it. Each offers a schematic, both press OK, and each copy must have saved what the other
 # offered (its log counts the pilot's schematics and images before and after). Then a match's lobby: TRADE there, the other pilot chosen, the
-# invitation accepted, a second schematic each, and both are back in the lobby, still in the match. The port copy 1 hosts on (5003) is taken by
-# this test all along: the trade and the match have to be on a free port, by themselves, and the other copy has to come in all the same.
+# invitation accepted, a second schematic each, and both are back in the lobby, still in the match. The port copy 1 hosts on is taken by
+# this test all along (one of its own, not the usual 5003, which the match beside it may host on and leave at any time): the trade and the match have to be on a free port, by themselves, and the other copy has to come in all the same.
 #
 #   powershell -File tools\run_tests.ps1 -Trade        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
@@ -39,7 +39,8 @@ if ($Worker) {   # --- one copy's way to the ONLINE menu, both at the same time
 $script:results = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_pad.ps1"
-$exe = "$(Test-Build (Split-Path $exe))\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
+. "$root\tools\pair.ps1"; $team = @{ 1 = (Pair-Teams)[0]; 2 = (Pair-Teams)[1] }   # (which of the two matches that can be up at once this is: its addresses, and its two of the kept pilots Team1 to 4)
+$dirs = @{}; foreach ($n in 1, 2) { $dirs[$n] = Test-Build (Split-Path $exe) -Copy $n }   # (tests run each copy from a fixed folder: tools\test_build.ps1)
 $all = 1, 2; $id = @{}
 $gives = @{ 1 = 'FROM ONE', 'ONE AGAIN'; 2 = 'FROM TWO', 'TWO AGAIN' }   # (the schematics each copy trades: from the menu, from the lobby)
 $work = "$root\work\trade"; New-Item -ItemType Directory -Force $work | Out-Null
@@ -51,11 +52,10 @@ function On-List([string]$version) {
 # TRADE pressed on the ONLINE menu, the form filled in: TRADE's list is there.
 function Open-Trades([int]$n) { Use-Copy $n $id[$n]; Go '1B6E'; Ac4-Form 'connect' $Server | Out-Host; if (-not (Ac4-WaitLog 'matchmaking: \d+ trades listed' 20)) { throw "copy ${n}: no list of trades ($(Ac4-Overlay))" }; Start-Sleep -Milliseconds 1200 }
 # Takes a UDP port, as another program on this PC would, before a copy hosts on it: with a server set the game has to host on a free one by itself.
-# (one that is taken already, by another test's copy, does as well)
 function Take-Port([int]$port) {
     $s = New-Object Net.Sockets.Socket ([Net.Sockets.AddressFamily]::InterNetwork), ([Net.Sockets.SocketType]::Dgram), ([Net.Sockets.ProtocolType]::Udp)
     $s.ExclusiveAddressUse = $true
-    try { $s.Bind((New-Object Net.IPEndPoint ([Net.IPAddress]::Any), $port)); "  port $port is taken by this test" | Write-Host } catch { "  port $port is taken already: $_" | Write-Host }
+    $s.Bind((New-Object Net.IPEndPoint ([Net.IPAddress]::Any), $port)); "  port $port is taken by this test" | Write-Host
     $s
 }
 # Copy 1 hosts on another port than the taken one: what the game wrote of it since line $from of its log.
@@ -90,6 +90,7 @@ function Trade-Schematics([int]$k) {
     Start-Sleep -Seconds 3
     foreach ($n in $all) { Use-Copy $n $id[$n]; Nav-Shot "trade\6_after$n$k" | Out-Null; "  copy $n after the trade: highlight on $(Ac4-Focus)" }
 }
+$port = Pair-Port
 try {
     $slots = @(Nav-PadsStart 2)
     foreach ($n in $all) {
@@ -99,12 +100,12 @@ try {
         $file = "$dir\B13EBABEBABEBABE\465307D6\00000001\ASSMBLY0000\DESDOC.DAT"; $bytes = [IO.File]::ReadAllBytes($file)
         foreach ($k in 0, 1) { $at = 8 + 0x1EB0 * $k; [Array]::Clear($bytes, $at, 48); $letters = [Text.Encoding]::BigEndianUnicode.GetBytes($gives[$n][$k]); [Array]::Copy($letters, 0, $bytes, $at, $letters.Length) }
         [IO.File]::WriteAllBytes($file, $bytes)
-        New-Item -ItemType Directory -Force "$root\work\input_trade$n", "$env:USERPROFILE\ac4_team_online\$n" | Out-Null
+        New-Item -ItemType Directory -Force "$root\work\input_trade$n", "$env:USERPROFILE\ac4_team_online\$($team[$n])" | Out-Null
         Start-Turn   # (never two in the same moment: tools\test_build.ps1)
-        $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList '--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
-            '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=127.0.0.$n",
+        $p = Start-Process "$($dirs[$n])\ac4.exe" -WorkingDirectory $dirs[$n] -PassThru -ArgumentList '--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
+            '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=$(Pair-Ip $n)",
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_trade$n" -replace '\\', '/')`"",
-            "--ac4_online_name=Team$n", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$n"   # (the kept pilots of the team test)
+            "--ac4_online_port=$port", "--ac4_online_name=Team$($team[$n])", "--ac4_online_dir=$($env:USERPROFILE -replace '\\', '/')/ac4_team_online/$($team[$n])"   # (the kept pilots of the team test)
         $id[$n] = $p.Id; Keep-Log (Log-Of $n) "trade$n" $p.Id   # (a failed test's logs are kept: tools\keep_logs.ps1)
     }
     Nav-MultiLayout $id[1], $id[2]; Nav-Mute $id[1], $id[2]
@@ -114,7 +115,6 @@ try {
     Result 'both copies reach the ONLINE menu' (-not @($run | Where-Object { -not $_.HasExited -or $_.ExitCode }).Count)
 
     # --- copy 1 opens a trade ---
-    $said = Get-Content "$env:USERPROFILE\ac4_team_online\1\online.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^port=\d+$' }; $port = if ($said) { [int]($said -replace '^port=', '') } else { 5003 }
     $taken = Take-Port $port; $from = @(Get-Content (Log-Of 1)).Count
     Open-Trades 1
     Nav-Keys 'space'
@@ -147,12 +147,14 @@ try {
     # --- a match's lobby: copy 1 hosts, copy 2 comes by CUSTOM MATCH ---
     foreach ($n in $all) { Use-Copy $n $id[$n]; Start-Sleep -Milliseconds 800; if ((Ac4-Focus) -in '1B58', '1B59', '1B5B') { Go '1B58' @('1B6C', '1B6D', '1B6E') }; $null = Ac4-FocusTo '1B6D' 'up'; Go '1B6D' @('1B7A', '1B76', '1B77') }
     $from = @(Get-Content (Log-Of 1)).Count
+    Room-Turn   # (until copy 2 is in: the other match does not host and search meanwhile)
     Use-Copy 1 $id[1]; Go '1B77'; Ac4-Form 'host' $Server | Out-Host; if (-not (Ac4-WaitFocus @('1B81', '1B84') 30)) { throw "copy 1: after the form the highlight is on $(Ac4-Focus)" }
     Go '1B84' @('1B8A') 30; $null = Ac4-WaitLog 'matchmaking: listed as \w+ on .*, for 2 players' 20
     Free-Port 'hosting' $from
     Use-Copy 2 $id[2]; Go '1B76'; Ac4-Form 'connect' $Server | Out-Host; if (-not (Ac4-WaitLog 'matchmaking: \d+ matches listed' 20)) { throw 'copy 2: no list of matches' }
-    Start-Sleep -Milliseconds 1200; Nav-Keys 'space'
+    Start-Sleep -Milliseconds 1200; Ac4-TakeRoom $Server (Log-Of 1) "$env:USERPROFILE\ac4_team_online\$($team[2])\online_key.txt"
     if (-not (Ac4-WaitFocus @('1B8A') 45)) { throw "copy 2: not in the lobby (highlight on $(Ac4-Focus))" }
+    Room-Done
     Start-Sleep -Seconds 2
     # --- TRADE there: copy 1 chooses the other pilot, who is asked, and says YES ---
     $came = @{}; foreach ($n in $all) { $came[$n] = (Lines-Of $n 'trade: connected').Count }
@@ -172,6 +174,7 @@ try {
     Result 'after it both are back in the lobby, and neither copy closed or crashed' ($back -and -not $crash.Count)
 } catch { "stopped: $_"; foreach ($n in $all) { if ($id[$n]) { Use-Copy $n $id[$n]; Nav-Shot "trade\stuck$n" | Out-Null } } } finally {
     if ($taken) { $taken.Close() }
+    Room-Done
     foreach ($n in $all) { if ($id[$n]) { Stop-Process -Id $id[$n] -Force -ErrorAction SilentlyContinue }; Copy-Item (Log-Of $n) "$work\copy$n.log" -ErrorAction SilentlyContinue }
     Nav-PadsStop
 }

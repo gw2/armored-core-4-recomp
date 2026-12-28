@@ -1,6 +1,6 @@
 # SYSTEM LINK with more than two players, as that many PCs on one LAN: three or four copies on the test LAN adapter, each with its own address
 # (10.250.0.1 to .4), its own controller, its own copy of the test save and its own window spot. The first creates a TEAM MATCH 4 through the real
-# menus, the others find it by the game's own broadcast and enter; the host picks the map where pilots who walk forward meet and the shortest time; all READY,
+# menus, the others find it by the game's own broadcast and enter; the host picks the map the test pilots fight on and the shortest time; all READY,
 # and the host presses START (with three the game asks "Not all members are present yet. Begin match with these members?": OK). Then they fight, to the
 # match's end, and every copy must tell the same match.
 #
@@ -18,6 +18,7 @@ $Declared = if ($Online) { 17 } else { 10 }
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
+. "$root\tools\ac4_match_check.ps1"
 function Log-Of([int]$n) { "$env:USERPROFILE\ac4_team$n.log" }
 # Everything pressed from here on goes to copy $n.
 function Use-Copy([int]$n, [int]$id) { $env:NAV_PID = "$id"; $env:NAV_PAD = "$n"; $env:NAV_LOG = (Log-Of $n); $script:who = "copy $n" }
@@ -49,8 +50,8 @@ if ($Worker) {   # --- one copy's way to the SYSTEM LINK page, all copies at the
 $script:results = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_pad.ps1"
-$exe = "$(Test-Build (Split-Path $exe))\ac4.exe"   # (tests run it from a fixed folder: tools\test_build.ps1)
 $all = 1..$Players; $id = @{}
+$dirs = @{}; foreach ($n in $all) { $dirs[$n] = Test-Build (Split-Path $exe) -Copy $n }   # (tests run each copy from a fixed folder: tools\test_build.ps1)
 $tag = "p$Players$(if ($Online) { "_online_$Rules" })"
 # The match as the server's list has it now, for anybody who asks (as the hostile client's kept pilot, work\hostile_pilots.json): its line, or nothing.
 function On-List { $m = Select-String -LiteralPath (Log-Of 1) -Pattern 'matchmaking: listed as (\w+) on' | Select-Object -Last 1; if (-not $m) { return }
@@ -63,7 +64,7 @@ try {
         $dir = Nav-TestData -Copy "team$n"; Remove-Item (Log-Of $n) -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Force "$root\work\input_team$n" | Out-Null
         Start-Turn   # (never two in the same moment: tools\test_build.ps1)
-        $p = Start-Process $exe -WorkingDirectory (Split-Path $exe) -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
+        $p = Start-Process "$($dirs[$n])\ac4.exe" -WorkingDirectory $dirs[$n] -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', "--ac4_net_ip=$(if ($Online) { "127.0.0.$n" } else { "10.250.0.$n" })",
             "--user_data_root=$($dir -replace '\\', '/')", "--log_file=$((Log-Of $n) -replace '\\', '/')", "--ac4_test_pad=$($slots[$n - 1])", "--ac4_test_input=`"$("$root\work\input_team$n" -replace '\\', '/')`"") + $(if ($Online) {
             # (each copy its own pilot on the server, signed up once and kept: Team1 to Team4)
@@ -142,11 +143,8 @@ try {
         Result 'START with a player missing asks whether to begin without' $asks "highlight on $(Ac4-Focus)"
         Start-Sleep -Milliseconds 500; $null = Ac4-FocusTo '1' 'left' 4; Nav-Keys 'space'
     } else { Start-Sleep -Seconds 3; Result 'START with all players asks nothing' ((Ac4-Focus) -ne '2') "highlight on $(Ac4-Focus)" }
-    # (the fight, tools\mp2.ps1's: forward until they stand in front of each other, then firing; each pad is let go when its match is over)
-    foreach ($n in $all) {
-        Use-Copy $n $id[$n]; $fire = if ($n % 2) { 'RightShoulder,LeftShoulder' } else { 'RightShoulder' }
-        Nav-PadHold $n '0 32767 0 0 0 0' @($all | ForEach-Object { Log-Of $_ }) 'match over' -InMatch -Seconds 330 -Then "0 0 0 0 0 0 $fire pulse @34; 0 0 0 0 0 0 A,X @0.35; 0 0 0 0 0 0 @1.5; 0 0 0 0 0 0 $fire pulse" -After 43
-    }
+    # (the fight, tools\pad_duel.ps1: each turns to the nearest enemy, goes there and fires until the match is over; copies 1 and 3 with both weapons)
+    foreach ($n in $all) { Nav-Duel $n (Log-Of $n) ([bool]($n % 2)) }
     Use-Copy 1 $id[1]
     $end = (Get-Date).AddSeconds(60); $ap = 'state: match AP((?: \d+)+)\s*$'
     do { $pilots = @(foreach ($n in $all) { $m = Select-String -LiteralPath (Log-Of $n) -Pattern $ap | Select-Object -Last 1; if ($m) { @($m.Matches[0].Groups[1].Value.Trim() -split ' ').Count } else { 0 } }); if (-not @($pilots | Where-Object { $_ -ne $Players }).Count) { break }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $end)
@@ -161,7 +159,9 @@ try {
     $end = (Get-Date).AddMinutes(5)
     while ((Get-Date) -lt $end -and @($all | Where-Object { -not (Select-String -LiteralPath (Log-Of $_) -Pattern $over -Quiet) }).Count -and @($all | Where-Object { Get-Process -Id $id[$_] -ErrorAction SilentlyContinue }).Count -eq $Players) { Start-Sleep -Seconds 1 }
     $res = @(foreach ($n in $all) { $m = Select-String -LiteralPath (Log-Of $n) -Pattern $over | Select-Object -Last 1; if ($m) { $g = $m.Matches[0].Groups; "  copy $($n): $($g[3].Value), slot $($g[1].Value), AP $($g[4].Value), $($g[5].Value) s" | Write-Host; [pscustomobject]@{ Players = [int]$g[2].Value; Slot = [int]$g[1].Value; Outcome = $g[3].Value; Ap = [int]$g[4].Value; Seconds = [int]$g[5].Value } } })
-    Result 'the match is played to its end on every copy, in the same time' ($res.Count -eq $Players -and ($res.Seconds | Measure-Object -Minimum).Minimum -ge 20 -and (($res.Seconds | Measure-Object -Maximum).Maximum - ($res.Seconds | Measure-Object -Minimum).Minimum) -le 2) "$($res.Count) results, seconds: $($res.Seconds -join ', ')"
+    # (and shots decided it, not the clock: every pilot who lost was shot down)
+    $wrong = @(Ac4-JudgeShotDown @($all | ForEach-Object { Log-Of $_ }))
+    Result 'shots decide the match, not the clock, and it ends on every copy in the same time' (-not $wrong.Count -and $res.Count -eq $Players -and ($res.Seconds | Measure-Object -Minimum).Minimum -ge 20 -and (($res.Seconds | Measure-Object -Maximum).Maximum - ($res.Seconds | Measure-Object -Minimum).Minimum) -le 2) "$($res.Count) results, seconds: $($res.Seconds -join ', '); $($wrong -join '; ')"
     # (the game puts them in two teams by turns as they come in: copies 1 and 3 against 2 and 4)
     $one = @(@($res)[0].Outcome, @($res)[2].Outcome | Sort-Object -Unique); $two = @(@($res)[1].Outcome, $(if ($Players -eq 4) { @($res)[3].Outcome }) | Where-Object { $_ } | Sort-Object -Unique)
     Result 'the results fit each other: the partners have the same, the other team the opposite, or it is a draw for all' ($res.Count -eq $Players -and $one.Count -eq 1 -and $two.Count -eq 1 -and "$one $two" -in 'win loss', 'loss win', 'draw draw') "copies 1 to $($Players): $($res.Outcome -join ', ')"
