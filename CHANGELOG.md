@@ -16,7 +16,11 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 
 - Tests: two matches of two game copies run at the same time, the second from the test folders 3 and 4 with logs, saves, addresses and pilots of
   its own (`tools/pair.ps1`, TESTING.md). Before, one match of this game ran at a time. The checks without the game pass (261, and 51 of the shared
-  queue); not yet tried in the game.
+  queue). All 19 tests of two copies passed two at a time on 2026-12-27, the online ones against the real server: 18 in one run, `cheats` after the
+  correction below.
+- Tests: a match ONLINE hosts on port 5031 or 5032. On 5003 it stopped the SYSTEM LINK match beside it, and `trade` could not host again.
+- Tests: `cheats`: the false place of `speed` and `blade` is 300 m up. Over low ground the honest copy let that AC fall under the battlefield, which
+  ended the match there and failed the round. The test's build logs when an AC is outside the battlefield.
 - Tests: a copy that comes in by CUSTOM MATCH takes its own test's match from the list, by the host's name; before, it took the first.
 
 ## Not released yet (branch split-screen-players)
