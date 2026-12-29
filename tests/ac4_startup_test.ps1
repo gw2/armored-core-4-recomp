@@ -13,7 +13,7 @@
 #   powershell -File tools\run_tests.ps1 -Startup        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([switch]$Count)
-$Declared = 35
+$Declared = 38
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 if (-not $env:NAV_COPY) { $env:NAV_COPY = 'startup' }

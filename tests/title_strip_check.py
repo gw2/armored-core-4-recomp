@@ -2,9 +2,10 @@
     python -I tests/title_strip_check.py <the disc's menu folder> <the cache's menu folder>
 Compares the letters (the dark pixels) of the strip, texture 9 of match.xpr, with the game's own ONLINE strip, on texture 1. No picture of the
 screen is taken. Prints one line for each check; the exit code is the number of failures."""
-import os, sys
+import os, struct, sys, tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+from drb_dump import Drb
 from menu_bundle import Bundle
 import xtex
 
@@ -49,4 +50,27 @@ check("the disc's says something else (Xbox Live)", before < 0.5, "%.2f like the
 a, b, w = disc[9][0], cache[9][0], disc[9][1]
 other = sum(a[i:i + 4] != b[i:i + 4] for i in range(0, len(a), 4) if not (X0 <= i // 4 % w < X1 and Y0 <= i // 4 // w < Y1))
 check("nothing but the letters was changed", other == 0 and disc[1][0] == cache[1][0], "%d other pixels" % other)
+# The two SYSTEM LINK screens have ONLINE's titles beside their own (ac4_menu_patch.cpp, AddOnlineTitles), each cut from its strip of texture 1.
+LINK = {"piece8": (0, 45, 446, 103, 0, 420, 446, 478, 1), "PlayerMatch": (0, 45, 495, 103, 0, 240, 495, 298, 1),
+        "RankMatch": (0, 45, 444, 103, 0, 180, 444, 238, 1), "Trade": (0, 45, 316, 103, 0, 300, 316, 358, 1)}
+
+
+def sprites(folder, dialog):
+    with tempfile.TemporaryDirectory() as t:
+        path = os.path.join(t, "match.drb")
+        got = Bundle(folder, "match").get(".drb")
+        with open(path, "wb") as f:
+            f.write(bytes(got[-1] if isinstance(got, (tuple, list)) else got))
+        d = Drb(path)
+        for _, words in d.dialogs():
+            if d.s(words[0]) == dialog:
+                shapes = [(d.s(o[0]), *d.shape(o[1])) for _, _, o in d.objects(words)]
+                return {name: struct.unpack(">9h", d.raw("SHPR", at, 18)) for name, kind, at in shapes if kind == "Sprite" and name in LINK}
+    return {}
+
+
+for dialog in ("SystemLinkMatch", "SessionSystemLink"):
+    got = sprites(sys.argv[2], dialog)
+    check("%s has the titles SYSTEM LINK, PLAYER MATCH, RANKED MATCH and TRADE" % dialog, got == LINK, str(got))
+check("PLAYER MATCH is the one of the game's own screen", sprites(sys.argv[1], "OnlineMatch").get("PlayerMatch") == LINK["PlayerMatch"], "another place")
 sys.exit(failed)

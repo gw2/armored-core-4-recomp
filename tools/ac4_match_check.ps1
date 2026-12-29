@@ -11,6 +11,8 @@
 #   Ac4-JudgeShotDown $l    what is wrong with a match of any number of pilots by all its copies' logs: every pilot who lost was shot down. (A match that
 #                           ran out the clock has a winner too, the team with more AP: one passed the team test on 2026-12-26)
 #   Ac4-JudgeWatch $log 'A' what is wrong with the cheat detection's word about the other pilots, who are honest
+#   Ac4-JudgeTitles $log 'A' 'PLAYER MATCH'[, ...]   what is wrong with the titles of the two screens ONLINE shares with SYSTEM LINK (ENTER MATCH / CREATE
+#                           MATCH, and CREATE MATCH's RULES): these with ONLINE, each at least once; SYSTEM LINK without it
 #   Ac4-JudgeResults $a $b  what is wrong with two results (no game: tests\run_tests_selftest.ps1 tries it)
 # The game's line (ac4\src\ac4_online.cpp): "match over...: slot 0 of 2: win, AP 31692, 1 destroyed, 142 s", ONLINE always, SYSTEM LINK with
 # ac4_log_state.
@@ -79,6 +81,20 @@ function Ac4-JudgeWatch([string]$Log, [string]$Copy) {   # (the cheat detection,
     $w = @(Select-String -LiteralPath $Log -Pattern 'watch: the pilot at \d+: .*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Matches[0].Value })
     if (-not $w.Count) { "$Copy did not watch the other pilot for cheating" }
     foreach ($l in @($w | Where-Object { $_ -match 'CHEATING' })) { "$Copy says an honest pilot cheats: $l" }
+}
+function Ac4-JudgeTitles([string]$Log, [string]$Copy, [string[]]$Online = @()) {   # (the game's lines: which title is drawn on page 3 and 6, when it changes; and the page that is up)
+    $title = @{}; $page = ''; $on = $false; $seen = @(); $wrong = @()
+    foreach ($l in @(Select-String -LiteralPath $Log -Pattern "state: title of page (\d) '([^']*)'", 'online: scene \w+ state: page (\d+) ', 'online: (hosting on port|searching through the server|opening a trade|ranked: opponents found)', 'online: left' -ErrorAction SilentlyContinue)) {
+        $g = $l.Matches[0].Groups; $told = $l.Matches[0].Value
+        if ($told -eq 'online: left') { $on = $false; continue }
+        if ($told -notlike '*page*') { $on = $true; continue }
+        if ($told -like 'state: title*') { $title[$g[1].Value] = $g[2].Value; if ($page -ne $g[1].Value) { continue } } else { $page = $g[1].Value }
+        if ($page -notin '3', '6') { continue }
+        $now = "$($title[$page])"; $seen += $now
+        if ($now -notin $(if ($on) { $Online } else { 'SYSTEM LINK' })) { $wrong += "$Copy's page $page has the title '$now' $(if ($on) { 'with ONLINE' } else { 'without ONLINE' })" }
+    }
+    $wrong | Select-Object -Unique
+    foreach ($t in $(if ($Online) { $Online } else { 'SYSTEM LINK' })) { if ($seen -notcontains $t) { "$Copy never showed the title $t" } }
 }
 function Ac4-MatchResult([string]$LogA, [string]$LogB, [int]$Minutes = 6, [int[]]$Pids = @()) {
     $has = { param($log, $what) [bool](Select-String -LiteralPath $log -SimpleMatch $what -Quiet -ErrorAction SilentlyContinue) }

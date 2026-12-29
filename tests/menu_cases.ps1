@@ -1073,6 +1073,17 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'the PLAYER MATCH menu answers the mouse again'; Steps = 'hover 210,182 600; hover 210,259 600'; LogRx = 'mouse menu: focus 1B' }
         )
     }
+    # (the two screens ONLINE shares with SYSTEM LINK, ENTER MATCH / CREATE MATCH and CREATE MATCH's RULES: which title the game draws on them, by its log)
+    @{
+        Name = 'pad: the titles of SYSTEM LINK and ONLINE (leaves the mission menu: the suite starts the game over afterwards)'
+        Enter = 'press 1118,605 3500; press 210,540 1500; press 545,382 6000; pad:enter,wait:3; wait 1500; press 642,585 3000; press 731,382 3000'
+        Cases = @(
+            @{ Name = 'SYSTEM LINK has its own title'; Steps = 'press 210,226 3000'; Buttons = @('1B78', '1B79'); LogRx = "state: title of page 3 'SYSTEM LINK'"; NoLogRx = "title of page \d '[^']*MATCH" }
+            @{ Name = 'SYSTEM LINK: CREATE MATCH has it too'; Steps = 'press 210,250 3000'; Buttons = @('1B81', '1B84'); LogRx = "state: title of page 6 'SYSTEM LINK'"; NoLogRx = "title of page \d '[^']*MATCH"; BackTo = '1B58' }
+            @{ Name = 'ONLINE: CREATE MATCH hosts under the title PLAYER MATCH'; Steps = 'press 210,163 3000; press 210,222 3500; press 210,336 3500; pad:enter; waitbtn:1B84,30; wait 1500'; Buttons = @('1B81', '1B84'); LogRx = @('online: hosting on port', "state: title of page 3 'PLAYER MATCH'", "state: title of page 6 'PLAYER MATCH'"); NoLogRx = "title of page \d '[^']*SYSTEM LINK"; BackTo = '1B58' }
+            @{ Name = 'SYSTEM LINK after it has its own title again'; Steps = 'press 210,226 3000'; Buttons = @('1B78', '1B79'); LogRx = "state: title of page 3 'SYSTEM LINK'"; BackTo = '1B58' }
+        )
+    }
     # (2026-12-19: the game stood still for 3 s each time LEADERBOARDS opened, a second for each of its requests. By pad, so that every full run has it)
     @{
         Name = 'pad: LEADERBOARDS (leaves the mission menu: the suite starts the game over afterwards)'

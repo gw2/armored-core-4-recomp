@@ -12,6 +12,15 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch online-title)
+
+- The title at the top no longer says SYSTEM LINK while ONLINE looks for a match or hosts one. The two screens ONLINE shares with SYSTEM LINK (ENTER
+  MATCH / CREATE MATCH, and CREATE MATCH with its RULES) now have the title of the menu the player came from: PLAYER MATCH, RANKED MATCH or
+  TRADE. SYSTEM LINK keeps its own. The titles are the game's own pictures (match.xpr, texture 1); the menu patch puts them on both screens
+  beside the old one (`AddOnlineTitles`), and the one that is true is shown, as the game does on its own screens.
+- Tests: the ONLINE, SYSTEM LINK, RANKED MATCH and TRADE matches fail when one of these screens has a wrong title, by the game's log; a menu group for
+  the titles of both; `startup` checks the pictures in the game's data.
+
 ## Not released yet (branch time-left)
 
 - Tests: the time left in the status window is right again. The times of earlier runs are one list for all branches, beside the shared test queue, so

@@ -295,6 +295,7 @@ if (-not $Mouse) {   # --- with the pads ---------------------------------------
         if ($Result) {   # (the match to its end: both must have played it, with one winner; tools\ac4_match_check.ps1)
             . "$PSScriptRoot\ac4_match_check.ps1"
             $bad = @(Ac4-MatchResult $logOfA $logOfB -Minutes 6 -Pids $a.Id, $b.Id)
+            $titles = @(if ($Online) { 'PLAYER MATCH' }); $bad += @(Ac4-JudgeTitles $logOfA 'A' $titles) + @(Ac4-JudgeTitles $logOfB 'B' $titles)
             if ($Again -and -not $bad.Count) {   # (another match in the same room, until each has fired: the shots are counted from 0 again)
                 $from = @{}; foreach ($n in 1, 2) { $from[$n] = @(Get-Content $logs["$('AB'[$n - 1])"]).Count }
                 function New-Lines([int]$n, [string]$rx) { @(Get-Content $logs["$('AB'[$n - 1])"] | Select-Object -Skip $from[$n]) -match $rx }

@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 263
+$Declared = 268
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -177,6 +177,15 @@ $mlog = "$env:TEMP\ac4_match_selftest.log"
 Set-Content $mlog '[x] [ac4] online: match over: slot 0 of 2: win, AP 31692, 1 destroyed, 142 s'; $mr = Ac4-ReadResult $mlog
 Set-Content $mlog '[x] [ac4] match over (SYSTEM LINK or split screen: nothing reported): slot 1 of 2: loss, AP 0, 0 destroyed, 90 s'; $mr2 = Ac4-ReadResult $mlog; Remove-Item $mlog
 Check 'the game''s result lines are read (ONLINE and SYSTEM LINK)' ($mr -and $mr.Outcome -eq 'win' -and $mr.Ap -eq 31692 -and $mr.Seconds -eq 142 -and $mr.Pilots -eq 2 -and $mr2 -and $mr2.Outcome -eq 'loss' -and $mr2.Seconds -eq 90)
+# (the titles of the two screens ONLINE shares with SYSTEM LINK)
+$t0 = "[ac4] state: title of page 3 'SYSTEM LINK'", "[ac4] state: title of page 6 'SYSTEM LINK'"; $tOn = "[ac4] state: title of page 3 'PLAYER MATCH'", "[ac4] state: title of page 6 'PLAYER MATCH'"
+$p3 = '[ac4] online: scene 83541E90 state: page 3 system-link flag 1'; $p6 = '[ac4] online: scene 83541E90 state: page 6 system-link flag 1'; $h = '[ac4] online: hosting on port 5003'; $gone = '[ac4] online: left'
+function Titled([string[]]$lines, [string[]]$online = @()) { Set-Content $mlog $lines; $r = @(Ac4-JudgeTitles $mlog 'A' $online); Remove-Item $mlog; , $r }
+Check 'a match by SYSTEM LINK says SYSTEM LINK' (-not (Titled ($t0 + $p3 + $p6)).Count)
+Check 'one ONLINE says PLAYER MATCH, and SYSTEM LINK again after it' (-not (Titled ($t0 + $h + $tOn + $p3 + $p6 + $gone + $t0[0] + $t0[1] + $p3) 'PLAYER MATCH').Count)
+Check 'ONLINE with the title SYSTEM LINK fails' ((Titled ($t0 + $h + $p3 + $p6) 'PLAYER MATCH').Count -ge 1)
+Check 'SYSTEM LINK with a title of ONLINE fails' ((Titled ($t0 + $h + $tOn + $p3 + $gone + $p3) 'PLAYER MATCH').Count -eq 1)
+Check 'no title at all, or two at once, fails' ((Titled @($p3)).Count -ge 1 -and (Titled ("[ac4] state: title of page 3 'SYSTEM LINK + PLAYER MATCH'", $p3)).Count -ge 1)
 # (the fight, by both copies' AP lines)
 $shotA = @{ Mine = 36892, 36000, 35489; Other = 36892, 30000, 8290, 0 }; $shotB = @{ Mine = 36892, 30001, 8290, 0; Other = 36892, 36000, 35489 }
 $walkA = @{ Mine = 36892, 0; Other = 36892, 36892 }; $walkB = @{ Mine = 36892, 36892; Other = 36892, 0 }

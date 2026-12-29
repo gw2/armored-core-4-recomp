@@ -129,7 +129,8 @@ REX_EXTERN(__imp__sub_824A4D68);  // press the control with an id on a dialog (w
 
 REX_EXTERN(__imp__sub_82325128);  // the lobby: its texts and which buttons are lit (page UI, Xbox Live, match settings, place settings)
 REX_EXTERN(sub_824A6FE0);  // a control of a dialog by its name (dialog, name)
-REX_EXTERN(sub_824A7B60);  // a control's look (control, 0 shown / 5 hidden)
+REX_EXTERN(sub_824A7B60);  // a control is drawn or not (control, 0 = not)
+REX_EXTERN(__imp__sub_82325710);  // the match-select scene's pages: bring one up (page UI, page, hosting, ranked)
 REX_EXTERN(sub_82324428);  // the match-select scene: go to another scene (scene, 2 = TRADE)
 REX_EXTERN(sub_824CB138);  // a trade's connection: 1 while there is no partner (connection)
 REX_EXTERN(sub_823DC118);  // how many schematics are saved (the schematics' store)
@@ -1433,6 +1434,7 @@ constexpr uint32_t kCreatePage = 6, kPageRules = 0x30D48;  // (CREATE MATCH: the
 constexpr uint32_t kMembers = 0x21698;  // the lobby's member list, eight places (sub_824C5268 counts who is in it)
 constexpr uint32_t kRankedId = 0x1B6C, kTradeId = 0x1B6E, kLeaderboardsId = 0x1B6F;      // the Xbox Live menu (PLAYER MATCH is 0x1B6D)
 constexpr uint32_t kQuickId = 0x1B7A, kCustomId = 0x1B76, kCreateId = 0x1B77;           // PLAYER MATCH
+constexpr uint32_t kRulesId = 0x1B81;  // CREATE MATCH: its RULES row
 constexpr uint32_t kEnterMatchId = 0x1B78, kCreateMatchId = 0x1B79;                      // SYSTEM LINK (watched: its own dialog, focus on these)
 
 // A button press on a dialog (dialog, id): true when ONLINE took it. (The mouse calls this too: it presses buttons without the hook.)
@@ -1804,6 +1806,47 @@ static void TakePilotName(const uint8_t* base, uint32_t scene) {
   g_pilot = name;
 }
 
+// The title of the two SYSTEM LINK screens (pages 3 and 6), which ONLINE's searches and rooms go through: SYSTEM LINK, or with ONLINE the
+// title of the menu the player came from. The titles are on both screens (ac4_menu_patch.cpp, AddOnlineTitles) and one is shown.
+constexpr uint32_t kPageUi = 0x20;  // (the page UI is a part of the match-select scene)
+static void ShowMatchTitle(PPCContext& ctx, uint8_t* base, uint32_t ui, uint32_t coming_up) {  // (coming_up: the page that is about to)
+  struct Title { uint32_t name; const char* says; };  // (the names as the game's own code has them; "piece%d" takes a number)
+  constexpr Title kTitles[] = {{0x8202B898, "SYSTEM LINK"}, {0x8202B7C0, "PLAYER MATCH"}, {0x8202B7CC, "RANKED MATCH"}, {0x8202B708, "TRADE"}};
+  constexpr struct { uint32_t page, at; } kScreens[] = {{3, 0x434}, {6, 0x440}};
+  constexpr uint32_t kStrip = 8, kFlags = 0x14, kDrawn = 0x40;
+  const size_t want = !g_active.load() ? 0 : g_trade.load() ? 3 : g_ranked.load() ? 2 : 1;
+  const Ac4KeepRegisters keep(ctx);
+  for (const auto& screen : kScreens) {
+    const uint32_t dialog = Load32(base, ui + screen.at);
+    if (!dialog) continue;
+    uint32_t objects[std::size(kTitles)] = {};
+    for (size_t i = 0; i < std::size(kTitles); ++i) {
+      ctx.r3.u64 = dialog; ctx.r4.u64 = kTitles[i].name; ctx.r5.u64 = kStrip;
+      sub_824A6FE0(ctx, base);
+      objects[i] = ctx.r3.u32;
+    }
+    if (!objects[want]) continue;  // (the game's own layout: it has the one title)
+    bool changed = false;
+    for (size_t i = 0; i < std::size(kTitles); ++i) {
+      if (!objects[i] || ((base[objects[i] + kFlags] & kDrawn) != 0) == (i == want)) continue;
+      ctx.r3.u64 = objects[i]; ctx.r4.u64 = i == want;
+      sub_824A7B60(ctx, base);
+      changed = true;
+    }
+    if ((!changed && screen.page != coming_up) || !REXCVAR_GET(ac4_log_state)) continue;
+    std::string says;  // (for the tests: what is drawn, read back)
+    for (size_t i = 0; i < std::size(kTitles); ++i)
+      if (objects[i] && (base[objects[i] + kFlags] & kDrawn)) says += (says.empty() ? "" : " + ") + std::string(kTitles[i].says);
+    REXLOG_INFO("[ac4] state: title of page {} '{}'", screen.page, says);
+  }
+}
+
+// (before a page comes up, so that no other title is seen first)
+REX_HOOK_RAW(sub_82325710) {
+  ShowMatchTitle(ctx, base, ctx.r3.u32, ctx.r4.u32);
+  __imp__sub_82325710(ctx, base);
+}
+
 REX_HOOK_RAW(sub_82329D48) {
   g_native_board = false;
   g_scene = ctx.r3.u32;
@@ -2125,6 +2168,12 @@ void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
   }
   static bool debug_done = false;
   const uint32_t top = Ac4TopDialog(base);
+  // ONLINE can end while its screen is up, when a search finds nothing: what the screen does next is SYSTEM LINK, and its title says so.
+  static bool titled = false;
+  if (const bool active = g_active.load(); active != titled && (page == 3 || page == 6) && top && (FindButton(base, top, kEnterMatchId) || FindButton(base, top, kRulesId))) {
+    titled = active;
+    ShowMatchTitle(ctx, base, scene + kPageUi, page);
+  }
   if (!debug_done && REXCVAR_GET(ac4_debug_page) >= 0 && top && FindButton(base, top, kSystemLinkButtonId)) {
     debug_done = true;
     REXLOG_INFO("[ac4] online: asking the scene {:08X} for page {}", scene, REXCVAR_GET(ac4_debug_page));
