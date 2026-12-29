@@ -95,6 +95,6 @@ F10 quit · F11 fullscreen · F4 settings · F3 debug overlay · `` ` `` log con
   between two, three and four copies on one PC: never between two PCs, and
   never between two internet connections.
 - The matchmaking server runs over HTTPS since 0.5.41. Matches through it, also
-  without any forwarded port, have been played between two copies on one PC only.
+  without any forwarded port, have been played between copies on one PC only.
 - Not tested: missions past the first, and videos shown inside a menu window.
 - "Resolve region is empty" draw errors were seen in the log now and then.
