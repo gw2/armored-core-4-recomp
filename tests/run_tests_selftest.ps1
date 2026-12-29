@@ -201,8 +201,8 @@ Check 'the AP lines end when a pilot is down: what still hits the winner afterwa
 
 # (the other AC on the screen, by the game's own lines)
 function Seen([string[]]$l) { Set-Content $mlog @($l | ForEach-Object { "[x] [ac4] state: enemy drawn $_" }); @(Ac4-JudgeSeen $mlog 'A'); Remove-Item $mlog }
-Check 'an AC drawn whenever it is faced is on the screen' (-not @(Seen (@('24 at 640 350, 210 m, 3') * 6 + @('0, 300 m, 90') * 9)).Count)
-Check 'an AC that is faced and not drawn fails' (@(Seen (@('0, 210 m, -3') * 6 + @('24 at 640 350, 210 m, 3') * 2) | Where-Object { $_ -match 'only 2 times' }).Count -eq 1)
+Check 'an AC drawn whenever it is faced is on the screen' (-not @(Seen (@('24 at 640 350, 210 m, 3') * 6 + @('0 at 640 350, 300 m, 90') * 9)).Count)
+Check 'an AC that is faced and not drawn fails' (@(Seen (@('0 at 640 350, 210 m, -3') * 6 + @('24 at 640 350, 210 m, 3') * 2) | Where-Object { $_ -match 'only 2 times' }).Count -eq 1)
 Check 'a log that does not say it fails' (@(Seen @('24 at 640 350, 210 m, 3')).Count -eq 1)
 
 # --- a run (of tests that are skipped: nothing is started) ---

@@ -81,8 +81,9 @@ function Ac4-JudgeWatch([string]$Log, [string]$Copy) {   # (the cheat detection,
     if (-not $w.Count) { "$Copy did not watch the other pilot for cheating" }
     foreach ($l in @($w | Where-Object { $_ -match 'CHEATING' })) { "$Copy says an honest pilot cheats: $l" }
 }
-# The game's line, five times a second (ac4\src\ac4_online.cpp): "state: enemy drawn <models> at <x> <y>, <metres> m, <degrees>", or "state: enemy
-# drawn 0, <metres> m, <degrees>": how many of the other AC's models the game drew in the picture the player sees, and how far to the side of straight ahead it is.
+# The game's line, five times a second (ac4\src\ac4_online.cpp): "state: enemy drawn <models> at <x> <y>, <metres> m, <degrees>": how many of the other
+# AC's models the game drew in the picture the player sees, and how far to the side of straight ahead it is. While the other AC is beside the picture
+# (the camera turns ahead of the AC) the line is "state: enemy outside the picture, ...", which counts for nothing here.
 function Ac4-JudgeSeen([string]$Log, [string]$Copy) {
     $ahead = @(Select-String -LiteralPath $Log -Pattern 'state: enemy drawn (\d+)(?: at -?\d+ -?\d+)?, (\d+) m, (-?\d+)\s*$' -ErrorAction SilentlyContinue | ForEach-Object { , $_.Matches[0].Groups } | Where-Object { [math]::Abs([int]$_[3].Value) -le 20 })
     $seen = @($ahead | Where-Object { [int]$_[1].Value -gt 0 })

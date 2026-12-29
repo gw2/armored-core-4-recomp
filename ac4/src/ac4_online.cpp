@@ -1268,12 +1268,14 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
 // picture it makes, whether the model is drawn (1) or not. The picture being made is told by a number (1: what the player sees; others: shadows and
 // the like), and the camera is at the renderer's +0x400, its view-projection at +0x140. An AC is drawn as many models, all near its place, so the
 // models drawn within 15 m of the enemy's place are its own: "state: enemy drawn <models> at <x> <y>, <metres> m, <degrees>" (the place on a picture
-// of 1280 x 720), or "state: enemy drawn 0, <metres> m, <degrees>".
+// of 1280 x 720; 0 models: it is in front of the camera and not drawn), or "state: enemy outside the picture, <metres> m, <degrees>": the camera turns
+// ahead of the AC, so an enemy near by can be beside the picture although the AC faces it.
 struct EnemySeen {
   std::mutex mutex;  // (the models are drawn on another thread than the match runs on)
   bool known = false;
   float place[3] = {};
   uint32_t models = 0;
+  bool in_picture = false;
   float x = 0.0f, y = 0.0f;
 };
 static EnemySeen g_enemy_seen;
@@ -1289,15 +1291,15 @@ REX_HOOK_RAW(sub_824708C0) {
   std::lock_guard<std::mutex> lock(g_enemy_seen.mutex);
   if (!g_enemy_seen.known) return;
   const float* const e = g_enemy_seen.place;
-  const float dx = number(matrix + 0x30) - e[0], dy = number(matrix + 0x34) - e[1], dz = number(matrix + 0x38) - e[2];
-  if (!(dx * dx + dy * dy + dz * dz < 15.0f * 15.0f)) return;
   const uint32_t view = renderer + 0x400 + 0x140;
   auto clip = [&](uint32_t i) { return e[0] * number(view + 4 * i) + e[1] * number(view + 16 + 4 * i) + e[2] * number(view + 32 + 4 * i) + number(view + 48 + 4 * i); };
   const float w = clip(3);
   if (!(w > 0.0f) || std::abs(clip(0)) > w || std::abs(clip(1)) > w) return;
-  ++g_enemy_seen.models;
+  g_enemy_seen.in_picture = true;
   g_enemy_seen.x = 640.0f + 640.0f * clip(0) / w;
   g_enemy_seen.y = 360.0f - 360.0f * clip(1) / w;
+  const float dx = number(matrix + 0x30) - e[0], dy = number(matrix + 0x34) - e[1], dz = number(matrix + 0x38) - e[2];
+  if (dx * dx + dy * dy + dz * dz < 15.0f * 15.0f) ++g_enemy_seen.models;
 }
 
 static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::vector<int32_t>& left) {
@@ -1345,20 +1347,20 @@ static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::
   // (the enemy's place is kept up with every frame: an AC flies 20 m and more in the time between two lines)
   uint32_t models = 0;
   float x = 0.0f, y = 0.0f;
-  bool looked = false;
+  bool looked = false, in_picture = false;
   {
     std::lock_guard<std::mutex> lock(g_enemy_seen.mutex);
     looked = g_enemy_seen.known;
     g_enemy_seen.known = enemy != 0;
     for (int i = 0; i < 3; ++i) g_enemy_seen.place[i] = foe[12 + i];
-    if (tell) models = std::exchange(g_enemy_seen.models, 0u), x = g_enemy_seen.x, y = g_enemy_seen.y;
+    if (tell) models = std::exchange(g_enemy_seen.models, 0u), in_picture = std::exchange(g_enemy_seen.in_picture, false), x = g_enemy_seen.x, y = g_enemy_seen.y;
   }
   if (!tell) return;
   // (and where this pilot is, and how much higher the enemy: an AC braced by its own heavy weapon does not move)
   if (enemy) REXLOG_INFO("[ac4] state: own place {:.1f} {:.1f} {:.1f}, the enemy {:.1f} higher", me[12], me[13], me[14], foe[13] - me[13]);
   if (enemy) REXLOG_INFO("[ac4] state: sight {:.0f} {:.0f} {}{}", nearest, degrees, enemy, partners);
-  if (enemy && looked && models) REXLOG_INFO("[ac4] state: enemy drawn {} at {:.0f} {:.0f}, {:.0f} m, {:.0f}", models, x, y, nearest, degrees);
-  else if (enemy && looked) REXLOG_INFO("[ac4] state: enemy drawn 0, {:.0f} m, {:.0f}", nearest, degrees);
+  if (enemy && looked && in_picture) REXLOG_INFO("[ac4] state: enemy drawn {} at {:.0f} {:.0f}, {:.0f} m, {:.0f}", models, x, y, nearest, degrees);
+  else if (enemy && looked) REXLOG_INFO("[ac4] state: enemy outside the picture, {:.0f} m, {:.0f}", nearest, degrees);
 }
 
 // A lobby's message to the player, by the number of its text, for the tests.
