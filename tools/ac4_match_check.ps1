@@ -13,6 +13,7 @@
 #   Ac4-JudgeWatch $log 'A' what is wrong with the cheat detection's word about the other pilots, who are honest
 #   Ac4-JudgeTitles $log 'A' 'PLAYER MATCH'[, ...]   what is wrong with the titles of the two screens ONLINE shares with SYSTEM LINK (ENTER MATCH / CREATE
 #                           MATCH, and CREATE MATCH's RULES): these with ONLINE, each at least once; SYSTEM LINK without it
+#   Ac4-JudgeSeen $log 'A'  what is wrong with how the copy drew the other AC: it is on the screen whenever the own AC faces it
 #   Ac4-JudgeResults $a $b  what is wrong with two results (no game: tests\run_tests_selftest.ps1 tries it)
 # The game's line (ac4\src\ac4_online.cpp): "match over...: slot 0 of 2: win, AP 31692, 1 destroyed, 142 s", ONLINE always, SYSTEM LINK with
 # ac4_log_state.
@@ -96,6 +97,14 @@ function Ac4-JudgeTitles([string]$Log, [string]$Copy, [string[]]$Online = @()) {
     $wrong | Select-Object -Unique
     foreach ($t in $(if ($Online) { $Online } else { 'SYSTEM LINK' })) { if ($seen -notcontains $t) { "$Copy never showed the title $t" } }
 }
+# The game's line, five times a second (ac4\src\ac4_online.cpp): "state: enemy drawn <models> at <x> <y>, <metres> m, <degrees>", or "state: enemy
+# drawn 0, <metres> m, <degrees>": how many of the other AC's models the game drew in the picture the player sees, and how far to the side of straight ahead it is.
+function Ac4-JudgeSeen([string]$Log, [string]$Copy) {
+    $ahead = @(Select-String -LiteralPath $Log -Pattern 'state: enemy drawn (\d+)(?: at -?\d+ -?\d+)?, (\d+) m, (-?\d+)\s*$' -ErrorAction SilentlyContinue | ForEach-Object { , $_.Matches[0].Groups } | Where-Object { [math]::Abs([int]$_[3].Value) -le 20 })
+    $seen = @($ahead | Where-Object { [int]$_[1].Value -gt 0 })
+    if ($ahead.Count -lt 5) { "$Copy faced the other AC only $($ahead.Count) times by its log: no saying whether it was on the screen" }
+    elseif ($seen.Count -lt $ahead.Count / 2) { "$Copy faced the other AC $($ahead.Count) times, and it was on the screen only $($seen.Count) times" }
+}
 function Ac4-MatchResult([string]$LogA, [string]$LogB, [int]$Minutes = 6, [int[]]$Pids = @()) {
     $has = { param($log, $what) [bool](Select-String -LiteralPath $log -SimpleMatch $what -Quiet -ErrorAction SilentlyContinue) }
     $end = (Get-Date).AddMinutes($Minutes); $gone = $false
@@ -108,7 +117,7 @@ function Ac4-MatchResult([string]$LogA, [string]$LogB, [int]$Minutes = 6, [int[]
     foreach ($c in @(@('A', $LogA), @('B', $LogB))) { if (-not (& $has $c[1] 'picture: gameplay')) { "$($c[0]) never showed the match" } }
     $a = Ac4-ReadResult $LogA; $b = Ac4-ReadResult $LogB
     foreach ($r in @(@('A', $a), @('B', $b))) { if ($r[1]) { Write-Host "  $($r[0])'s result: $($r[1].Outcome), AP $($r[1].Ap), $($r[1].Kills) destroyed, $($r[1].Seconds) s" } }
-    $wrong = @(Ac4-JudgeResults $a $b) + @(Ac4-JudgeFight (Ac4-ReadAp $LogA) (Ac4-ReadAp $LogB)) + @(Ac4-JudgeWatch $LogA 'A') + @(Ac4-JudgeWatch $LogB 'B')
+    $wrong = @(Ac4-JudgeResults $a $b) + @(Ac4-JudgeFight (Ac4-ReadAp $LogA) (Ac4-ReadAp $LogB)) + @(Ac4-JudgeWatch $LogA 'A') + @(Ac4-JudgeWatch $LogB 'B') + @(Ac4-JudgeSeen $LogA 'A') + @(Ac4-JudgeSeen $LogB 'B')
     if ($wrong.Count) { $t = Get-Date -Format HHmmss; Copy-Item $LogA "$PSScriptRoot\..\work\bad_match_${t}_A.log"; Copy-Item $LogB "$PSScriptRoot\..\work\bad_match_${t}_B.log" }   # (for the cause: the next start of the game deletes them)
     $wrong
 }

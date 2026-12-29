@@ -244,14 +244,14 @@ function Run-Steps([string]$steps) {
         elseif ($s -match '^padto:([0-9A-F]+)$') {   # (the pad's down until the state line's focus is that button: a popup whose buttons keep no places on the screen, as a player moves in it)
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             $want = $Matches[1]
-            for ($i = 0; $i -lt 8 -and (Last-State) -notmatch "\bfocus=$want\s*$"; $i++) {
-                $was = Last-State; Nav-Keys 's' | Out-Null
+            for ($i = 0; $i -lt 8 -and -not (At-Focus $want); $i++) {
+                $was = Last-State; $focuses = { @(Select-String -LiteralPath $log -SimpleMatch 'state: menu focus ' -ErrorAction SilentlyContinue).Count }; $had = & $focuses; Nav-Keys 's' | Out-Null
                 # (until the state line itself changes: another line of the game's log coming first was taken for the step, and the
                 # next down went past the button)
-                $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-State) -eq $was) { Start-Sleep -Milliseconds 30 }
-                if ((Last-State) -eq $was) { Note RETRY "down towards $want did nothing in 1.5 s: pressed again" }
+                $e = (Get-Date).AddMilliseconds(1500); while ((Get-Date) -lt $e -and (Last-State) -eq $was -and (& $focuses) -eq $had) { Start-Sleep -Milliseconds 30 }
+                if ((Last-State) -eq $was -and (& $focuses) -eq $had) { Note RETRY "down towards $want did nothing in 1.5 s: pressed again" }
             }
-            if ((Last-State) -notmatch "\bfocus=$want\s*$") { $script:pressProblems += "padto:${want}: the focus did not get there ($((Last-State) -replace '^.*focus=', 'focus '))" }
+            if (-not (At-Focus $want)) { $script:pressProblems += "padto:${want}: the focus did not get there ($((Last-State) -replace '^.*focus=', 'focus '))" }
         }
         elseif ($s -like 'kb:*') {   # keys of the copy's own keyboard (tools\nav.ps1, Nav-Strokes): "kb:enter,wait:0.5,shift+up,type:abc"
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
@@ -343,6 +343,13 @@ function Run-Steps([string]$steps) {
         elseif ($s -like 'input:*') {   # the copy's own mouse and keys together, as Nav-Input's lines ("input:keydown Left Ctrl|wheel 3|keyup Left Ctrl")
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             $bad = @(Nav-Input (@('focus') + @($s.Substring(6) -split '\|' | ForEach-Object { $_.Trim() }))); if ($bad.Count) { $script:pressProblems += "input: $($bad -join '; ')" }
+        }
+        elseif ($s -match '^padhold:([-\d]+(?: [-\d]+){5}),(\d+)$') {   # ("padhold:<LX LY RX RY LT RT>,<ms>": sticks and triggers held so long, and let go: sticks -32768..32767, triggers 0..255)
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            Nav-PadConnect; $held = $Matches[1]; $ms = [int]$Matches[2]
+            Nav-PadHold ([int]$env:NAV_PAD) $held -Seconds ([math]::Ceiling($ms / 1000) + 2)
+            Start-Sleep -Milliseconds $ms
+            Nav-PadHold ([int]$env:NAV_PAD) '0 0 0 0 0 0'; Start-Sleep -Milliseconds 200
         }
         elseif ($s -like 'pad:*') {
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
@@ -442,6 +449,8 @@ function Region-Diff([string]$a, [string]$b) {
     for ($i = 0; $i -lt [math]::Min($x.Count, $y.Count); $i++) { if ($x[$i] -ne $y[$i]) { $n++ } }
     return $n
 }
+# The highlight is on this button: by the state line, or by the "menu focus" line of a menu that is no dialog (the image editor's own).
+function At-Focus([string]$Id) { if ((Last-State) -match "\bfocus=$Id\s*$") { return $true }; $m = @(Select-String -LiteralPath $log -SimpleMatch 'state: menu focus ' -ErrorAction SilentlyContinue)[-1]; return [bool]($m -and $m.Line -match "menu focus $Id ") }
 function Last-State { $s = State-Lines; if ($s.Count) { return $s[-1] } else { return '' } }
 
 Add-Type -AssemblyName System.Windows.Forms

@@ -31,14 +31,13 @@ server. Do not attach files of the game.
 
 - **ONLINE between two PCs over the internet**, through a matchmaking server (the only way ONLINE connects). Nobody forwards a
   port: please say what kind of internet connection each player has (home router, mobile, company), and what the log's
-  `[tunnel]` lines say ("reached directly" or only "through the server"). No earlier ONLINE test counts: they ran on one PC,
-  not as players play (marked invalid on 2026-12-15). To run a server of your own, see [server/README.md](server/README.md).
+  `[tunnel]` lines say ("reached directly" or only "through the server"). So far it has only run between copies on one PC. To run a server of your own, see [server/README.md](server/README.md).
 - **Running a server of your own**, with each of the three kinds of certificate ([server/README.md](server/README.md)), on other
   machines and networks than the one it was tried on.
 - **SYSTEM LINK between two PCs on the same local network.** Finding the
   match, the lobby and a full match.
-- **Three or more players in one room.** What two players who joined have for
-  each other goes through the host. This has only been tested without the game.
+- **More than four players in one room.** Matches of three and four have been
+  fought to their end, as copies on one PC, which has room for four.
 - Everybody in an ONLINE match needs the same version, 0.5.42 or later: earlier
   ones do not find it.
 
@@ -56,18 +55,17 @@ server. Do not attach files of the game.
 - **Keyboard and mouse in missions.** The key layout and MOUSE LOOK.
 - **SPLIT-SCREEN.** A whole match with two pads, each player's own AC and
   saves.
-- **The Release build.** It reaches the title menu; nothing past that has been
-  checked.
+- **The Release build.** Built from a clean folder it loads a save, opens
+  SYSTEM and starts a mission here. Longer play, and a second PC, are open.
 
 ## Not worth reporting
 
-- RANKED MATCH in ONLINE says it needs Xbox Live. It does.
 - Pilots without a name in their data are "Unknown" in the lobby.
 - `Resolve region is empty` in the log.
 
 ## The tests there are
 
-**All of them, or a few: `tools\run_tests.ps1`** (the same switches as For Answer's). Switches pick the tests (`-SelfTest -OwnPad -Menus -SkipIntro -Online -Lan -SameSave -Fuzz -Cheats -Startup -DefaultServer -Display -Fps -MatchList -Controller -Board -OwnBoard -TeamMatch -Slots -Draw -Trade -Tunnel -Https -Server -Hostile`, `-All`, `-CleanBuild` (only when asked for: it builds the port from a clean folder, as a release, and plays it), `-Only <name>`); with none, all run. `-Hostile` plays a hostile client against the matchmaking server; it uses up this PC's sign-ups there for an hour, so it waits until nothing else is left in the queue, of either game. The menu suite's mouse tests run only with `-Mouse`, its keyboard groups (INPUT DEVICE, the menus, KEYBOARD CONFIGURATION with every key changed and kept, typing on the ONLINE forms, every standard key in a mission) only with `-Keyboard`; both use the copy's own mouse and keyboard, never the real ones. A small status window (on the second screen, never made the active window) shows the test running, the results so far and the time; at the end there is one table with each test's result and time (also in `work\run_tests\results.txt`). A failed test's logs are kept: `work\run_tests\failed\<date>_<time>_<test>` has the log of every game copy it started, its output and why it failed. No later run deletes such a folder (a Full menu suite's can be large: delete old ones by hand); a passed test's logs are not kept (`tools\keep_logs.ps1`, the same in both games). `-List` shows what would run. Tests Armored Core 4 does not have yet (own pad, SYSTEM LINK on the LAN adapter, same save, fuzz) are listed as skipped. Every game copy the tests start listens to a virtual pad of its own; the online test goes through the matchmaking server (`-ServerName`, default acmp.duckdns.org) only. Its own checks, without a game: `tests\run_tests_selftest.ps1`.
+**All of them, or a few: `tools\run_tests.ps1`** (the same switches as For Answer's). Switches pick the tests (`-SelfTest -Documents -OwnPad -Menus -SkipIntro -Online -Lan -SameSave -Fuzz -Cheats -Startup -DefaultServer -Display -Fps -MatchList -Controller -Board -OwnBoard -TeamMatch -Slots -Regulation -Draw -Trade -Rematch -Tunnel -Https -Server -ServerGuide -Hostile`, `-All`, `-CleanBuild` (only when asked for: it builds the port from a clean folder, as a release, and plays it), `-Only <name>`); with none, all run. `-Hostile` plays a hostile client against the matchmaking server; it uses up this PC's sign-ups there for an hour, so it waits until nothing else is left in the queue, of either game. The menu suite's mouse tests run only with `-Mouse`, its keyboard groups (INPUT DEVICE, the menus, KEYBOARD CONFIGURATION with every key changed and kept, typing on the ONLINE forms, every standard key in a mission) only with `-Keyboard`; both use the copy's own mouse and keyboard, never the real ones. A small status window (on the main screen, never made the active window) shows the test running, the results so far and the time; at the end there is one table with each test's result and time (also in `work\run_tests\results.txt`). A failed test's logs are kept: `work\run_tests\failed\<date>_<time>_<test>` has the log of every game copy it started, its output and why it failed. No later run deletes such a folder (a Full menu suite's can be large: delete old ones by hand); a passed test's logs are not kept (`tools\keep_logs.ps1`, the same in both games). `-List` shows what would run. Every game copy the tests start listens to a virtual pad of its own; the online test goes through the matchmaking server (`-ServerName`, default acmp.duckdns.org) only. Its own checks, without a game: `tests\run_tests_selftest.ps1`.
 
 Every test runs the game from a fixed folder, `work\test_games\ac4\1` to `4` beside the repositories, to which it copies its own branch's build first (`tools\test_build.ps1`). Windows' firewall asks about a program once for each place it lies in, so it asks once for each of these folders and not again for a new build. A folder in use by another branch's test is never written over; the test waits for it.
 
@@ -93,10 +91,14 @@ Known gap of the menu suite on the pad (2026-12-15): the D-pad steps do not reac
 | FRAME RATE 60 and 90 as the game measures it itself, in the menu and in a mission (`--ac4_log_fps`) | `tools\run_tests.ps1 -Fps` | the game |
 | CUSTOM MATCH's list, a draw, the game's own LEADERBOARDS with the pilot's page, our own list | `tools\run_tests.ps1 -MatchList -Draw -Board -OwnBoard` | the game, the matchmaking server |
 | The server for everybody on every ONLINE form and in LEADERBOARDS; another one typed or chosen is kept | `tools\run_tests.ps1 -DefaultServer` | the game, the matchmaking server |
+| [PLAYING.md](PLAYING.md) against the game: every setting, key, menu name and file in it; and the version number, the same everywhere | `tools\run_tests.ps1 -Documents` | Python, the game's files (it is not started) |
+| Two ONLINE matches one after the other in the same lobby, each counted by the server | `tools\run_tests.ps1 -Rematch` | the game, the matchmaking server |
+| [server/README.md](server/README.md) done as it says: an empty server of its own on this PC, without Docker, with it, and the game connecting | `tools\run_tests.ps1 -ServerGuide` (`-Only server-guide`: without Docker and the game) | [Caddy](https://caddyserver.com/) in `https_tools\bin` beside the repositories, openssl, Docker Desktop (started and stopped by itself), port 443 free, the game |
 | TRADE over ONLINE between two pilots: a schematic each way, from the ONLINE menu and in a match's lobby | `tools\run_tests.ps1 -Trade` | the game, the matchmaking server |
 | A controller only the downloaded mapping list knows | `tools\run_tests.ps1 -Controller` | the game, ViGEmBus (a gamepad in Windows for about a minute) |
 | Three and four players: TEAM MATCH 4 by SYSTEM LINK and ONLINE, four in a TEAM MATCH 8 ONLINE | `tools\run_tests.ps1 -TeamMatch` | the game, the test LAN with 10.250.0.1 to .4, the matchmaking server |
-| Players on controllers 2 to 4: SPLIT-SCREEN on 3 and 4 and on 2 and 1, each with their own save and control settings; an ONLINE match of 4 against 2; SYSTEM LINK matches of 4 against 2 and 3 against 1 | `tools\run_tests.ps1 -Slots` | the game, the matchmaking server |
+| Players on controllers 2 to 4: SPLIT-SCREEN on 3 and 4 and on 2 and 1, each with their own save and control settings; an ONLINE match of 4 against 2; SYSTEM LINK matches of 4 against 2 and 3 against 1; an AC's name typed on the on-screen keyboard with controller 2 | `tools\run_tests.ps1 -Slots` | the game, the matchmaking server |
+| Two pilots whose saves use different regulations fight on the host's, and one with only regulation 1.00 never on another than the host | `tools\run_tests.ps1 -Regulation` | the game, the matchmaking server |
 | The port built from nothing but the repository, the game and the SDK | `tools\run_tests.ps1 -CleanBuild` | Visual Studio, the SDK; all processors for some minutes |
 | Starting at the title screen (`ac4_skip_intro`) | `tools\skip_intro_test.ps1` | the game (its controller is a private one, not in Windows) |
 | Two copies on one PC | `tools\mp2.ps1 -Online -Server <name> -Ready` | the game (its controllers are private ones, not in Windows; the mouse stays yours) |

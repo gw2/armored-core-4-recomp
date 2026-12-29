@@ -1176,6 +1176,27 @@ REX_HOOK_RAW(sub_8239C5F8) {
   __imp__sub_8239C5F8(ctx, base);
   g_layer_select = made;
 }
+// The image editor itself, for the menu test suite (ac4_log_state). sub_8231BFD0(scene) runs it: at +0x13C what it is at (0 the list of layers,
+// 1 a layer's menu, 2 choosing a piece, 3 the canvas), at +0x254 the layer worked on. The 16 layers are 8 bytes each from +0x1CC (the second byte: the
+// piece, 0 is none). The layer as it is being changed is at +0x24C (its piece at +1, its colour at +2), its place, size and turn in words from +0x258
+// and which way it is mirrored at +0x274 (1 across, 2 down). One line whenever any of it is another:
+// "state: image layer <n>, at <what>: piece <p> colour <c> place <x> <y> size <w> <h> turn <t> mirror <m>", and "state: image layers <16 pieces>".
+REX_EXTERN(__imp__sub_8231BFD0);
+REX_HOOK_RAW(sub_8231BFD0) {
+  const uint32_t scene = ctx.r3.u32;
+  __imp__sub_8231BFD0(ctx, base);
+  if (!REXCVAR_GET(ac4_log_state) || !PlausibleGuestPointer(scene)) return;
+  auto number = [&](uint32_t at) { return int32_t(Load32(base, scene + at)); };
+  static std::string s_layer, s_layers;
+  const std::string layer = std::format("{}, at {}: piece {} colour {} place {} {} size {} {} turn {} mirror {}", number(0x254), number(0x13C), base[scene + 0x24D], base[scene + 0x24E],
+                                        number(0x258), number(0x25C), number(0x260), number(0x264), number(0x268), number(0x274));
+  if (layer != s_layer) REXLOG_INFO("[ac4] state: image layer {}", layer);
+  s_layer = layer;
+  std::string layers;
+  for (uint32_t i = 0; i < 16; ++i) layers += std::format(" {}", base[scene + 0x1CC + 8 * i + 1]);
+  if (layers != s_layers) REXLOG_INFO("[ac4] state: image layers{}", layers);
+  s_layers = layers;
+}
 static uint32_t LayerList(const uint8_t* base) {
   const uint32_t select = g_layer_select.load();
   if (!select || Load32(base, select) != 0x82045E80) return 0;

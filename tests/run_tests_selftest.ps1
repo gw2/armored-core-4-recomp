@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 268
+$Declared = 274
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -37,19 +37,25 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (48: cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, slots-3and4, slots-2and1, slots-online, slots-lan, slots-lan-3, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 48) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 48)
+Check 'with no switch every test is listed (58: playing, version, rematch, server-guide, server-docker, server-game, cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, slots-3and4, slots-2and1, slots-online, slots-name, regulation, regulation-old, regulation-lan, slots-lan, slots-lan-3, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 58) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 58)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'),
-                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-Fps', 'fps'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-DefaultServer', 'default-server'), @('-Draw', 'draw'), @('-Trade', 'trade'), @('-CleanBuild', 'cleanbuild'))) {
+                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-Fps', 'fps'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-DefaultServer', 'default-server'), @('-Draw', 'draw'), @('-Rematch', 'rematch'), @('-Trade', 'trade'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
     Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
 }
+$l = @(Run-List @('-Documents'))
+Check '-Documents picks the player instructions and the version number' ($l.Count -eq 2 -and $l[0] -match '^playing\s.*playing_test\.py$' -and $l[1] -match '^version\s.*version_test\.py$') ($l -join ' | ')
+$l = @(Run-List @('-ServerGuide'))
+Check '-ServerGuide does the server guide without Docker, with it, and with the game, and never names the running server' ($l.Count -eq 3 -and $l[0] -match '^server-guide\s.*test_guide\.py$' -and $l[1] -match '^server-docker\s.*-Part setup$' -and $l[2] -match '^server-game\s.*-Part game$' -and -not ($l -match 'duckdns')) ($l -join ' | ')
 $l = @(Run-List @('-Cheats'))
 Check '-Cheats picks the matches with a cheating copy and the judging alone' ($l.Count -eq 2 -and $l[0] -match '^cheats\s.*-Server acmp\.duckdns\.org' -and $l[1] -match '^watch\s') ($l -join ' | ')
 $l = @(Run-List @('-TeamMatch'))
 Check '-TeamMatch plays SYSTEM LINK with three copies and with four, and ONLINE with three, four, and four in a TEAM MATCH 8' ($l.Count -eq 5 -and @($l -match '-Online -Server acmp\.duckdns\.org|-Online -Rules 8 -Server acmp\.duckdns\.org').Count -eq 3 -and $l[0] -match '^team-3\s.*-Players 3$' -and $l[1] -match '^team-4\s.*-Players 4$') ($l -join ' | ')
 $l = @(Run-List @('-Slots'))
-Check '-Slots plays SPLIT-SCREEN on controllers 3 and 4 and on 2 and 1, ONLINE, and SYSTEM LINK twice' ($l.Count -eq 5 -and $l[0] -match '^slots-3and4\s.*-First 3 -Second 4' -and $l[1] -match '^slots-2and1\s.*-First 2 -Second 1' -and $l[2] -match '^slots-online\s.*-Kind online -Server acmp\.duckdns\.org' -and $l[3] -match '^slots-lan\s.*-Kind lan -First 4 -Second 2' -and $l[4] -match '^slots-lan-3\s.*-Kind lan -First 3 -Second 1') ($l -join ' | ')
+Check '-Slots plays SPLIT-SCREEN on controllers 3 and 4 and on 2 and 1, ONLINE, SYSTEM LINK twice, and types with controller 2' ($l.Count -eq 6 -and $l[0] -match '^slots-3and4\s.*-First 3 -Second 4' -and $l[1] -match '^slots-2and1\s.*-First 2 -Second 1' -and $l[2] -match '^slots-online\s.*-Kind online -Server acmp\.duckdns\.org' -and $l[3] -match '^slots-name\s.*-Kind name' -and $l[4] -match '^slots-lan\s.*-Kind lan -First 4 -Second 2' -and $l[5] -match '^slots-lan-3\s.*-Kind lan -First 3 -Second 1') ($l -join ' | ')
+$l = @(Run-List @('-Regulation'))
+Check '-Regulation plays a match on the regulation the host sets, and keeps a pilot out who has only the first, through acmp.duckdns.org and by SYSTEM LINK' ($l.Count -eq 3 -and $l[0] -match '^regulation\s.*-Kind regulation -Server acmp\.duckdns\.org' -and $l[1] -match '^regulation-old\s.*-Kind regulation-old -Server acmp\.duckdns\.org' -and $l[2] -match '^regulation-lan\s.*-Kind regulation-lan') ($l -join ' | ')
 $l = @(Run-List @('-Online'))
 Check '-Online plays two copies by CUSTOM MATCH and by QUICK MATCH' ($l.Count -eq 2 -and $l[0] -match '^online\s' -and $l[1] -match '^quick\s.*-Quick') ($l -join ' | ')
 $l = @(Run-List @('-SkipIntro'))
@@ -109,8 +115,7 @@ Check 'the enemy ahead and far away: on towards them, with boost' (Holds '^0 327
 Check 'in range the weaker pilot fires both weapons while a pilot of the match has lost no AP' ((Holds ' RightShoulder,LeftShoulder pulse$' '100 0 2') -and (Holds ' RightShoulder,LeftShoulder pulse$' '100 0 2' 'match AP 900 880 850')) "holds '$held'"
 Check 'with a partner in between it fires nothing and steps aside on its way in' (Holds '^-32767 32767 0 0 255 0$' '100 0 2 partner 50 3') "holds '$held'"
 Check 'braced, with the enemy to one side: it walks, without boost and without fire' (Holds '^-?32767 0 [1-9]\d+ 0 0 0$' '100 20 2') "holds '$held'"
-Check 'and the machine gun alone once all have' (Holds ' 0 RightShoulder pulse$' '100 0 2' 'match AP 890 880 850') "holds '$held'"
-Check 'below half its AP the weaker one fires no more: no two pilots shot down at once' (Holds '^0 (0|32767) 0 0 0 0$' '100 0 2' 'match AP 440 500 500') "holds '$held'"
+Check 'and nothing more once all have: no two pilots shot down at once' (Holds '^0 (0|32767) 0 0 0 0$' '100 0 2' 'match AP 890 880 850') "holds '$held'"
 Check 'with no enemy to see it holds nothing' (Holds '^0 0 0 0 0 0$' '') "holds '$held'"
 [IO.File]::AppendAllText("$fd\a.log", "x match over: slot 0 of 3`r`n"); $ended = $pl.WaitForExit(8000)
 Check 'and it ends when the match is over' ($ended -and "$(Get-Content "$fd\1.hold")".Trim() -eq '0 0 0 0 0 0')
@@ -145,7 +150,7 @@ Check '-Server picks the three server tests' ($l.Count -eq 3 -and -not @($l | Wh
 $l = @(Run-List @('-BadData'))
 Check '-BadData sends its bad data to acmp.duckdns.org' ($l.Count -eq 1 -and $l[0] -match 'test_bad_data\.py acmp\.duckdns\.org$') ($l -join ' | ')
 $l = @(Run-List @('-All', '-Only', '^server'))
-Check 'and is not part of -All' ($l.Count -eq 4 -and -not @($l | Where-Object { $_ -match 'bad_data' }).Count) ($l -join ' | ')
+Check 'and is not part of -All' ($l.Count -eq 7 -and -not @($l | Where-Object { $_ -match 'bad_data' }).Count) ($l -join ' | ')
 $l = @(Run-List @('-Hostile'))
 Check '-Hostile plays the hostile client against acmp.duckdns.org' ($l.Count -eq 1 -and $l[0] -match '^server-hostile\s.*tests\\https\\hostile\.py acmp\.duckdns\.org$') ($l -join ' | ')
 Check 'its total is counted without running it' ((@(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Hostile -ShowTotals) -join '') -match '^server-hostile\s+\d+$')
@@ -202,6 +207,12 @@ Check 'a team match that ran out the clock with a loser still flying fails, by e
 Check 'the AP lines are read for the own slot' ("$($map.Mine)" -eq '90 70' -and "$($map.Other)" -eq '100 80')
 Set-Content $mlog '[x] [ac4] state: match AP 100 90', '[x] [ac4] state: match AP 80 0', '[x] [ac4] state: match AP 40 0', '[x] [ac4] state: match AP 0 0'; $map = Ac4-ReadAp $mlog; Remove-Item $mlog
 Check 'the AP lines end when a pilot is down: what still hits the winner afterwards does not count' ("$($map.Mine)" -eq '100 80' -and "$($map.Other)" -eq '90 0')
+
+# (the other AC on the screen, by the game's own lines)
+function Seen([string[]]$l) { Set-Content $mlog @($l | ForEach-Object { "[x] [ac4] state: enemy drawn $_" }); @(Ac4-JudgeSeen $mlog 'A'); Remove-Item $mlog }
+Check 'an AC drawn whenever it is faced is on the screen' (-not @(Seen (@('24 at 640 350, 210 m, 3') * 6 + @('0, 300 m, 90') * 9)).Count)
+Check 'an AC that is faced and not drawn fails' (@(Seen (@('0, 210 m, -3') * 6 + @('24 at 640 350, 210 m, 3') * 2) | Where-Object { $_ -match 'only 2 times' }).Count -eq 1)
+Check 'a log that does not say it fails' (@(Seen @('24 at 640 350, 210 m, 3')).Count -eq 1)
 
 # --- a run (of tests that are skipped: nothing is started) ---
 $env:RUN_TESTS_SKIP = 'fuzz'   # (the fuzz test opens games: listed as skipped, nothing of it runs)
@@ -473,7 +484,7 @@ if ($wasPair) { $env:TEST_PAIR = $wasPair } else { Remove-Item Env:TEST_PAIR -Er
 $named = @(Select-String "$root\tests\*.ps1", "$root\tools\mp2.ps1", "$root\tools\same_save_test.ps1" -Pattern 'ac4\\run\.log|ac4_prof_[ab]\\[ab]\.log|mp2_pids\.txt|ac4_net_ip=127\.0\.0\.\$n' | Where-Object { $_.Line -notmatch '^\s*#' -and $_.Filename -notin 'run_tests_selftest.ps1', 'test_folders_test.ps1', 'ac4_team_match_test.ps1' } | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
 Check 'no match test names a log, a file of process ids or an address itself: they come from pair.ps1 (but for the tests nothing runs beside)' (-not $named.Count) ($named -join ', ')
 $rtKeys = Get-Content $rt -Raw; $keyOf = @{}; foreach ($m in [regex]::Matches($rtKeys, "@\{ Name = '([\w-]+)'; Key = '([\w-]+)'")) { $keyOf[$m.Groups[1].Value] = $m.Groups[2].Value }
-$wantKeys = @{ 'ac4-lan' = 'lan samesave-lan slots-lan slots-lan-3'; 'ac4-ranked' = 'ranked ranked-address ranked-points'; 'ac4-heero' = 'draw samesave-online' }
+$wantKeys = @{ 'ac4-lan' = 'lan regulation-lan samesave-lan slots-lan slots-lan-3'; 'ac4-ranked' = 'ranked ranked-address ranked-points'; 'ac4-heero' = 'draw samesave-online' }
 $badKeys = @(foreach ($w in $wantKeys.Keys) { $got = @($keyOf.Keys | Where-Object { $keyOf[$_] -eq $w } | Sort-Object) -join ' '; if ($got -ne $wantKeys[$w]) { "${w}: $got" } })
 Check 'two matches that need the same thing are kept apart: the test LAN, the ranked queue, the Heero pilots' (-not $badKeys.Count -and $rtKeys.Contains('@(''~ac4-match'', "ac4-test-$name"')) ($badKeys -join ', ')
 
