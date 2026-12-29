@@ -19,7 +19,8 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   TRADE. SYSTEM LINK keeps its own. The titles are the game's own pictures (match.xpr, texture 1); the menu patch puts them on both screens
   beside the old one (`AddOnlineTitles`), and the one that is true is shown, as the game does on its own screens.
 - Tests: the ONLINE, SYSTEM LINK, RANKED MATCH and TRADE matches fail when one of these screens has a wrong title, by the game's log; a menu group for
-  the titles of both; `startup` checks the pictures in the game's data.
+  the titles of both; `startup` checks the pictures in the game's data. All passed, the matches through acmp.duckdns.org.
+- The full menu suite passed with the work of the branches below in it: 1,054 of 1,054 cases, with controller, mouse and keyboard (2026-12-29).
 
 ## Not released yet (branch small-test-gaps)
 

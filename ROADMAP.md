@@ -307,7 +307,7 @@ SYSTEM LINK:
 - [x] 0.5.0: join the match and reach the lobby (two copies on one PC, 0.4.99a; tools\mp2.ps1). Test: `lan`
 - [x] 0.5.0: READY, START and the mission loads on both copies (0.4.99b). Test: `lan`
 - [x] Checked on one PC: the other AC on screen during a fight (Test: `online`, `quick`, `lan` and the other match tests). (For two real PCs: `ac4_net_ip` / `ac4_net_peers` are for two copies on one PC; with nothing set the PC's LAN address is used)
-- [ ] 0.5.4: the SYSTEM LINK title picture (shown while ONLINE searches or hosts) still says SYSTEM LINK; same texture atlas (texture 1)
+- [x] 0.5.4: the SYSTEM LINK title picture is no longer shown while ONLINE searches or hosts: the screen has the title of the menu the player came from, PLAYER MATCH, RANKED MATCH or TRADE; SYSTEM LINK keeps its own. Test: `online`, `quick`, `ranked`, `trade`, `lan`, `startup` (the pictures), `menus: pad: the titles of SYSTEM LINK and ONLINE`
 
 ONLINE:
 
