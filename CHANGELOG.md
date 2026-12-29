@@ -14,6 +14,8 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 
 ## Not released yet (branch small-test-gaps)
 
+- ONLINE: the on-screen keyboard for a server's address has a ":" key, between 123 and SPACE, so a controller alone can type an address with a port
+  (192.168.1.20:8444). Names have no such key. Built, with menu cases for it; not run in the game yet.
 - Tests, written and not run in the game yet: every match test also checks that the other AC is on the screen when it is faced, by the game's own
   decision to draw it; two pilots with different regulations (`-Regulation`); an AC's name typed on the on-screen keyboard with controller 2
   (`slots-name`); every key of the on-screen keyboards; the image editor's canvas; a click on a part's picture in ACSIS fits it. The checks
