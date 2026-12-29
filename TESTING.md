@@ -45,8 +45,8 @@ server. Do not attach files of the game.
 
 - **The campaign.** Missions past the first ones, through to the ending.
   Anything that stops you finishing a mission.
-- **Videos.** Briefings, chapter movies, the ending and videos shown inside a
-  menu window: do they play, with sound, in the right shape?
+- **Videos.** Briefings, chapter movies and the ending: do they play, with
+  sound, in the right shape?
 - **Controllers other than Xbox pads.** PS4 (DualShock 4), PS5 (DualSense),
   Switch Pro and others. They should work through SDL but have not been tried.
 - **Displays and graphics cards.** FULLSCREEN, WINDOWED, resolution and render

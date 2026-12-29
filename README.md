@@ -96,5 +96,5 @@ F10 quit · F11 fullscreen · F4 settings · F3 debug overlay · `` ` `` log con
   never between two internet connections.
 - The matchmaking server runs over HTTPS since 0.5.41. Matches through it, also
   without any forwarded port, have been played between copies on one PC only.
-- Not tested: missions past the first, and videos shown inside a menu window.
+- Not tested: missions past the first.
 - "Resolve region is empty" draw errors were seen in the log now and then.

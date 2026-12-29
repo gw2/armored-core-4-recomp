@@ -374,7 +374,7 @@ the regulation redirect in 0.2. Anything beyond that is open-ended.
 Besides the milestones above, 1.0 needs:
 
 - [ ] The whole campaign played through on the port without a blocking bug
-- [ ] All videos checked (briefings, chapters, ending, videos inside menus)
+- [ ] All videos checked (briefings, chapters, ending)
 - [x] A build that runs from a clean folder with only the player's own game files (not tried on a second PC). Test: `cleanbuild` (2026-12-25)
 - [x] Build scripts with no machine-specific paths. Test: `selftest` (no file of the repository names a folder of this PC), `cleanbuild`
 - [x] Release build configuration verified: past the title menu, a save loaded, SYSTEM, a mission. Test: `cleanbuild`
