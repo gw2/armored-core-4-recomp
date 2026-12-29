@@ -24,11 +24,15 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 ## Not released yet (branch small-test-gaps)
 
 - ONLINE: the on-screen keyboard for a server's address has a ":" key, between 123 and SPACE, so a controller alone can type an address with a port
-  (192.168.1.20:8444). Names have no such key. Built, with menu cases for it; not run in the game yet.
-- Tests, written and not run in the game yet: every match test also checks that the other AC is on the screen when it is faced, by the game's own
-  decision to draw it; two pilots with different regulations (`-Regulation`); an AC's name typed on the on-screen keyboard with controller 2
+  (192.168.1.20:8444). Names have no such key. Tested in the game with the pad and the mouse (`menus: Title menu and MULTIPLAYER`).
+- Fixed, ONLINE and SYSTEM LINK: a pilot whose game does not have the host's regulation (its download failed or is off) could join, and fought on
+  another regulation than the rest, with other part stats. They now leave the lobby at once and are told that their game needs the download.
+  Tested with a pilot who has only 1.00, ONLINE through acmp.duckdns.org and by SYSTEM LINK (`regulation-old`, `regulation-lan`). QUICK MATCH and
+  RANKED MATCH come through the same lobby; they were not played with such a pilot.
+- Tests, passed in the game: every match test also checks that the other AC is on the screen when it is faced, by the game's own
+  decision to draw it; both pilots fight on the regulation the host sets in the lobby (`-Regulation`); an AC's name typed on the on-screen keyboard with controller 2
   (`slots-name`); every key of the on-screen keyboards; the image editor's canvas; a click on a part's picture in ACSIS fits it. The checks
-  without the game pass (267).
+  without the game pass (269).
 
 ## Not released yet (branch roadmap-current)
 
