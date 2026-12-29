@@ -226,6 +226,7 @@ which is harmless.
 | Bringing players together | `python -I test_relay.py`; with the games' own code: `tools\test_tunnel.bat` |
 | The three kinds of certificate: settings and what is written for Caddy | `python -I test_https_keeper.py` |
 | The three kinds run for real on one PC, with Caddy and Let's Encrypt's test authority [Pebble](https://github.com/letsencrypt/pebble) | `python -I test_https_live.py <folder with both>` |
+| This guide, done as it says on one PC: an empty server without Docker | `python -I test_guide.py`; with Docker, and the game connecting: `tools\run_tests.ps1 -ServerGuide` |
 | A running server, through the address players use | `python -I check_server.py https://mygame.duckdns.org` (`--fingerprint` for a self-signed one) |
 | Damaged and impossible data sent to a running server | `python -I test_bad_data.py mygame.duckdns.org` |
 

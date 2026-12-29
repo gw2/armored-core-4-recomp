@@ -12,6 +12,15 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch roadmap-current)
+
+- Tests: PLAYING.md is checked against the game (`-Documents`, `playing`): every setting, key, mouse button, menu name and file in it has to be
+  in the port's source or in the game's own menu texts. `version`: VERSION, this file and the roadmap say the same version.
+- Tests: the server guide is done as it says, with an empty server of its own on one PC (`-ServerGuide`): without Docker (`server-guide`), with it
+  (`server-docker`), and with the game connecting to it (`server-game`).
+- Tests: a rematch in the same lobby (`-Rematch`): two matches in one lobby, each counted by the server.
+- Roadmap: eight entries that say what was decided or found out, with nothing to test, are plain notes without a box.
+
 ## Not released yet (branch time-left)
 
 - Tests: the time left in the status window is right again. The times of earlier runs are one list for all branches, beside the shared test queue, so

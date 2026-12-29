@@ -195,18 +195,18 @@ together. The modding framework is 0.7.
 - [x] `cache:\` device, quit and fullscreen keys. Test: `display`
 - [x] Regulation files 1.00 – 1.60 fetched at launch, with on-screen notice. Test: `menus: SYSTEM: REGULATIONS: lowest and highest values` (the versions; not the notice)
 - [x] Xbox Live regulation prompt skipped. Test: `skipintro` (START goes straight to the title menu)
-- [ ] Local git repository and version number (done, nothing to test)
+- [x] Local git repository and version number. Test: `version`
 
 ## 0.2 – Saves and regulations in the Saved Games folder (done)
 
 Goal: everything the player owns lives under one folder named
 `Armored Core 4`, and the game folder is never modified.
 
-- [ ] Decide the exact location (decided, nothing to test): Windows' own Saved Games folder,
+- Note, the exact location (decided): Windows' own Saved Games folder,
       `C:\Users\<name>\Saved Games\Armored Core 4` (the `FOLDERID_SavedGames`
       known folder, so it follows the user if they relocate it)
 - [x] Point the user data root (saves, profile, achievements, shader cache) at the new folder: Windows' own Saved Games, as the game asks Windows for it. Test: `startup`
-- [ ] Old data in `Documents\ac4`: not migrated, by decision. The old folder was deleted (sent to the Recycle Bin) and saves start fresh (nothing to test)
+- Note: old data in `Documents\ac4` is not migrated, by decision. The old folder was deleted (sent to the Recycle Bin) and saves start fresh
 - [x] Keep the downloaded regulation file in the new folder (`regulations\regulation.bin`), leaving `game\param\regulation.bin` as shipped on the disc. Test: `startup`
 - [x] Confirmed in game: all regulations appear with the disc file back to 1.00 (the redirect swaps the file's entry in the mounted game folder). Test: `menus: SYSTEM: REGULATIONS: lowest and highest values`
 - [x] Move `ac4.toml` there, and default logs to `logs\` in the same folder (a `log_file` setting still overrides the log location) Test: `startup`
@@ -220,7 +220,7 @@ Goal: resolution, display mode and graphics options are changed from the
 game's own menus. The F3/F4/F7/backtick overlays are no longer needed by a
 player (they can stay available behind a developer switch).
 
-- [ ] Research: how the game builds its System/Options menus (done, nothing to test; findings below)
+- Note: how the game builds its System/Options menus has been looked into; the findings are below
 
 Research findings (2026-11-11):
 
@@ -273,13 +273,13 @@ Goal: the game looks better than the original where that can be done safely.
 The list is a menu of candidates, to be narrowed once 0.3 shows what can be
 exposed as settings. The two still open are in the backlog, under "Graphics".
 
-- [ ] Decide which of these are in scope (decided, nothing to test):
+- Note: which of these are in scope is decided:
   - Higher internal resolution (already works through `resolution_scale`)
   - Anisotropic texture filtering
   - ~~Ultrawide HUD and menu placement~~ (checked: fine; menus stay 16:9)
   - ~~Field-of-view control~~ (done in 0.4.0)
   - ~~Frame rate: unlocking or stabilising it~~ (done in 0.4.1: FRAME RATE row; 0.4.2: menus and videos held to 60, high rate only in missions)
-- [ ] Fix or explain the "Resolve region is empty" draw errors (explained, nothing to test; see "Graphics" in the backlog)
+- Note: the "Resolve region is empty" draw errors are explained under "Graphics" in the backlog
 - [x] Each chosen enhancement gets a setting and a default. Test: `menus: SYSTEM: VIDEO OPTIONS`
 
 Feasibility: mixed. Resolution, filtering and AA are mostly host-side and
@@ -333,18 +333,18 @@ ONLINE:
 - [x] 0.5.15: a draw seen in the game: two copies, 3 MIN, both pilots alive, DRAW on both result screens, reported as a draw. Test: `draw` (through the NAS)
 - [x] Watch a draw COUNTED on the server, both copies joined through the server; the pilot page shows it. Test: `draw` (counted), `board` (a pilot's draws on the game's own LEADERBOARDS)
 - [x] Team matches are reported by every copy and counted once, on the leaderboard for more than two pilots. Test: `ranked-4` (not the number of kills)
-- [ ] A rematch in the same lobby is reported too (built with the anti-cheat; no test here checks that a second match counts)
+- [ ] A rematch in the same lobby is reported too (built with the anti-cheat; its test, `rematch`, is written and has not run yet)
 - [ ] The game's own result screen (vsresult) fed by the server's data
 - [x] 0.5.16: the game's own LEADERBOARDS screen shows the server's ranking (now the default; `--ac4_native_board=false` gives the ImGui list with the pilot page): the game's RankingBoard opens through its container scene, and the Xbox Live statistics calls are taken over: the board's queued requests are run by our tick (the request NODE's update, not the request), the stats enumerators by rank / by player (sub_8258B160 / sub_8258B1C0) and XamEnumerate (sub_829B2C78) answer from /v1/leaderboard in the XUSER_STATS_READ_RESULTS layout, the reader is told each request finished (message 0x20 to sub_824CAFB8), and the first page is asked for with sub_824C8910. Watched: PilotB 1052, Raven 1024, Stinger 1000, Nightfall 976, PilotA 948 in the game's font. Test: `menus: pad: LEADERBOARDS`
 - [x] Native board (the default LEADERBOARDS): the pad's up and down, scrolling past the eight rows shown, B back to MULTIPLAYER; the mouse wheel scrolls it and the pointer chooses; A, Enter or a click opens the pilot's page with the server's numbers, B, Esc or BACK closes it. Test: `board`, `menus: pad: LEADERBOARDS` (through the NAS)
 - [x] Native board, left over: X (SHOW GAMER CARD, an Xbox Live page) leaves the ranking as it is, and the pad goes on in it. Test: `board`
 - [x] 0.5.17: the on-screen keyboard, the connect and host forms, the match list, the leaderboard list and the pilot page (our overlay) are drawn with the game's own font : ac4_e1 from bind\us\app.000/.001 (tools/app_extract.py lists / extracts those files; the glyph table is the .ccm, the atlas a DXT5 texture), read from the game folder at run time (nothing of it in the repository), made a texture through the SDK's immediate drawer. If the font cannot be loaded the overlay falls back to ImGui's font. Test: `match-list`, `own-board`, `menus: Title menu and MULTIPLAYER` Test: `match-list`, `board` (the pilot page on the game's own LEADERBOARDS)
-- [ ] Research: what the game's online mode needs from Xbox Live (sign-in, sessions, matchmaking, NAT, voice) and what the SDK already provides for networking (done, nothing to test; voice chat is not in this port)
+- Note: what the game's online mode needs from Xbox Live (sign-in, sessions, matchmaking, NAT, voice) and what the SDK already provides for networking has been looked into; voice chat is not in this port
 - [ ] Both players forced onto the same regulation version
 - [x] Stand in for the Live services the lobby depends on (profile sign-in, "latest regulations" gate). Test: `online`
 - [x] The two-copy test script (`tools/mp2.ps1`): CUSTOM MATCH through a server takes the match from the list. Test: `online`
 - [ ] Windows Firewall has two Block rules on the AC4 test build, which will likely stop another PC from joining a match: settle this before the test with two PCs
-- [ ] A guide for whoever runs a server, for the choice between DuckDNS, the public IP address and a self-signed certificate (written: server/README.md; nothing to test)
+- [ ] A guide for whoever runs a server, for the choice between DuckDNS, the public IP address and a self-signed certificate (server/README.md). Its steps work, without Docker and with it (`server-guide`, `server-docker`); the game connecting to such a server, `server-game`, has not run yet
 
 SPLIT-SCREEN:
 
@@ -378,8 +378,8 @@ Besides the milestones above, 1.0 needs:
 - [x] A build that runs from a clean folder with only the player's own game files (not tried on a second PC). Test: `cleanbuild` (2026-12-25)
 - [x] Build scripts with no machine-specific paths. Test: `selftest` (no file of the repository names a folder of this PC), `cleanbuild`
 - [x] Release build configuration verified: past the title menu, a save loaded, SYSTEM, a mission. Test: `cleanbuild`
-- [ ] Player-facing instructions (written: PLAYING.md; nothing to test)
-- [ ] Licensing: AC4 downloads a regulation file from archive.org by default, from an upload by a third party: it stays that way (decided 2026-12-28, nothing to test; the download itself: `startup`)
+- [x] Player-facing instructions: PLAYING.md. Test: `playing` (every setting, key and menu name in it is in the game)
+- Note, licensing: AC4 downloads a regulation file from archive.org by default, from an upload by a third party: it stays that way (decided 2026-12-28). Test of the download itself: `startup`
 - [x] No file of the repository contains a personal folder path (three lines of the changelog did). Test: `selftest`
 - [ ] The very last thing before 1.0: hide the F-key developer overlays by default (left over from 0.3)
 
@@ -394,7 +394,7 @@ Graphics:
 - [ ] Investigate enemies disappearing at a distance (shelved, see "Notes: distant enemies disappearing" below)
 - [x] Check briefing and chapter videos pillarbox correctly (they didn't; fixed) Test: `display` (the opening movie and a mission's briefing; no chapter video is played in it)
 - [x] Show menus in 16:9 with bars at the sides, like the movies; only gameplay fills an ultrawide display. Test: `display`
-- [ ] Investigate the graphics errors (`Resolve region is empty`, `PM4_DRAW_INDX_2 ... Failed in backend`) (done, nothing to test): they are rare, not logged every session. The only record is two pairs 84 ms apart in one session on 2026-11-11 (a 3-vertex rectangle-list draw in an EDRAM copy mode with an empty resolve region), during a mission, before the picture-shape changes of 0.3. None in the logs I could check since (several sessions on 2026-11-12, including missions). No visible effect was ever seen. If they come back, compare the log time with `[ac4] picture:` lines: the picture width changes when a mission starts or ends, which is the likely trigger
+- Note, the graphics errors (`Resolve region is empty`, `PM4_DRAW_INDX_2 ... Failed in backend`): they are rare, not logged every session. The only record is two pairs 84 ms apart in one session on 2026-11-11 (a 3-vertex rectangle-list draw in an EDRAM copy mode with an empty resolve region), during a mission, before the picture-shape changes of 0.3. None in the logs I could check since (several sessions on 2026-11-12, including missions). No visible effect was ever seen. If they come back, compare the log time with `[ac4] picture:` lines: the picture width changes when a mission starts or ends, which is the likely trigger
 
 Settings, saves and start:
 
