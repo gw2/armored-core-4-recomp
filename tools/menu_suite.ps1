@@ -344,6 +344,13 @@ function Run-Steps([string]$steps) {
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             $bad = @(Nav-Input (@('focus') + @($s.Substring(6) -split '\|' | ForEach-Object { $_.Trim() }))); if ($bad.Count) { $script:pressProblems += "input: $($bad -join '; ')" }
         }
+        elseif ($s -match '^padhold:([-\d]+(?: [-\d]+){5}),(\d+)$') {   # ("padhold:<LX LY RX RY LT RT>,<ms>": sticks and triggers held so long, and let go: sticks -32768..32767, triggers 0..255)
+            if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
+            Nav-PadConnect; $held = $Matches[1]; $ms = [int]$Matches[2]
+            Nav-PadHold ([int]$env:NAV_PAD) $held -Seconds ([math]::Ceiling($ms / 1000) + 2)
+            Start-Sleep -Milliseconds $ms
+            Nav-PadHold ([int]$env:NAV_PAD) '0 0 0 0 0 0'; Start-Sleep -Milliseconds 200
+        }
         elseif ($s -like 'pad:*') {
             if ($mouse.Count) { $env:NAV_NOLAUNCH = '1'; Seq-Run ($mouse -join ';') | Out-Null; $mouse = @() }
             Nav-Keys $s.Substring(4) | Out-Null

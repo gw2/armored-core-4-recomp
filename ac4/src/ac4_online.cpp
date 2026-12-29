@@ -1264,11 +1264,52 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
 // flying is for this copy's own pilot (slot 0), degrees to the right of straight ahead. An AC's matrix (virtual method +56) has its axes at +0 (left),
 // +16 (up) and +32 (backward) and its place at +48. The match's judge is at +0xC0, with each slot's team (1 or 2) in the bytes at +0xDC (it decides
 // a team match by them: sub_82358F70): a partner is no enemy, and shots hit partners too, so it says where they are.
+// Whether the enemy is on the screen, for the same tests: sub_824708C0(model, renderer, matrix) is the game's own decision, for each model and each
+// picture it makes, whether the model is drawn (1) or not. The picture being made is told by a number (1: what the player sees; others: shadows and
+// the like), and the camera is at the renderer's +0x400, its view-projection at +0x140. An AC is drawn as many models, all near its place, so the
+// models drawn within 15 m of the enemy's place are its own: "state: enemy drawn <models> at <x> <y>, <metres> m, <degrees>" (the place on a picture
+// of 1280 x 720), or "state: enemy drawn 0, <metres> m, <degrees>".
+struct EnemySeen {
+  std::mutex mutex;  // (the models are drawn on another thread than the match runs on)
+  bool known = false;
+  float place[3] = {};
+  uint32_t models = 0;
+  float x = 0.0f, y = 0.0f;
+};
+static EnemySeen g_enemy_seen;
+REX_EXTERN(__imp__sub_824708C0);
+REX_HOOK_RAW(sub_824708C0) {
+  const uint32_t renderer = ctx.r4.u32, matrix = ctx.r5.u32;
+  __imp__sub_824708C0(ctx, base);
+  if (!REXCVAR_GET(ac4_log_state) || ctx.r3.u32 != 1) return;
+  if (Milliseconds() - g_battle_at.load() > 1000) return;
+  const uint32_t picture = Load32(base, 0x82B0CC64u + 4 * Load32(base, 0x82B0CC70u));
+  if (picture < 0x40000000u || Load32(base, picture + 0x1018) != 1) return;
+  auto number = [&](uint32_t at) { return std::bit_cast<float>(Load32(base, at)); };
+  std::lock_guard<std::mutex> lock(g_enemy_seen.mutex);
+  if (!g_enemy_seen.known) return;
+  const float* const e = g_enemy_seen.place;
+  const float dx = number(matrix + 0x30) - e[0], dy = number(matrix + 0x34) - e[1], dz = number(matrix + 0x38) - e[2];
+  if (!(dx * dx + dy * dy + dz * dz < 15.0f * 15.0f)) return;
+  const uint32_t view = renderer + 0x400 + 0x140;
+  auto clip = [&](uint32_t i) { return e[0] * number(view + 4 * i) + e[1] * number(view + 16 + 4 * i) + e[2] * number(view + 32 + 4 * i) + number(view + 48 + 4 * i); };
+  const float w = clip(3);
+  if (!(w > 0.0f) || std::abs(clip(0)) > w || std::abs(clip(1)) > w) return;
+  ++g_enemy_seen.models;
+  g_enemy_seen.x = 640.0f + 640.0f * clip(0) / w;
+  g_enemy_seen.y = 360.0f - 360.0f * clip(1) / w;
+}
+
 static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::vector<int32_t>& left) {
   static std::chrono::steady_clock::time_point s_told{};
   const auto now = std::chrono::steady_clock::now();
-  if (left[0] <= 0 || now - s_told < std::chrono::milliseconds(200)) return;
-  s_told = now;
+  const bool tell = now - s_told >= std::chrono::milliseconds(200);
+  if (left[0] <= 0) {
+    std::lock_guard<std::mutex> lock(g_enemy_seen.mutex);
+    g_enemy_seen.known = false;
+    return;
+  }
+  if (tell) s_told = now;
   constexpr uint32_t kTeams = 0xC0 + 0xDC;
   auto matrix_of = [&](uint32_t slot) -> std::array<float, 16> {
     std::array<float, 16> m{};
@@ -1282,6 +1323,7 @@ static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::
     return m;
   };
   const auto me = matrix_of(0);
+  std::array<float, 16> foe{};
   uint32_t enemy = 0;
   float nearest = 0.0f, degrees = 0.0f;
   std::string partners;
@@ -1298,12 +1340,28 @@ static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::
     enemy = i;
     nearest = away;
     degrees = right;
+    foe = them;
   }
+  // (the enemy's place is kept up with every frame: an AC flies 20 m and more in the time between two lines)
+  uint32_t models = 0;
+  float x = 0.0f, y = 0.0f;
+  bool looked = false;
+  {
+    std::lock_guard<std::mutex> lock(g_enemy_seen.mutex);
+    looked = g_enemy_seen.known;
+    g_enemy_seen.known = enemy != 0;
+    for (int i = 0; i < 3; ++i) g_enemy_seen.place[i] = foe[12 + i];
+    if (tell) models = std::exchange(g_enemy_seen.models, 0u), x = g_enemy_seen.x, y = g_enemy_seen.y;
+  }
+  if (!tell) return;
   // (and where this pilot is, and how much higher the enemy: an AC braced by its own heavy weapon does not move)
-  if (enemy) REXLOG_INFO("[ac4] state: own place {:.1f} {:.1f} {:.1f}, the enemy {:.1f} higher", me[12], me[13], me[14], matrix_of(enemy)[13] - me[13]);
+  if (enemy) REXLOG_INFO("[ac4] state: own place {:.1f} {:.1f} {:.1f}, the enemy {:.1f} higher", me[12], me[13], me[14], foe[13] - me[13]);
   if (enemy) REXLOG_INFO("[ac4] state: sight {:.0f} {:.0f} {}{}", nearest, degrees, enemy, partners);
+  if (enemy && looked && models) REXLOG_INFO("[ac4] state: enemy drawn {} at {:.0f} {:.0f}, {:.0f} m, {:.0f}", models, x, y, nearest, degrees);
+  else if (enemy && looked) REXLOG_INFO("[ac4] state: enemy drawn 0, {:.0f} m, {:.0f}", nearest, degrees);
 }
 
+std::string Ac4RegulationInUse(const uint8_t* base);  // (ac4_hooks.cpp)
 REX_EXTERN(__imp__sub_824BED28);
 REX_HOOK_RAW(sub_824BED28) {
   const uint32_t scene = ctx.r3.u32;
@@ -1311,7 +1369,10 @@ REX_HOOK_RAW(sub_824BED28) {
   const uint32_t players = Load32(base, scene + 0x10000 + 62380);
   if (players < 2 || players > 8) return;
   if (const int64_t now = Milliseconds(); true) {  // (what a host tells the server: ListOnServer. A pause this long is the way from one match to the next)
-    if (now - g_battle_at.load() > 5000) ++g_battle;
+    if (now - g_battle_at.load() > 5000) {
+      ++g_battle;
+      if (REXCVAR_GET(ac4_log_state)) REXLOG_INFO("[ac4] state: the match is played on regulation {}", Ac4RegulationInUse(base));
+    }
     g_battle_pilots = players;
     g_battle_at = now;
   }

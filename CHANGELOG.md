@@ -12,6 +12,13 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch small-test-gaps)
+
+- Tests, written and not run in the game yet: every match test also checks that the other AC is on the screen when it is faced, by the game's own
+  decision to draw it; two pilots with different regulations (`-Regulation`); an AC's name typed on the on-screen keyboard with controller 2
+  (`slots-name`); every key of the on-screen keyboards; the image editor's canvas; a click on a part's picture in ACSIS fits it. The checks
+  without the game pass (267).
+
 ## Not released yet (branch time-left)
 
 - Tests: the time left in the status window is right again. The times of earlier runs are one list for all branches, beside the shared test queue, so

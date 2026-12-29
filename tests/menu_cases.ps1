@@ -17,6 +17,7 @@
 #                backspace = B, q / e = LB / RB, k = Y, l = X, "wait:<s>")
 #                "kb:<keys>" presses keys of the copy's own keyboard ("kb:enter,wait:0.5,shift+up,lmb,type:abc"), "kbto:<key>,<id>" a key
 #                until that button has the highlight
+#                "padhold:<LX LY RX RY LT RT>,<ms>" holds the sticks (-32768 to 32767) and triggers (0 to 255) so long
 #                "input:<ops>" gives the copy's own mouse and keyboard lines of the test input, separated by "|" ("input:keydown Left Shift|rel 20 0")
 #     Toml       what must stand in the copy's own ac4.toml afterwards, e.g. @{ keybind_left_shoulder = '"Z"' }
 #     Log        text that must appear in the game's log after the steps     LogRx: the same as regular expressions
@@ -39,6 +40,13 @@ $apply = 'wait 1500; pad:backspace,wait:1.5; press 638,382 2500'
 function Dot($n) { 'go {0},129 1200' -f (372 + 63 * $n) }
 # The same page with the controller, from the BASE page the assembly screen opens on: RB n times (for getting there; Dot is the mouse test).
 function PadPage($n) { (@('pad:e,wait:1.2') * $n) -join '; ' }
+
+# Keys of the on-screen keyboard typed with the pad, one after the other: moved to and pressed. $Before: pad keys pressed ahead of each A ('k,': Y, SHIFT).
+function PadType([string]$Keys, [string]$Before = '') { (@($Keys.ToCharArray() | ForEach-Object { "padkey:$_; pad:${Before}wait:0.1,space,wait:0.15" })) -join '; ' }
+# The same keys clicked: ten to a row, 80 apart from 280,317, the rows 58 apart (ac4_keyboard.cpp, BuildKeys). $Row: 0 to 3.
+function MouseType([int]$Row, [string]$Keys) { $all = @('1234567890', 'qwertyuiop', 'asdfghjkl-', "zxcvbnm,.'")[$Row]; (@($Keys.ToCharArray() | ForEach-Object { 'go {0},{1} 250' -f (280 + 80 * $all.IndexOf($_)), (317 + 58 * $Row) })) -join '; ' }
+# X deletes the last letter: all of a name.
+$emptyName = 'pad:' + ((@('l,wait:0.1') * 12) -join ',')
 
 # The game stood still (it read no controller for a quarter of a second or more, ac4_hooks.cpp). For a case where it must not.
 $stoodStill = 'stall: the game read no controller for \d+ ms'
@@ -111,16 +119,24 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'BASE: hover HEAD focuses 3E8'; Steps = 'hover 150,176 500'; State = @{ garage_focus = '3E8' } }
             @{ Name = 'BASE: picker arrow right'; Steps = 'go 694,538 900'; Log = 'part picker arrow right' }
             @{ Name = 'BASE: picker arrow left'; Steps = 'go 400,538 900'; Log = 'part picker arrow left' }
+            # (a click on the picture fits the part shown: "part slot <slot> shown <name> fitted <name>". The first of the two: another part than the fitted one; the second: the same)
+            @{ Name = 'BASE: a click on the picture of another head fits it'; Steps = 'hover 150,176 400; go 694,538 900; go 555,538 1500; go 638,382 700'; AllowMiss = $true; LogRx = @('state: part slot 0 shown (\S+) fitted (?!\1\s)\S+', 'state: part slot 0 shown (\S+) fitted \1\s*(\r?\n|$)') }
+            @{ Name = 'BASE: and a click on the first head''s picture puts that back'; Steps = 'hover 150,176 400; go 400,538 900; go 555,538 1500; go 638,382 700'; AllowMiss = $true; LogRx = @('state: part slot 0 shown (\S+) fitted (?!\1\s)\S+', 'state: part slot 0 shown (\S+) fitted \1\s*(\r?\n|$)') }
             @{ Name = 'page dot BOOSTER'; Steps = (Dot 1); State = @{ garage_page = 1 } }
             @{ Name = 'BOOSTER: every row takes the focus on hover'; HoverAll = $true }
             @{ Name = 'BOOSTER: picker arrow right'; Steps = 'hover 150,176 400; go 694,538 900'; Log = 'part picker arrow right' }
             @{ Name = 'BOOSTER: picker arrow left'; Steps = 'go 400,538 900'; Log = 'part picker arrow left' }
+            @{ Name = 'BOOSTER: a click on the picture of another booster fits it'; Steps = 'hover 150,176 400; go 694,538 900; go 555,538 1500; go 638,382 700'; AllowMiss = $true; LogRx = @('state: part slot 6 shown (\S+) fitted (?!\1\s)\S+', 'state: part slot 6 shown (\S+) fitted \1\s*(\r?\n|$)') }
+            @{ Name = 'BOOSTER: and a click on the first booster''s picture puts that back'; Steps = 'hover 150,176 400; go 400,538 900; go 555,538 1500; go 638,382 700'; AllowMiss = $true; LogRx = @('state: part slot 6 shown (\S+) fitted (?!\1\s)\S+', 'state: part slot 6 shown (\S+) fitted \1\s*(\r?\n|$)') }
             @{ Name = 'page dot WEAPON'; Steps = (Dot 2); State = @{ garage_page = 2 } }
             @{ Name = 'WEAPON: every row takes the focus on hover'; HoverAll = $true }
             @{ Name = 'WEAPON: hover R BACK focuses 3F4'; Steps = 'hover 150,278 500'; State = @{ garage_focus = '3F4' } }
             @{ Name = 'WEAPON: picker arrow right'; Steps = 'go 694,538 900'; Log = 'part picker arrow right' }
             @{ Name = 'WEAPON: picker arrow left'; Steps = 'go 400,538 900'; Log = 'part picker arrow left' }
             @{ Name = 'WEAPON: click on the picture presses the slot'; Steps = 'go 555,538 900; go 638,382 700'; Log = 'part picker picture -> pressed slot button 3F4' }
+            # (the test save has a second weapon for the back: YAMAGA beside OGOTO)
+            @{ Name = 'WEAPON: a click on the picture of another weapon fits it'; Steps = 'hover 150,278 400; go 694,538 900; go 555,538 1500; go 638,382 700'; AllowMiss = $true; LogRx = @('state: part slot 12 shown \S*YAMAGA\S* fitted \S*OGOTO', 'state: part slot 12 shown \S*YAMAGA\S* fitted \S*YAMAGA') }
+            @{ Name = 'WEAPON: and a click on the first weapon''s picture puts that back'; Steps = 'hover 150,278 400; go 400,538 900; go 555,538 1500; go 638,382 700'; AllowMiss = $true; LogRx = @('state: part slot 12 shown \S*OGOTO\S* fitted \S*YAMAGA', 'state: part slot 12 shown \S*OGOTO\S* fitted \S*OGOTO') }
             @{ Name = 'page dot STABILIZER'; Steps = (Dot 3); State = @{ garage_page = 3 }; Buttons = @('410', '411') }
             @{ Name = 'STABILIZER: every button takes the focus on hover'; HoverAll = $true }
             @{ Name = 'page dot TUNE'; Steps = (Dot 4); State = @{ garage_page = 4 }; Buttons = @('438', '439') }
@@ -722,6 +738,37 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'editor: B leaves it for the popup'; Steps = 'pad:backspace,wait:2'; Shot = 'edit_b'; Show = $true; Buttons = @('2EEA', '2EEB', '2EEC') }
         )
     }
+    # The image editor's canvas, all with the pad, read from the editor's own layer ("state: image layer <n>, at <what>: piece <p> colour <c> place
+    # <x> <y> size <w> <h> turn <t> mirror <m>", at 0 the list, 1 a layer's menu, 2 the pieces, 3 the canvas). The list's first row is layer 15.
+    @{
+        Name = 'ACSIS PAINT: the image editor''s canvas'
+        BackYes = $true
+        Enter = 'press 1119,424 3500; press 181,272 3500; press 200,388 2500; pad:space,wait:2.5; press 430,314 3500'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'A on an empty layer brings up its menu'; Steps = 'pad:space,wait:1.5'; LogRx = 'image layer 15, at 1: piece 0 '; Buttons = @('2EFE') }
+            @{ Name = 'SELECT opens the pieces'; Steps = 'padto:2EFE; pad:space,wait:1.5'; LogRx = 'image layer 15, at 2: ' }
+            @{ Name = 'A takes a piece to the canvas, in the middle, as large as it comes'; Steps = 'pad:d,wait:0.4,space,wait:1.5'; LogRx = 'image layer 15, at 3: piece [1-9]\d* colour 0 place 0 0 size 32 32 turn 0 mirror 0' }
+            @{ Name = 'the left stick moves it right'; Steps = 'padhold:32767 0 0 0 0 0,600'; LogRx = 'at 3: .* place [1-9]\d* 0 ' }
+            @{ Name = 'and left, past the middle'; Steps = 'padhold:-32768 0 0 0 0 0,1400'; LogRx = 'at 3: .* place -\d+ 0 ' }
+            @{ Name = 'and up'; Steps = 'padhold:0 32767 0 0 0 0,600'; LogRx = 'at 3: .* place -?\d+ -\d+ ' }
+            @{ Name = 'and down, past the middle'; Steps = 'padhold:0 -32768 0 0 0 0,1400'; LogRx = 'at 3: .* place -?\d+ [1-9]\d* ' }
+            @{ Name = 'it stops at the edge'; Steps = 'padhold:32767 0 0 0 0 0,6000'; LogRx = 'at 3: .* place 255 '; NoLogRx = 'place (25[6-9]|2[6-9]\d|[3-9]\d\d) ' }
+            @{ Name = 'the D-pad makes it wider and narrower'; Steps = 'pad:d,d,d,a'; LogRx = @('size 35 32 ', 'size 34 32 ') }
+            @{ Name = 'and higher and lower'; Steps = 'pad:w,w,w,s'; LogRx = @('size 34 35 ', 'size 34 34 ') }
+            @{ Name = 'RT and LT turn it'; Steps = 'padhold:0 0 0 0 0 255,500; padhold:0 0 0 0 255 0,1200'; LogRx = @('turn [1-9]\d* ', 'turn -\d+ ') }
+            @{ Name = 'X mirrors it across and Y down, each again as it was'; Steps = 'pad:l,wait:0.4,k,wait:0.4,l,wait:0.4,k,wait:0.4'; LogRx = '(?s)mirror 1\b.*mirror 3\b.*mirror 2\b.*mirror 0\b' }
+            @{ Name = 'RB and LB change its colour'; Steps = 'pad:e,wait:0.4,e,wait:0.4,q,wait:0.4'; LogRx = '(?s)colour 1 .*colour 2 .*colour 1 ' }
+            @{ Name = 'A keeps it on the layer'; Steps = 'pad:space,wait:1.5'; LogRx = @('image layer 15, at 0: piece [1-9]', 'image layers(?: 0){15} [1-9]\d*') }
+            @{ Name = 'EDIT brings it up again as it was left'; Steps = 'pad:space,wait:1.5; padto:2EFF; pad:space,wait:1.5'; LogRx = 'image layer 15, at 3: piece [1-9]\d* colour 1 place 255 [1-9]\d* size 34 34 ' }
+            @{ Name = 'B drops what is changed now'; Steps = 'pad:d,d,wait:0.5,backspace,wait:1.5,space,wait:1.5; padto:2EFF; pad:space,wait:1.5'; LogRx = '(?s)size 36 34 .*at 0: .*at 3: [^\r\n]*size 34 34 ' }
+            @{ Name = 'LEVEL DOWN and LEVEL UP move it to the layer below and back'; Steps = 'pad:backspace,wait:1.5,space,wait:1.5; padto:2F01; pad:space,wait:1.5,space,wait:1.5; padto:2F00; pad:space,wait:1.5'; LogRx = '(?s)image layers(?: 0){14} [1-9]\d* 0\b.*image layers(?: 0){15} [1-9]' }
+            @{ Name = 'REMOVE asks, and NO keeps it'; Steps = 'pad:space,wait:1.5; padto:2F02; pad:space,wait:1.5'; Buttons = @('6', '7') }
+            @{ Name = 'NO: the layer has its piece'; Steps = 'press 731,382 1800'; NoLogRx = 'image layers'; ButtonsNot = @('6', '7') }
+            @{ Name = 'REMOVE and YES empties the layer'; Steps = 'pad:space,wait:1.5; padto:2F02; pad:space,wait:1.5; press 546,382 2000'; LogRx = 'image layers(?: 0){16}'; ButtonsNot = @('6', '7') }
+            @{ Name = 'B leaves the editor for the popup'; Steps = 'wait 100'; BackTo = '2EEA' }
+        )
+    }
     @{
         Name = 'ACSIS menu: TUTORIAL'
         Enter = 'press 1119,424 3500'
@@ -845,6 +892,32 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'a click on OK now brings the message up again'; Steps = 'go 644,483 2000'; State = @{ top_vtable = '82047908' } }
             @{ Name = 'a right click closes the message only'; Steps = 'right 644,483 2000'; State = @{ top_vtable = '82045718' } }
             @{ Name = 'CANCEL goes back to the schematics'; Steps = 'go 812,483 2000'; Log = 'mouse menu: pressed 139C' }
+        )
+    }
+    @{
+        Name = 'ON-SCREEN KEYBOARD: every key, on AC NAME'
+        Enter = 'press 1119,424 3500; press 181,484 3000; pad:space,wait:2,s,wait:0.8,space,wait:2.5'
+        LeaveTo = 'BC2'
+        Cases = @(
+            @{ Name = 'AC NAME brings up the keyboard, with the name on it'; Steps = 'padto:1398; pad:space,wait:1.5'; LogRx = "overlay: keyboard, key \S+, text '[^']+'" }
+            @{ Name = 'X deletes the name'; Steps = $emptyName; LogRx = "overlay: keyboard, key \S+, text ''" }
+            @{ Name = 'pad: every key of the number row'; Steps = (PadType '1234567890'); LogRx = "key 0, text '1234567890'" }
+            @{ Name = 'pad: a name ends at twelve letters'; Steps = (PadType '123'); LogRx = "text '123456789012'"; NoLogRx = "text '1234567890123" }
+            @{ Name = 'pad: every key of the first letter row'; Steps = "$emptyName; $(PadType 'qwertyuiop')"; LogRx = "key p, text 'qwertyuiop'" }
+            @{ Name = 'pad: every key of the second letter row'; Steps = "$emptyName; $(PadType 'asdfghjkl-')"; LogRx = "key -, text 'asdfghjkl-'" }
+            @{ Name = 'pad: every key of the third letter row'; Steps = "$emptyName; $(PadType "zxcvbnm,.'")"; LogRx = "key ', text 'zxcvbnm,\.''" }
+            @{ Name = 'pad: Y (SHIFT) makes the next letter a capital, first letter row'; Steps = "$emptyName; $(PadType 'qwertyuiop' 'k,')"; LogRx = "(?-i)key p, text 'QWERTYUIOP'" }
+            @{ Name = 'pad: capitals of the second letter row'; Steps = "$emptyName; $(PadType 'asdfghjkl' 'k,')"; LogRx = "(?-i)key l, text 'ASDFGHJKL'" }
+            @{ Name = 'pad: capitals of the third letter row'; Steps = "$emptyName; $(PadType 'zxcvbnm' 'k,')"; LogRx = "(?-i)key m, text 'ZXCVBNM'" }
+            @{ Name = 'pad: the keys SHIFT and SPACE'; Steps = "$emptyName; padkey:SHIFT; pad:space,wait:0.2; padkey:a; pad:space,wait:0.2; padkey:SPACE; pad:space,wait:0.2; padkey:a; pad:space,wait:0.5"; LogRx = "key a, text 'A a'" }
+            @{ Name = 'pad: CANCEL closes the keyboard and leaves the name'; Steps = 'padkey:CANCEL; pad:space,wait:1.5; padto:1398; pad:space,wait:1.5'; LogRx = @('overlay: closed \(cancelled\)', "overlay: keyboard, key \S+, text '(?!A a')[^']+'") }
+            @{ Name = 'pad: OK keeps the name typed: it is there again'; Steps = "$emptyName; $(PadType 'test-1'); padkey:OK; pad:space,wait:1.5; padto:1398; pad:space,wait:1.5"; LogRx = "(?s)overlay: closed \(accepted\).*overlay: keyboard, key \S+, text 'test-1'" }
+            @{ Name = 'mouse: every key of the number row'; Steps = "$emptyName; $(MouseType 0 '1234567890')"; AllowMiss = $true; LogRx = "text '1234567890'" }
+            @{ Name = 'mouse: every key of the first letter row'; Steps = "$emptyName; $(MouseType 1 'qwertyuiop')"; AllowMiss = $true; LogRx = "text 'qwertyuiop'" }
+            @{ Name = 'mouse: every key of the second letter row'; Steps = "$emptyName; $(MouseType 2 'asdfghjkl-')"; AllowMiss = $true; LogRx = "text 'asdfghjkl-'" }
+            @{ Name = 'mouse: every key of the third letter row'; Steps = "$emptyName; $(MouseType 3 "zxcvbnm,.'")"; AllowMiss = $true; LogRx = "text 'zxcvbnm,\.''" }
+            @{ Name = 'B closes the keyboard, and the new name typed before is still there'; Steps = 'pad:backspace,wait:1.5; padto:1398; pad:space,wait:1.5; pad:backspace,wait:1.5'; LogRx = "(?s)overlay: closed \(cancelled\).*overlay: keyboard, key \S+, text 'test-1'.*overlay: closed \(cancelled\)" }
+            @{ Name = 'CANCEL goes back to the schematics'; Steps = 'padto:139C; pad:space,wait:2'; ButtonsNot = @('1398') }
         )
     }
     @{
@@ -1064,6 +1137,11 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'connect form: a click on SERVER opens the keyboard'; Steps = 'go 640,241 2000'; Shot = 'on_keyboard'; LogRx = 'overlay: connect form, editing SERVER on the keyboard' }
             @{ Name = 'keyboard: a key types into the entry'; Steps = 'padkey:a; pad:space,wait:1'; Shot = 'on_kb_typed'; LogRx = "editing SERVER on the keyboard, key a, text '[^']*a'" }
             @{ Name = 'keyboard: DELETE removes it again'; Steps = 'padkey:DELETE; pad:space,wait:1'; Shot = 'on_kb_del'; LogRx = "editing SERVER on the keyboard, key DELETE, text '([^']*[^a'])?'" }
+            # (the keys of this keyboard are another list than a name's: with 123 beside SHIFT. X deletes)
+            @{ Name = 'keyboard: every key of the number row types into the server'; Steps = "$(PadType '1234567890'); pad:$((@('l,wait:0.1') * 10) -join ',')"; LogRx = "editing SERVER on the keyboard, key 0, text '[^']*1234567890'" }
+            @{ Name = 'keyboard: every key of the first letter row'; Steps = "$(PadType 'qwertyuiop'); pad:$((@('l,wait:0.1') * 10) -join ',')"; LogRx = "editing SERVER on the keyboard, key p, text '[^']*qwertyuiop'" }
+            @{ Name = 'keyboard: every key of the second letter row'; Steps = "$(PadType 'asdfghjkl-'); pad:$((@('l,wait:0.1') * 10) -join ',')"; LogRx = "editing SERVER on the keyboard, key -, text '[^']*asdfghjkl-'" }
+            @{ Name = 'keyboard: every key of the third letter row'; Steps = "$(PadType "zxcvbnm,.'"); pad:$((@('l,wait:0.1') * 10) -join ',')"; LogRx = "editing SERVER on the keyboard, key ', text '[^']*zxcvbnm,\.''" }
             @{ Name = 'keyboard: B closes it and leaves the form as it was'; Steps = 'pad:backspace,wait:1.8'; Shot = 'on_keyboard_b'; LogRx = 'overlay: connect form, row 0 col 0' }
             # (the form starts with the server it was last given: it is emptied first, on the keys, as a player would)
             @{ Name = 'connect form: CONNECT with no server does not leave the form'; Steps = 'padovl:w,row 0 ; pad:space,wait:1.5; padkey:DELETE; pad:space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2,space,wait:0.2; padkey:OK; pad:space,wait:1.5; padovl:s,row 1 ; padovl:a,col 0; pad:space,wait:2.5'; Shot = 'on_connect'; LogRx = "overlay: connect form, row 1 col 0, server '', port \d+, error '.+'" }

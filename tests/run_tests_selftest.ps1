@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 263
+$Declared = 267
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -37,8 +37,8 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (48: cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, slots-3and4, slots-2and1, slots-online, slots-lan, slots-lan-3, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 48) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 48)
+Check 'with no switch every test is listed (51: cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, slots-3and4, slots-2and1, slots-online, slots-name, regulation, regulation-old, slots-lan, slots-lan-3, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 51) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 51)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'),
                     @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-Fps', 'fps'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-DefaultServer', 'default-server'), @('-Draw', 'draw'), @('-Trade', 'trade'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
@@ -49,7 +49,9 @@ Check '-Cheats picks the matches with a cheating copy and the judging alone' ($l
 $l = @(Run-List @('-TeamMatch'))
 Check '-TeamMatch plays SYSTEM LINK with three copies and with four, and ONLINE with three, four, and four in a TEAM MATCH 8' ($l.Count -eq 5 -and @($l -match '-Online -Server acmp\.duckdns\.org|-Online -Rules 8 -Server acmp\.duckdns\.org').Count -eq 3 -and $l[0] -match '^team-3\s.*-Players 3$' -and $l[1] -match '^team-4\s.*-Players 4$') ($l -join ' | ')
 $l = @(Run-List @('-Slots'))
-Check '-Slots plays SPLIT-SCREEN on controllers 3 and 4 and on 2 and 1, ONLINE, and SYSTEM LINK twice' ($l.Count -eq 5 -and $l[0] -match '^slots-3and4\s.*-First 3 -Second 4' -and $l[1] -match '^slots-2and1\s.*-First 2 -Second 1' -and $l[2] -match '^slots-online\s.*-Kind online -Server acmp\.duckdns\.org' -and $l[3] -match '^slots-lan\s.*-Kind lan -First 4 -Second 2' -and $l[4] -match '^slots-lan-3\s.*-Kind lan -First 3 -Second 1') ($l -join ' | ')
+Check '-Slots plays SPLIT-SCREEN on controllers 3 and 4 and on 2 and 1, ONLINE, SYSTEM LINK twice, and types with controller 2' ($l.Count -eq 6 -and $l[0] -match '^slots-3and4\s.*-First 3 -Second 4' -and $l[1] -match '^slots-2and1\s.*-First 2 -Second 1' -and $l[2] -match '^slots-online\s.*-Kind online -Server acmp\.duckdns\.org' -and $l[3] -match '^slots-name\s.*-Kind name' -and $l[4] -match '^slots-lan\s.*-Kind lan -First 4 -Second 2' -and $l[5] -match '^slots-lan-3\s.*-Kind lan -First 3 -Second 1') ($l -join ' | ')
+$l = @(Run-List @('-Regulation'))
+Check '-Regulation plays a match of two saves with different regulations, and one with a pilot who has only the first, through acmp.duckdns.org' ($l.Count -eq 2 -and $l[0] -match '^regulation\s.*-Kind regulation -Server acmp\.duckdns\.org' -and $l[1] -match '^regulation-old\s.*-Kind regulation-old -Server acmp\.duckdns\.org') ($l -join ' | ')
 $l = @(Run-List @('-Online'))
 Check '-Online plays two copies by CUSTOM MATCH and by QUICK MATCH' ($l.Count -eq 2 -and $l[0] -match '^online\s' -and $l[1] -match '^quick\s.*-Quick') ($l -join ' | ')
 $l = @(Run-List @('-SkipIntro'))
@@ -193,6 +195,12 @@ Check 'a team match that ran out the clock with a loser still flying fails, by e
 Check 'the AP lines are read for the own slot' ("$($map.Mine)" -eq '90 70' -and "$($map.Other)" -eq '100 80')
 Set-Content $mlog '[x] [ac4] state: match AP 100 90', '[x] [ac4] state: match AP 80 0', '[x] [ac4] state: match AP 40 0', '[x] [ac4] state: match AP 0 0'; $map = Ac4-ReadAp $mlog; Remove-Item $mlog
 Check 'the AP lines end when a pilot is down: what still hits the winner afterwards does not count' ("$($map.Mine)" -eq '100 80' -and "$($map.Other)" -eq '90 0')
+
+# (the other AC on the screen, by the game's own lines)
+function Seen([string[]]$l) { Set-Content $mlog @($l | ForEach-Object { "[x] [ac4] state: enemy drawn $_" }); @(Ac4-JudgeSeen $mlog 'A'); Remove-Item $mlog }
+Check 'an AC drawn whenever it is faced is on the screen' (-not @(Seen (@('24 at 640 350, 210 m, 3') * 6 + @('0, 300 m, 90') * 9)).Count)
+Check 'an AC that is faced and not drawn fails' (@(Seen (@('0, 210 m, -3') * 6 + @('24 at 640 350, 210 m, 3') * 2) | Where-Object { $_ -match 'only 2 times' }).Count -eq 1)
+Check 'a log that does not say it fails' (@(Seen @('24 at 640 350, 210 m, 3')).Count -eq 1)
 
 # --- a run (of tests that are skipped: nothing is started) ---
 $env:RUN_TESTS_SKIP = 'fuzz'   # (the fuzz test opens games: listed as skipped, nothing of it runs)
