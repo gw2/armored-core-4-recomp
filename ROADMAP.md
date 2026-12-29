@@ -4,7 +4,7 @@ Where the Armored Core 4 Windows port is going and how far along it is.
 Updated whenever a piece of work lands. Detailed history is in
 [CHANGELOG.md](CHANGELOG.md).
 
-**Current version: 0.5.42** · Last updated: 2026-12-21
+**Current version: 0.5.42** · Last updated: 2026-12-28
 
 ## Version numbers
 
@@ -29,7 +29,7 @@ different order, the next one done simply takes the next MAJOR number.
 | 0.2 | Saves and regulations in the user's Saved Games folder | Done |
 | 0.3 | In-game graphics and video settings (no F-key overlays) | Done (hiding the overlays: the last item under "Road to 1.0") |
 | 0.4 | Graphical enhancements | Done (two more ideas are in the backlog) |
-| 0.5 | Multiplayer | In progress: SYSTEM LINK, ONLINE through the matchmaking server over HTTPS (encrypted, no port forwarding) and leaderboards work between two copies on one PC. Untested: two real PCs, the internet, three or more players |
+| 0.5 | Multiplayer | In progress: SYSTEM LINK, ONLINE through the matchmaking server over HTTPS (encrypted, no port forwarding) and leaderboards work between copies on one PC, with two, three and four players. Untested: two real PCs, the internet, more than four players |
 | 0.7 | Modding framework (0.6.0 is both games' release at parity) | Not started (stretch) |
 | 1.0 | First complete release | — |
 
@@ -37,9 +37,9 @@ Status values: Not started · Researching · In progress · Done · Dropped.
 
 **Ticks.** A ticked item has a test in the suite (`tools\run_tests.ps1`) that covers it and passed in its latest run; the test is named
 beside it. `menus: X` is group X of the menu suite. An unticked item that says "built" is in the game but has no such test.
-Latest results used here: the whole suite on 2026-12-20 (19 of 19 passed), and since then `online`, `lan`, `fuzz` and `server-baddata` (2026-12-20) and
-the server tests and `server-hostile` (2026-12-21), all passed.
-Online tests go through acmp.duckdns.org over HTTPS, two copies on one PC.
+Results used here: each test's latest run up to 2026-12-28, all passed. The match tests last ran on 2026-12-27, the whole menu suite with mouse and
+keyboard on 2026-12-23.
+Online tests go through acmp.duckdns.org over HTTPS, two to four copies on one PC.
 **Mouse and keyboard tests** (`-Mouse`, `-Keyboard`) run only when a feature that depends on the mouse or the keyboard is tested.
 
 ---
@@ -61,24 +61,24 @@ and owed", of this roadmap or the other game's; this section says when it is don
 "parity".
 
 1. **Decisions:** the two PCs, who and when. (The go for the security re-runs is no longer open: they ran, see "Testing owed".)
-2. **Prove what is already built**, as a player through acmp.duckdns.org: two PCs: ONLINE over the internet, SYSTEM LINK on one LAN (the real broadcast), three or more players. The **merge to main** (the
+2. **Prove what is already built**, as a player through acmp.duckdns.org: two PCs: ONLINE over the internet, SYSTEM LINK on one LAN (the real broadcast), more than four players (three and four are tested, on one PC). The **merge to main** (the
    encryption, ONLINE through the server only, the SYSTEM LINK fixes) is done.
    Beside it, waiting on nothing: parity: For Answer catches up with AC4; parity: AC4 catches up with For Answer, then
    parity, both games: menus and settings.
-3. **Anti-cheat on the server**, before anything ranked counts (host vouching, unique pilot names, same-IP matches unrated, fewer
+3. **Done: anti-cheat on the server**, before anything ranked counts (host vouching, unique pilot names, same-IP matches unrated, fewer
    points for the same opponent, length and AP cross-checks, admin tools), then the security tests again on the new server, and the
    private matches. Beside it: parity (AC4): TRADE over ONLINE, check SYSTEM LINK pilot names.
-4. **What counts, and what is shown:** RANKED MATCH and PLAYER MATCH, then the leaderboard for more than two pilots and the
-   statistics. A decision on where the server for everybody runs, then the server directory.
-5. **Harder, using what came before:** cheat detection inside the match.
+4. **Done: what counts, and what is shown:** RANKED MATCH and PLAYER MATCH, then the leaderboard for more than two pilots and the
+   statistics. The server for everybody is acmp.duckdns.org (decided 2026-12-24); the server directory.
+5. **Done: harder, using what came before:** cheat detection inside the match.
 6. **Release at parity:** parity tested in both games, as a player (all parity work from steps 2 and 3); the "in parallel" work done
-   (BUGS.md list, campaign testing, controllers and GPUs, documents; shared code stays an idea, not a required step); then the
+   (BUGS.md list, campaign testing, controllers and GPUs, documents); then the
    whole test list on the release versions, as a player, and **both games 0.6.0 together** (then every release bumps both alike).
 7. **Last:** the flow chart of every menu in both games; after it, 0.7 modding framework; far future: the leaderboard
    name from Steam.
 8. **The very last thing before 1.0:** hide the F-key developer overlays by default, in both games.
 
-## Planned and owed (checked 2026-12-21)
+## Planned and owed (checked 2026-12-28)
 
 Everything planned so far: what concerns both games is in both ports' roadmaps, what concerns one game only in that game's. **All multiplayer testing before 2026-12-15 is invalid** (two copies
 on one PC, by address or a local server: not as players play). A test counts only through the menus, as a player, against the real
@@ -133,7 +133,7 @@ server (acmp.duckdns.org over HTTPS).
       not play is refused)
 - [x] Matches between players on the same IP address are not rated. Test: `ranked-address`
 - [x] Fewer points for playing the same opponent again and again. Test: `ranked-points` (four matches: the points of each)
-- [x] Unique pilot names (also fixes the bug in BUGS.md: a pilot's page shows only one of two pilots with the same name).
+- [x] Unique pilot names (this also fixed a pilot's page showing only one of two pilots with the same name).
       Test: `samesave-online`
 - [x] Reports cross-checked: match length and AP. Test: `ranked`, `online-4` (reports that agree count), `server` (others do not)
 - [x] Admin tools: ban a pilot, remove a result, reset a lost key. Test: `server`; each used on the running server 2026-12-23
@@ -169,15 +169,13 @@ Armored Core 4 behind For Answer:
 - [x] TRADE over ONLINE, through the matchmaking server: from the ONLINE menu (a list of open trades: join one or open your own) and in a match's lobby with a
       pilot in it. Test: `trade` (schematics both ways, through the NAS; an image has not been traded: the test saves hold none)
 - [x] Pilots' names in SYSTEM LINK lobbies, as For Answer shows them: the names in the players' own saves. Test: `lan`
-- [ ] Bring For Answer's frame profiler, and maybe its settings page, to AC4
+- [x] For Answer's frame profiler (`--ac4_log_fps`, for whoever tests). Test: `fps`
+- [ ] Maybe For Answer's settings page (not decided)
 
 Both, so that the two stay alike from then on:
-- [ ] An idea, not a required step: one shared core for both ports (input, performance overlay, relaunch, user data, crash log
-      and notices), with a module of its own in each game for that game's differences. Most of it is shared already, except where the
-      games differ: the network code is the same files in both, the rest separate copies
-- [ ] Decide the defaults of the logo and intro skips for the release (`ac4_skip_logos` / `acfa_skip_logos`, on for now while testing;
-      `ac4_skip_intro` / `acfa_skip_intro`, off). The logos are part of the original games, so a release should play them unless the
-      player turns the skip on
+- [x] The logos and the opening movie play by default (decided 2026-12-28). A click skips the logos (`ac4_skip_logos` / `acfa_skip_logos`,
+      on); only a player who sets `ac4_skip_intro` / `acfa_skip_intro` starts at the title screen without them (off). Test: `skipintro-off`
+      (the movie plays and nothing is skipped by itself; not the click)
 
 How to get there: the gaps in both ports' roadmaps, For Answer's mouse and SPLIT-SCREEN first (the most player-visible), each closed with a test
 in both games, as a player.
@@ -197,18 +195,18 @@ together. The modding framework is 0.7.
 - [x] `cache:\` device, quit and fullscreen keys. Test: `display`
 - [x] Regulation files 1.00 – 1.60 fetched at launch, with on-screen notice. Test: `menus: SYSTEM: REGULATIONS: lowest and highest values` (the versions; not the notice)
 - [x] Xbox Live regulation prompt skipped. Test: `skipintro` (START goes straight to the title menu)
-- [ ] Local git repository and version number (done, nothing to test)
+- [x] Local git repository and version number. Test: `version`
 
 ## 0.2 – Saves and regulations in the Saved Games folder (done)
 
 Goal: everything the player owns lives under one folder named
 `Armored Core 4`, and the game folder is never modified.
 
-- [ ] Decide the exact location (decided, nothing to test): Windows' own Saved Games folder,
+- Note, the exact location (decided): Windows' own Saved Games folder,
       `C:\Users\<name>\Saved Games\Armored Core 4` (the `FOLDERID_SavedGames`
       known folder, so it follows the user if they relocate it)
 - [x] Point the user data root (saves, profile, achievements, shader cache) at the new folder: Windows' own Saved Games, as the game asks Windows for it. Test: `startup`
-- [ ] Old data in `Documents\ac4`: not migrated, by decision. The old folder was deleted (sent to the Recycle Bin) and saves start fresh (nothing to test)
+- Note: old data in `Documents\ac4` is not migrated, by decision. The old folder was deleted (sent to the Recycle Bin) and saves start fresh
 - [x] Keep the downloaded regulation file in the new folder (`regulations\regulation.bin`), leaving `game\param\regulation.bin` as shipped on the disc. Test: `startup`
 - [x] Confirmed in game: all regulations appear with the disc file back to 1.00 (the redirect swaps the file's entry in the mounted game folder). Test: `menus: SYSTEM: REGULATIONS: lowest and highest values`
 - [x] Move `ac4.toml` there, and default logs to `logs\` in the same folder (a `log_file` setting still overrides the log location) Test: `startup`
@@ -222,7 +220,7 @@ Goal: resolution, display mode and graphics options are changed from the
 game's own menus. The F3/F4/F7/backtick overlays are no longer needed by a
 player (they can stay available behind a developer switch).
 
-- [ ] Research: how the game builds its System/Options menus (done, nothing to test; findings below)
+- Note: how the game builds its System/Options menus has been looked into; the findings are below
 
 Research findings (2026-11-11):
 
@@ -275,13 +273,13 @@ Goal: the game looks better than the original where that can be done safely.
 The list is a menu of candidates, to be narrowed once 0.3 shows what can be
 exposed as settings. The two still open are in the backlog, under "Graphics".
 
-- [ ] Decide which of these are in scope (decided, nothing to test):
+- Note: which of these are in scope is decided:
   - Higher internal resolution (already works through `resolution_scale`)
   - Anisotropic texture filtering
   - ~~Ultrawide HUD and menu placement~~ (checked: fine; menus stay 16:9)
   - ~~Field-of-view control~~ (done in 0.4.0)
   - ~~Frame rate: unlocking or stabilising it~~ (done in 0.4.1: FRAME RATE row; 0.4.2: menus and videos held to 60, high rate only in missions)
-- [ ] Fix or explain the "Resolve region is empty" draw errors (explained, nothing to test; see "Graphics" in the backlog)
+- Note: the "Resolve region is empty" draw errors are explained under "Graphics" in the backlog
 - [x] Each chosen enhancement gets a setting and a default. Test: `menus: SYSTEM: VIDEO OPTIONS`
 
 Feasibility: mixed. Resolution, filtering and AA are mostly host-side and
@@ -334,17 +332,19 @@ ONLINE:
 - [x] 0.5.14: per-pilot history (GET /v1/pilots/<name>) and a pilot page in the game: A, Enter or a click on a row of the game's own LEADERBOARDS opens it, with the server's numbers. Test: `board` (through the NAS)
 - [x] 0.5.15: a draw seen in the game: two copies, 3 MIN, both pilots alive, DRAW on both result screens, reported as a draw. Test: `draw` (through the NAS)
 - [x] Watch a draw COUNTED on the server, both copies joined through the server; the pilot page shows it. Test: `draw` (counted), `board` (a pilot's draws on the game's own LEADERBOARDS)
-- [ ] Team matches (kills above 1); a rematch in the same lobby is not reported; the game's own RankingBoard / vsresult layouts fed by the server's data (stats enumerators)
+- [x] Team matches are reported by every copy and counted once, on the leaderboard for more than two pilots. Test: `ranked-4` (not the number of kills)
+- [x] A rematch in the same lobby is reported too. Test: `rematch`
+- [ ] The game's own result screen (vsresult) fed by the server's data
 - [x] 0.5.16: the game's own LEADERBOARDS screen shows the server's ranking (now the default; `--ac4_native_board=false` gives the ImGui list with the pilot page): the game's RankingBoard opens through its container scene, and the Xbox Live statistics calls are taken over: the board's queued requests are run by our tick (the request NODE's update, not the request), the stats enumerators by rank / by player (sub_8258B160 / sub_8258B1C0) and XamEnumerate (sub_829B2C78) answer from /v1/leaderboard in the XUSER_STATS_READ_RESULTS layout, the reader is told each request finished (message 0x20 to sub_824CAFB8), and the first page is asked for with sub_824C8910. Watched: PilotB 1052, Raven 1024, Stinger 1000, Nightfall 976, PilotA 948 in the game's font. Test: `menus: pad: LEADERBOARDS`
 - [x] Native board (the default LEADERBOARDS): the pad's up and down, scrolling past the eight rows shown, B back to MULTIPLAYER; the mouse wheel scrolls it and the pointer chooses; A, Enter or a click opens the pilot's page with the server's numbers, B, Esc or BACK closes it. Test: `board`, `menus: pad: LEADERBOARDS` (through the NAS)
 - [x] Native board, left over: X (SHOW GAMER CARD, an Xbox Live page) leaves the ranking as it is, and the pad goes on in it. Test: `board`
 - [x] 0.5.17: the on-screen keyboard, the connect and host forms, the match list, the leaderboard list and the pilot page (our overlay) are drawn with the game's own font : ac4_e1 from bind\us\app.000/.001 (tools/app_extract.py lists / extracts those files; the glyph table is the .ccm, the atlas a DXT5 texture), read from the game folder at run time (nothing of it in the repository), made a texture through the SDK's immediate drawer. If the font cannot be loaded the overlay falls back to ImGui's font. Test: `match-list`, `own-board`, `menus: Title menu and MULTIPLAYER` Test: `match-list`, `board` (the pilot page on the game's own LEADERBOARDS)
-- [ ] Research: what the game's online mode needs from Xbox Live (sign-in, sessions, matchmaking, NAT, voice) and what the SDK already provides for networking
+- Note: what the game's online mode needs from Xbox Live (sign-in, sessions, matchmaking, NAT, voice) and what the SDK already provides for networking has been looked into; voice chat is not in this port
 - [ ] Both players forced onto the same regulation version
-- [ ] Stand in for the Live services the lobby depends on if they turn out to be needed (profile sign-in, "latest regulations" gate)
+- [x] Stand in for the Live services the lobby depends on (profile sign-in, "latest regulations" gate). Test: `online`
 - [x] The two-copy test script (`tools/mp2.ps1`): CUSTOM MATCH through a server takes the match from the list. Test: `online`
 - [ ] Windows Firewall has two Block rules on the AC4 test build, which will likely stop another PC from joining a match: settle this before the test with two PCs
-- [ ] A guide for whoever runs a server, for the choice between DuckDNS, the public IP address and a self-signed certificate (written: server/README.md; nothing to test)
+- [x] A guide for whoever runs a server, for the choice between DuckDNS, the public IP address and a self-signed certificate (server/README.md). Tests: `server-guide` (without Docker), `server-docker`, `server-game` (the game connects), with a self-signed certificate; the project's own server runs with DuckDNS, and the public IP address kind is not covered
 
 SPLIT-SCREEN:
 
@@ -352,9 +352,9 @@ SPLIT-SCREEN:
 - [x] Players on controllers 2 to 4 (sign-in and own save folders work and are on by default since 0.4.96): SPLIT-SCREEN loads each player's save by the controller they play with, the network has a name and an ID for each of them (`sub_8258AFD0`, `sub_8258B220`), the ONLINE forms listen to the first player's controller, and a new pilot starts with the same settings on every controller (`sub_82968E88`; a player's own vibration, inversion and buttons are in their save). (`sub_82968EF0`, named here before, is not an ID call: it writes profile settings, and the game never uses it.) Pads stay on their own players (decided). Test: `slots-3and4`, `slots-2and1`, `slots-online`, `slots-lan`, `slots-lan-3`
 - [x] Players 3 and 4: find out whether the game uses them at all. It does, as controllers, not as more players: it reads all four, whoever presses START at PRESS START is the first player, and any other can be the second in SPLIT-SCREEN, which has two places. (Read in the game's code, 2026-12-26: `sub_821FA170`, `sub_8235F2C8`.) Test: `slots-3and4`
 
-Feasibility: the riskiest milestone. The game's netcode was written for Xbox
-Live peer-to-peer sessions, and none of that is tested in this port. Treat it
-as a research project first; it may turn out to be impractical.
+Feasibility: this was the riskiest milestone, because the game's netcode was
+written for Xbox Live peer-to-peer sessions. It works between two to four copies
+on one PC; two real PCs and more than four players are what is left to show.
 
 ## 0.7 – Modding framework (stretch)
 
@@ -375,11 +375,11 @@ Besides the milestones above, 1.0 needs:
 
 - [ ] The whole campaign played through on the port without a blocking bug
 - [ ] All videos checked (briefings, chapters, ending, videos inside menus)
-- [x] A build that runs from a clean folder with only the player's own game files (not tried on a second PC). Test: `cleanbuild` (2026-12-21, today's version)
+- [x] A build that runs from a clean folder with only the player's own game files (not tried on a second PC). Test: `cleanbuild` (2026-12-25)
 - [x] Build scripts with no machine-specific paths. Test: `selftest` (no file of the repository names a folder of this PC), `cleanbuild`
 - [x] Release build configuration verified: past the title menu, a save loaded, SYSTEM, a mission. Test: `cleanbuild`
-- [ ] Player-facing instructions (written: PLAYING.md; nothing to test)
-- [ ] Licensing: AC4 downloads a regulation file from archive.org by default, from an upload by a third party; not decided yet
+- [x] Player-facing instructions: PLAYING.md. Test: `playing` (every setting, key and menu name in it is in the game)
+- Note, licensing: AC4 downloads a regulation file from archive.org by default, from an upload by a third party: it stays that way (decided 2026-12-28). Test of the download itself: `startup`
 - [x] No file of the repository contains a personal folder path (three lines of the changelog did). Test: `selftest`
 - [ ] The very last thing before 1.0: hide the F-key developer overlays by default (left over from 0.3)
 
@@ -394,7 +394,7 @@ Graphics:
 - [ ] Investigate enemies disappearing at a distance (shelved, see "Notes: distant enemies disappearing" below)
 - [x] Check briefing and chapter videos pillarbox correctly (they didn't; fixed) Test: `display` (the opening movie and a mission's briefing; no chapter video is played in it)
 - [x] Show menus in 16:9 with bars at the sides, like the movies; only gameplay fills an ultrawide display. Test: `display`
-- [ ] Investigate the graphics errors (`Resolve region is empty`, `PM4_DRAW_INDX_2 ... Failed in backend`) (done, nothing to test): they are rare, not logged every session. The only record is two pairs 84 ms apart in one session on 2026-11-11 (a 3-vertex rectangle-list draw in an EDRAM copy mode with an empty resolve region), during a mission, before the picture-shape changes of 0.3. None in the logs I could check since (several sessions on 2026-11-12, including missions). No visible effect was ever seen. If they come back, compare the log time with `[ac4] picture:` lines: the picture width changes when a mission starts or ends, which is the likely trigger
+- Note, the graphics errors (`Resolve region is empty`, `PM4_DRAW_INDX_2 ... Failed in backend`): they are rare, not logged every session. The only record is two pairs 84 ms apart in one session on 2026-11-11 (a 3-vertex rectangle-list draw in an EDRAM copy mode with an empty resolve region), during a mission, before the picture-shape changes of 0.3. None in the logs I could check since (several sessions on 2026-11-12, including missions). No visible effect was ever seen. If they come back, compare the log time with `[ac4] picture:` lines: the picture width changes when a mission starts or ends, which is the likely trigger
 
 Settings, saves and start:
 
@@ -428,7 +428,7 @@ Mouse and keyboard (their tests run only when a feature that depends on the mous
 
 Tests and tools:
 
-- [x] Menu test suite, begun in 0.5.20 (tools\menu_suite.ps1, cases in tests\menu_cases.ps1), run through `tools\run_tests.ps1 -Menus`. The tutorial pause menu and split-screen cases pass in a full run too (since 0.5.29, then 662 cases). Test: `menus` (whole run of 2026-12-20, mouse and keyboard included: 934 cases, 0 failed)
+- [x] Menu test suite, begun in 0.5.20 (tools\menu_suite.ps1, cases in tests\menu_cases.ps1), run through `tools\run_tests.ps1 -Menus`. The tutorial pause menu and split-screen cases pass in a full run too (since 0.5.29, then 662 cases). Test: `menus` (last run whole, mouse and keyboard included, on 2026-12-23)
 - [ ] Menu suite gaps (0.5.25): the emblem editor's canvas has no state to read; the keyboard overlay's letter keys are only typed once. (DECAL's placement and its MOVE, LEVEL UP / DOWN and REMOVE are read back now.)
 - ~~Decide whether the nightly job fixes clashes that are only in the changelog~~ (no longer needed: the nightly job was removed on 2026-12-15)
 

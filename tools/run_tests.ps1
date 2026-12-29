@@ -6,6 +6,8 @@
 #
 #   powershell -File tools\run_tests.ps1 [switches]
 #     -SelfTest   this script's own tests, no game (tests\run_tests_selftest.ps1)
+#     -Documents  the documents against the port and the game, no game started: every setting, key and menu name in PLAYING.md is really there
+#                 (tests\playing_test.py), and the version number is the same everywhere (tests\version_test.py)
 #     -OwnPad     a copy hears its own virtual pad and no other (tools\own_pad_test.ps1)
 #     -Menus      the menu suite with the pad (tools\menu_suite.ps1); its groups are shared by as many copies as there are free spots
 #     -Online     two copies through ONLINE and the matchmaking server (tools\mp2.ps1 -Online -Server <name> -Ready), by the connect form, as every player gets it;
@@ -39,6 +41,7 @@
 #                 taken out of the lobby and told why, ONLINE and by SYSTEM LINK (tests\ac4_slots_test.ps1, -Kind regulation, regulation-old and -lan)
 #     -Trade      ONLINE's TRADE through the server: two copies trade schematics, from the menu and from a match's lobby (tests\ac4_trade_test.ps1)
 #     -Draw       a match that ends in a draw, reported by both copies and counted by the server (tests\ac4_draw_test.ps1)
+#     -Rematch    two ONLINE matches one after the other in the same lobby, each counted by the server (tests\ac4_rematch_test.ps1)
 #     -CleanBuild the port built from a clean folder by the README's steps, as a release, and played past the title menu (tests\ac4_clean_build_test.ps1).
 #                 Only when asked for, not with -All: it builds everything, on all processors, which would slow the game tests beside it
 #     -TestFolders  the game run once from each of the tests' four fixed folders, to a room ONLINE, so that Windows' firewall has asked about
@@ -50,6 +53,8 @@
 #     -Tunnel     ONLINE's protocol (tools\test_tunnel.bat)
 #     -Https      the HTTPS client (tools\test_https.bat)
 #     -Server     the matchmaking server's own tests (python -I server\test_server.py, test_relay.py, test_https_keeper.py)
+#     -ServerGuide  server\README.md done as it says, an empty server of its own on this PC: without Docker (python -I server\test_guide.py), with
+#                 Docker, and the game connecting to it (tests\ac4_server_guide_test.ps1). Never the running server
 #     -BadData    damaged and impossible data sent to the running matchmaking server, <ServerName> (python -I server\test_bad_data.py). Only
 #                 when asked for, not with -All: its pilots stay on that server's leaderboard until they are taken out of its database
 #     -Hostile    what a hostile client can try on the running matchmaking server, <ServerName>: old TLS and plain HTTP, other pilots'
@@ -76,7 +81,7 @@
 #
 # Every game copy these tests start listens to a private controller of its own (tools\pads.ps1, --ac4_test_pad; Windows has none), plays from copies of the
 # saves, writes its own log and is muted. The online tests go through the matchmaking server only.
-param([switch]$SelfTest, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$DefaultServer, [switch]$Display, [switch]$Fps, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Slots, [switch]$Regulation, [switch]$Ranked, [switch]$Trade, [switch]$Draw, [switch]$CleanBuild, [switch]$TestFolders, [switch]$Fuzz, [switch]$Cheats, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
+param([switch]$SelfTest, [switch]$Documents, [switch]$Rematch, [switch]$ServerGuide, [switch]$OwnPad, [switch]$TestInput, [switch]$Menus, [switch]$SkipIntro, [switch]$Startup, [switch]$DefaultServer, [switch]$Display, [switch]$Fps, [switch]$MatchList, [switch]$Controller, [switch]$Board, [switch]$OwnBoard, [switch]$TeamMatch, [switch]$Slots, [switch]$Regulation, [switch]$Ranked, [switch]$Trade, [switch]$Draw, [switch]$CleanBuild, [switch]$TestFolders, [switch]$Fuzz, [switch]$Cheats, [switch]$Online, [switch]$Lan, [switch]$SameSave, [switch]$Security, [switch]$Tunnel,
       [switch]$Https, [switch]$Server, [switch]$BadData, [switch]$Hostile, [switch]$All, [string]$Only = '', [string]$Cheat = '', [string]$MenuOnly = '', [string]$MenuLast = '', [switch]$MenuRead, [switch]$Full, [switch]$Short, [switch]$Mouse, [switch]$Keyboard,
       [ValidateRange(1, 4)][int]$Copies = 4, [string]$ServerName = 'acmp.duckdns.org', [string]$GameArgs = '', [switch]$List, [switch]$ShowTotals, [switch]$NoWindow, [switch]$Demo, [int]$DemoSeconds = 20)
 $root = Split-Path $PSScriptRoot -Parent
@@ -132,6 +137,8 @@ $tests = @(
     # (Total: how many results the test gives, counted from the test itself before the run starts; Rule: how its results are read
     # as it runs. tools\test_counts.ps1)
     @{ Name = 'selftest'; Row = 'Core'; On = $SelfTest; File = 'tests\run_tests_selftest.ps1'; Args = @(); Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tests\run_tests_selftest.ps1' } }
+    @{ Name = 'playing'; Row = 'Core'; On = $Documents; File = 'tests\playing_test.py'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'tests\playing_test.py' } }
+    @{ Name = 'version'; Row = 'Core'; On = $Documents; File = 'tests\version_test.py'; Args = @(); Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'tests\version_test.py' } }
     @{ Name = 'ownpad'; Row = 'Core'; On = $OwnPad; File = 'tools\own_pad_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Key = 'real-pads'; Rule = 'lines'; Total = { Count-Of 'tools\own_pad_test.ps1' } }
     @{ Name = 'testinput'; Row = 'Core'; On = $TestInput; File = 'tests\test_input_check.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\test_input_check.ps1' } }
     @{ Name = 'menus'; Row = 'Menus'; On = $Menus; File = 'tools\menu_suite.ps1'; Args = $menuArgs; Pass = $byExit; Game = $true; Rule = 'suite'
@@ -164,6 +171,7 @@ $tests = @(
     @{ Name = 'slots-lan-3'; Key = 'ac4-lan'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'lan', '-First', '3', '-Second', '1'); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'lan') }; Skip = $noLan }
     @{ Name = 'quick'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-Quick', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }
     @{ Name = 'trade'; Row = 'Multiplayer'; On = $Trade; File = 'tests\ac4_trade_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_trade_test.ps1' } }
+    @{ Name = 'rematch'; Row = 'Multiplayer'; On = $Rematch; File = 'tests\ac4_rematch_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_rematch_test.ps1' } }
     @{ Name = 'draw'; Key = 'ac4-heero'; Row = 'Multiplayer'; On = $Draw; File = 'tests\ac4_draw_test.ps1'; Args = @('-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_draw_test.ps1' } }
     @{ Name = 'cleanbuild'; Row = 'Core'; On = $CleanBuild; Asked = $true; File = 'tests\ac4_clean_build_test.ps1'; Args = @(); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_clean_build_test.ps1' } }
     @{ Name = 'ranked'; Key = 'ac4-ranked'; Row = 'Multiplayer'; On = $Ranked; File = 'tests\ac4_ranked_test.ps1'; Args = @('-Kind', 'duel', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_ranked_test.ps1' @('-Kind', 'duel') } }
@@ -189,6 +197,10 @@ $tests = @(
     @{ Name = 'server'; Row = 'Server'; On = $Server; File = 'server\test_server.py'; Args = @(); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_server.py' } }
     @{ Name = 'server-relay'; Row = 'Server'; On = $Server; File = 'server\test_relay.py'; Args = @(); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_relay.py' } }
     @{ Name = 'server-https'; Row = 'Server'; On = $Server; File = 'server\test_https_keeper.py'; Args = @(); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_https_keeper.py' } }
+    # (Key: the two with Docker use this PC's port 443)
+    @{ Name = 'server-guide'; Row = 'Server'; On = $ServerGuide; File = 'server\test_guide.py'; Args = @(); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_guide.py' } }
+    @{ Name = 'server-docker'; Row = 'Server'; On = $ServerGuide; File = 'tests\ac4_server_guide_test.ps1'; Args = @('-Part', 'setup'); Key = 'server-docker'; Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tests\ac4_server_guide_test.ps1' @('-Part', 'setup') } }
+    @{ Name = 'server-game'; Row = 'Server'; On = $ServerGuide; File = 'tests\ac4_server_guide_test.ps1'; Args = @('-Part', 'game'); Key = 'server-docker'; Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_server_guide_test.ps1' @('-Part', 'game') } }
     @{ Name = 'server-baddata'; Row = 'Server'; On = $BadData; Asked = $true; File = 'server\test_bad_data.py'; Args = @($ServerName); Key = 'server'; Pass = $byExit; Rule = 'unittest'; Total = { Count-Of 'server\test_bad_data.py' } }
     # (Last: after everything else in the queue, and alone: it uses up what the server gives this PC's address)
     @{ Name = 'server-hostile'; Row = 'Server'; On = $Hostile; Last = $true; File = 'tests\https\hostile.py'; Args = @($ServerName); Key = 'server'; Pass = $byExit; Rule = 'lines'; Total = { Count-Of 'tests\https\hostile.py' @('--count') } }

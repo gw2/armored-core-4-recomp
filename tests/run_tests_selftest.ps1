@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 267
+$Declared = 269
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -37,13 +37,17 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (52: cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, slots-3and4, slots-2and1, slots-online, slots-name, regulation, regulation-old, regulation-lan, slots-lan, slots-lan-3, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 52) ($all -join ' | ')
-Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 51)
+Check 'with no switch every test is listed (58: playing, version, rematch, server-guide, server-docker, server-game, cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, slots-3and4, slots-2and1, slots-online, slots-name, regulation, regulation-old, regulation-lan, slots-lan, slots-lan-3, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 58) ($all -join ' | ')
+Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 58)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'),
-                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-Fps', 'fps'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-DefaultServer', 'default-server'), @('-Draw', 'draw'), @('-Trade', 'trade'), @('-CleanBuild', 'cleanbuild'))) {
+                    @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-Fps', 'fps'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-DefaultServer', 'default-server'), @('-Draw', 'draw'), @('-Rematch', 'rematch'), @('-Trade', 'trade'), @('-CleanBuild', 'cleanbuild'))) {
     $l = @(Run-List @($pair[0]))
     Check "$($pair[0]) picks $($pair[1]) only" ($l.Count -eq 1 -and $l[0] -match "^$($pair[1])\s") ($l -join ' | ')
 }
+$l = @(Run-List @('-Documents'))
+Check '-Documents picks the player instructions and the version number' ($l.Count -eq 2 -and $l[0] -match '^playing\s.*playing_test\.py$' -and $l[1] -match '^version\s.*version_test\.py$') ($l -join ' | ')
+$l = @(Run-List @('-ServerGuide'))
+Check '-ServerGuide does the server guide without Docker, with it, and with the game, and never names the running server' ($l.Count -eq 3 -and $l[0] -match '^server-guide\s.*test_guide\.py$' -and $l[1] -match '^server-docker\s.*-Part setup$' -and $l[2] -match '^server-game\s.*-Part game$' -and -not ($l -match 'duckdns')) ($l -join ' | ')
 $l = @(Run-List @('-Cheats'))
 Check '-Cheats picks the matches with a cheating copy and the judging alone' ($l.Count -eq 2 -and $l[0] -match '^cheats\s.*-Server acmp\.duckdns\.org' -and $l[1] -match '^watch\s') ($l -join ' | ')
 $l = @(Run-List @('-TeamMatch'))
@@ -111,8 +115,7 @@ Check 'the enemy ahead and far away: on towards them, with boost' (Holds '^0 327
 Check 'in range the weaker pilot fires both weapons while a pilot of the match has lost no AP' ((Holds ' RightShoulder,LeftShoulder pulse$' '100 0 2') -and (Holds ' RightShoulder,LeftShoulder pulse$' '100 0 2' 'match AP 900 880 850')) "holds '$held'"
 Check 'with a partner in between it fires nothing and steps aside on its way in' (Holds '^-32767 32767 0 0 255 0$' '100 0 2 partner 50 3') "holds '$held'"
 Check 'braced, with the enemy to one side: it walks, without boost and without fire' (Holds '^-?32767 0 [1-9]\d+ 0 0 0$' '100 20 2') "holds '$held'"
-Check 'and the machine gun alone once all have' (Holds ' 0 RightShoulder pulse$' '100 0 2' 'match AP 890 880 850') "holds '$held'"
-Check 'below half its AP the weaker one fires no more: no two pilots shot down at once' (Holds '^0 (0|32767) 0 0 0 0$' '100 0 2' 'match AP 440 500 500') "holds '$held'"
+Check 'and nothing more once all have: no two pilots shot down at once' (Holds '^0 (0|32767) 0 0 0 0$' '100 0 2' 'match AP 890 880 850') "holds '$held'"
 Check 'with no enemy to see it holds nothing' (Holds '^0 0 0 0 0 0$' '') "holds '$held'"
 [IO.File]::AppendAllText("$fd\a.log", "x match over: slot 0 of 3`r`n"); $ended = $pl.WaitForExit(8000)
 Check 'and it ends when the match is over' ($ended -and "$(Get-Content "$fd\1.hold")".Trim() -eq '0 0 0 0 0 0')
@@ -147,7 +150,7 @@ Check '-Server picks the three server tests' ($l.Count -eq 3 -and -not @($l | Wh
 $l = @(Run-List @('-BadData'))
 Check '-BadData sends its bad data to acmp.duckdns.org' ($l.Count -eq 1 -and $l[0] -match 'test_bad_data\.py acmp\.duckdns\.org$') ($l -join ' | ')
 $l = @(Run-List @('-All', '-Only', '^server'))
-Check 'and is not part of -All' ($l.Count -eq 4 -and -not @($l | Where-Object { $_ -match 'bad_data' }).Count) ($l -join ' | ')
+Check 'and is not part of -All' ($l.Count -eq 7 -and -not @($l | Where-Object { $_ -match 'bad_data' }).Count) ($l -join ' | ')
 $l = @(Run-List @('-Hostile'))
 Check '-Hostile plays the hostile client against acmp.duckdns.org' ($l.Count -eq 1 -and $l[0] -match '^server-hostile\s.*tests\\https\\hostile\.py acmp\.duckdns\.org$') ($l -join ' | ')
 Check 'its total is counted without running it' ((@(& powershell -NoProfile -ExecutionPolicy Bypass -File $rt -Hostile -ShowTotals) -join '') -match '^server-hostile\s+\d+$')

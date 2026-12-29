@@ -21,6 +21,17 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
   (`slots-name`); every key of the on-screen keyboards; the image editor's canvas; a click on a part's picture in ACSIS fits it. The checks
   without the game pass (267).
 
+## Not released yet (branch roadmap-current)
+
+- Tests: PLAYING.md is checked against the game (`-Documents`, `playing`): every setting, key, mouse button, menu name and file in it has to be
+  in the port's source or in the game's own menu texts. `version`: VERSION, this file and the roadmap say the same version.
+- Tests: the server guide is done as it says, with an empty server of its own on one PC (`-ServerGuide`): without Docker (`server-guide`), with it
+  (`server-docker`), and with the game connecting to it (`server-game`).
+- Tests: a rematch in the same lobby (`-Rematch`): two matches in one lobby, each counted by the server.
+- Tests: in a test match the weaker pilot stops firing once every pilot has lost AP, no longer at half its AP: `rematch` ended in a draw, both ACs shot
+  down in the same moment from 69 % and 54 % of their AP.
+- Roadmap: eight entries that say what was decided or found out, with nothing to test, are plain notes without a box.
+
 ## Not released yet (branch time-left)
 
 - Tests: the time left in the status window is right again. The times of earlier runs are one list for all branches, beside the shared test queue, so
