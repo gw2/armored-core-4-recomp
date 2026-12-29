@@ -285,10 +285,16 @@ REX_HOOK_RAW(sub_821FBE18) {
   if (now != s_last) REXLOG_INFO("[ac4] state: regulation in use: {}", now);
   s_last = now;
 }
+// The number last asked for that is not in this copy's file, or -1 (ac4_online.cpp: the lobby is left then).
+static std::atomic<int32_t> g_regulation_missing{-1};
+int32_t Ac4RegulationMissing() { return g_regulation_missing.load(); }
 REX_EXTERN(__imp__sub_821FC280);
 REX_HOOK_RAW(sub_821FC280) {
+  const uint32_t manager = ctx.r3.u32;
   const int32_t number = ctx.r4.s32;
   __imp__sub_821FC280(ctx, base);
+  const int32_t there = (int32_t(base[manager + 0x90]) << 24) | (int32_t(base[manager + 0x91]) << 16) | (int32_t(base[manager + 0x92]) << 8) | base[manager + 0x93];
+  g_regulation_missing = !ctx.r3.u32 && number >= there ? number : -1;
   if (REXCVAR_GET(ac4_log_state)) REXLOG_INFO("[ac4] state: regulation number {} asked for: {}, in use {}", number, ctx.r3.u32 ? "taken" : "refused", Ac4RegulationInUse(base));
 }
 

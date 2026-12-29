@@ -35,8 +35,8 @@
 #     -Slots      players on controllers 2 to 4: SPLIT-SCREEN with 3 and 4 and with 2 and 1, each with their own save and settings, an ONLINE match of 4
 #                 against 2, SYSTEM LINK matches of 4 against 2 and 3 against 1, and a name typed on the on-screen keyboard with 2
 #                 (tests\ac4_slots_test.ps1)
-#     -Regulation two pilots whose saves use different regulations meet ONLINE: both fight on the host's; and one who has only the disc's
-#                 regulation 1.00 never fights on another than the host (tests\ac4_slots_test.ps1, -Kind regulation and regulation-old)
+#     -Regulation the host of an ONLINE match sets another regulation and both fight on it; and a pilot who has only the disc's regulation 1.00 is
+#                 taken out of the lobby and told why, ONLINE and by SYSTEM LINK (tests\ac4_slots_test.ps1, -Kind regulation, regulation-old and -lan)
 #     -Trade      ONLINE's TRADE through the server: two copies trade schematics, from the menu and from a match's lobby (tests\ac4_trade_test.ps1)
 #     -Draw       a match that ends in a draw, reported by both copies and counted by the server (tests\ac4_draw_test.ps1)
 #     -CleanBuild the port built from a clean folder by the README's steps, as a release, and played past the title menu (tests\ac4_clean_build_test.ps1).
@@ -159,6 +159,7 @@ $tests = @(
     @{ Name = 'slots-name'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'name'); Pass = $byExit; Game = $true; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'name') } }
     @{ Name = 'regulation'; Row = 'Multiplayer'; On = $Regulation; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'regulation', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'regulation') } }
     @{ Name = 'regulation-old'; Row = 'Multiplayer'; On = $Regulation; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'regulation-old', '-Server', $ServerName); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'regulation-old') } }
+    @{ Name = 'regulation-lan'; Key = 'ac4-lan'; Row = 'Multiplayer'; On = $Regulation; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'regulation-lan'); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'regulation-lan') }; Skip = $noLan }
     @{ Name = 'slots-lan'; Key = 'ac4-lan'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'lan', '-First', '4', '-Second', '2'); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'lan') }; Skip = $noLan }
     @{ Name = 'slots-lan-3'; Key = 'ac4-lan'; Row = 'Multiplayer'; On = $Slots; File = 'tests\ac4_slots_test.ps1'; Args = @('-Kind', 'lan', '-First', '3', '-Second', '1'); Pass = $byExit; Game = $true; Copies = 2; Rule = 'lines'; Total = { Count-Of 'tests\ac4_slots_test.ps1' @('-Kind', 'lan') }; Skip = $noLan }
     @{ Name = 'quick'; Row = 'Multiplayer'; On = $Online; File = 'tools\mp2.ps1'; Args = @('-Online', '-Quick', '-Server', $ServerName, '-Ready', '-Fight', '-Result'); Pass = $bothInLobby; Game = $true; Copies = 2; Rule = 'state'; Total = { 1 } }

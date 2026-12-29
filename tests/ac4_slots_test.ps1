@@ -11,20 +11,22 @@
 #                                    the first controller creates the match, the one on the second enters it
 #   -Kind name                       one copy, its player on controller 2: the on-screen keyboard is typed on with that controller (an AC's name), and
 #                                    does nothing for controller 1
-# And two that need the same two copies through the matchmaking server, on controllers 1 and 2:
-#   -Kind regulation                 the host's save uses regulation 1.30, the other pilot's 1.60: both fight on the host's, and the other has their own
-#                                    again after leaving
-#   -Kind regulation-old             the other pilot has only the disc's regulation 1.00 (the download is off): they must never fight on two different ones
+# And three that need the same two copies, on controllers 1 and 2:
+#   -Kind regulation                 the lobby starts on the newest regulation, 1.60, and the host sets 1.30 there (REGULATIONS): both fight on it, and the
+#                                    other pilot has their own again after leaving
+#   -Kind regulation-old             the other pilot has only the disc's regulation 1.00 (the download is off): they are taken out of the lobby and told
+#                                    why, and the host stays
+#   -Kind regulation-lan             the same by SYSTEM LINK, on the test LAN
 #
 #   powershell -File tools\run_tests.ps1 -Slots        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
-param([ValidateSet('split', 'online', 'lan', 'name', 'regulation', 'regulation-old')][string]$Kind = 'split', [ValidateRange(1, 4)][int]$First = 3, [ValidateRange(1, 4)][int]$Second = 4,
+param([ValidateSet('split', 'online', 'lan', 'name', 'regulation', 'regulation-old', 'regulation-lan')][string]$Kind = 'split', [ValidateRange(1, 4)][int]$First = 3, [ValidateRange(1, 4)][int]$Second = 4,
       [string]$Server = 'acmp.duckdns.org', [switch]$Count, [int]$Worker = 0, [int]$CopyPid = 0, [int]$Slot = 0)
-$Declared = @{ split = 11; online = 7; lan = 7; name = 7; regulation = 10; 'regulation-old' = 4 }[$Kind]
+$Declared = @{ split = 11; online = 7; lan = 7; name = 7; regulation = 10; 'regulation-old' = 7; 'regulation-lan' = 7 }[$Kind]
 if ($Kind -eq 'online') { $First = 4; $Second = 2 }
 if ($Kind -eq 'name') { $First = 2; $Second = 1 }
 $regulations = $Kind -like 'regulation*'; if ($regulations) { $First = 1; $Second = 2 }
-$online = $regulations -or $Kind -eq 'online'
+$lan = $Kind -in 'lan', 'regulation-lan'; $online = $Kind -in 'online', 'regulation', 'regulation-old'; $without = $Kind -in 'regulation-old', 'regulation-lan'
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $tag = if ($Kind -eq 'split') { "slots$First$Second" } elseif ($Kind -eq 'lan') { "slotslan$First$Second" } elseif ($Kind -eq 'online') { 'slotson' } else { "slots$($Kind -replace '-', '')" }
@@ -99,15 +101,15 @@ function Played-On([int]$n) { "$(Lines-Of $n 'state: the match is played on regu
 function Opened([int]$n) { (@(Lines-Of $n 'users: ContentOpen\(user \d.*-> 0\s*$' | ForEach-Object { [regex]::Match($_, 'user (\d)').Groups[1].Value }) | Sort-Object -Unique) -join ' ' }
 try {
     $slots = @(Nav-PadsStart (4 * $copies.Count))
-    $own = @{}; if ($Kind -eq 'regulation') { $own = @{ 1 = 'ver130x'; 2 = 'ver160x' } } elseif ($regulations) { $own = @{ 1 = 'ver160x'; 2 = 'ver100x' } }
+    $own = @{}; if ($regulations) { $own = @{ 1 = 'ver160x'; 2 = $(if ($Kind -eq 'regulation') { 'ver160x' } else { 'ver100x' }) } }
     foreach ($c in $copies) {
         $n = $c.N; $dir = Nav-TestData -Copy "$tag$n"; Make-Saves $dir $c.Players $own[$n]; Remove-Item (Log-Of $n) -ErrorAction SilentlyContinue
         $c.Base = 4 * ($n - 1)   # (its controllers among the test's)
         $in = "$root\work\input_$tag$n"; New-Item -ItemType Directory -Force $in | Out-Null
-        $old = $Kind -eq 'regulation-old' -and $n -eq 2; if ($old) { Remove-Item "$dir\regulations" -Recurse -Force -ErrorAction SilentlyContinue }
+        $old = $without -and $n -eq 2; if ($old) { Remove-Item "$dir\regulations" -Recurse -Force -ErrorAction SilentlyContinue }
         $more = @(if ($old) { '--ac4_auto_regulations=false' }; if ($online) {   # (the kept pilots of the four-player test)
             $kept = "$env:USERPROFILE\ac4_team_online\$((Pair-Teams)[$n - 1])"; New-Item -ItemType Directory -Force $kept | Out-Null
-            "--ac4_net_ip=$(Pair-Ip $n)", "--ac4_online_port=$(Pair-Port)", "--ac4_online_name=Team$((Pair-Teams)[$n - 1])", "--ac4_online_dir=$($kept -replace '\\', '/')" } elseif ($Kind -eq 'lan') { "--ac4_net_ip=10.250.0.$n" })
+            "--ac4_net_ip=$(Pair-Ip $n)", "--ac4_online_port=$(Pair-Port)", "--ac4_online_name=Team$((Pair-Teams)[$n - 1])", "--ac4_online_dir=$($kept -replace '\\', '/')" } elseif ($lan) { "--ac4_net_ip=10.250.0.$n" })
         Start-Turn   # (never two in the same moment: tools\test_build.ps1)
         $p = Start-Process "$($dirs[$n])\ac4.exe" -WorkingDirectory $dirs[$n] -PassThru -ArgumentList (@('--fullscreen=false', '--window_width=1152', '--window_height=648', '--video_mode_width=1280', '--video_mode_height=720', '--log_level=debug',
             '--gpu_plugin=xenos', '--input_backend=xinput', '--mnk_mode=false', '--ac4_log_net=true', '--ac4_log_state=true', '--ac4_log_mouse_menu=true', '--ac4_log_users=true',
@@ -165,8 +167,12 @@ try {
         Result 'the second player''s START pauses it, it is ended there, and the setup page is back' ((Ac4-Focus) -eq '1C2A' -and $paused -and -not $crash) "highlight on $(Ac4-Focus), crashed: $crash"
     } elseif ($Kind -eq 'name') {
         Use-Copy 1 $id[1] $First; . "$root\tools\ac4_pad.ps1"
+        # (the mission menu's own screens are no dialogs: the highlight is on the "menu focus" lines)
+        function Ac4-Focus { "$(Lines-Of 1 'state: menu focus ' | Select-Object -Last 1)" -replace '^.*menu focus (\w+).*$', '$1' }
         if ("$(Lines-Of 1 'state: top=' | Select-Object -Last 1)" -match 'pane=list') { Nav-Keys 'right'; Start-Sleep -Milliseconds 600 }   # (from the mission list to the buttons)
-        Go 'BC2' @('FA0', 'FA1', 'FA2', 'FA3', 'FA4', 'FA5', 'FA6'); Go 'FA5'; Start-Sleep -Seconds 3   # (ACSIS, SCHEMATICS)
+        Go 'BC2' @('FA0', 'FA1', 'FA2', 'FA3', 'FA4', 'FA5', 'FA6'); Start-Sleep -Seconds 2
+        if ((Ac4-Focus) -in '0', '1', '2') { $null = Ac4-WaitFocus @('1', '2') 5; Nav-Keys 'space'; $null = Ac4-WaitFocus @('FA0', 'FA1', 'FA2', 'FA3', 'FA4', 'FA5', 'FA6') 10; Start-Sleep -Milliseconds 800 }   # (a question about this pilot's schematics first: CANCEL leaves ACSIS)
+        Go 'FA5'; Start-Sleep -Seconds 3   # (ACSIS, SCHEMATICS)
         Nav-Keys 'space,wait:2,down,wait:0.8,space'; if (-not (Ac4-WaitFocus @('1398', '1399', '139B', '139C') 10)) { throw "COPY did not come up (highlight on $(Ac4-Focus))" }
         Start-Sleep -Seconds 1; Go '1398'
         $end = (Get-Date).AddSeconds(5); while ((Ac4-Overlay) -notmatch '^keyboard, ' -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }
@@ -191,9 +197,9 @@ try {
         $on = { param($n) Use-Copy $n $id[$n] $padOf[$n] }
         if ($regulations) {
             $have = @(foreach ($n in 1, 2) { Regulation $n }); $want = @("$($own[1]) of 7", "$($own[2]) of $(if ($Kind -eq 'regulation') { 7 } else { 1 })")
-            Result 'each copy has the regulation of its own save in use' (($have -join ', ') -eq ($want -join ', ')) "in use: $($have -join ', '), wanted: $($want -join ', ')"
+            Result 'each copy has the newest regulation it has in use' (($have -join ', ') -eq ($want -join ', ')) "in use: $($have -join ', '), wanted: $($want -join ', ')"
         }
-        if ($Kind -eq 'lan') {
+        if ($lan) {
             foreach ($n in 1, 2) { . $on $n; Go '1B59' @('1B78', '1B79') }
             . $on 1; Go '1B79' @('1B81', '1B84') 30; Go '1B84' @('1B8A') 30
             Start-Sleep -Seconds 2; . $on 2; Go '1B78'
@@ -203,16 +209,18 @@ try {
         . $on 1; Go '1B77'; Ac4-Form 'host' $Server; if (-not (Ac4-WaitFocus @('1B81', '1B84') 30)) { throw "copy 1: after the form the highlight is on $(Ac4-Focus)" }
         Go '1B84' @('1B8A') 30; if (-not (Ac4-WaitLog 'matchmaking: listed as' 20)) { throw 'copy 1: the match did not come on the server''s list' }
         . $on 2; Go '1B76'; Ac4-Form 'connect' $Server; if (-not (Ac4-WaitLog 'matchmaking: \d+ matches listed' 20)) { throw 'copy 2: no list of matches' }
-        Start-Sleep -Milliseconds 1200; if ($Kind -ne 'regulation-old' -or (Ac4-WaitLog 'matchmaking: [1-9]\d* matches listed' 1)) { Ac4-TakeRoom $Server (Log-Of 1) "$env:USERPROFILE\ac4_team_online\$((Pair-Teams)[1])\online_key.txt" }
+        Start-Sleep -Milliseconds 1200; Ac4-TakeRoom $Server (Log-Of 1) "$env:USERPROFILE\ac4_team_online\$((Pair-Teams)[1])\online_key.txt"
         }
-        $joined = Ac4-WaitFocus @('1B8A') 45; Room-Done
-        if ($Kind -eq 'regulation-old') {   # (kept out is right too, and so is one regulation for both)
-            if ($joined) {
-                foreach ($n in 2, 1) { . $on $n; Go '1B8A' }
-                if (Ac4-WaitFocus @('1B9F') 15) { Nav-Keys 'space'; $null = Ac4-WaitLog 'state: the match is played on regulation ' 60; . $on 2; $null = Ac4-WaitLog 'state: the match is played on regulation ' 30 }
-            }
-            $on1 = Played-On 1; $on2 = Played-On 2; $same = ($on1 -split ' ')[0] -eq ($on2 -split ' ')[0]
-            Result 'a pilot who does not have the host''s regulation never fights the host on another' $(if ($joined) { $on1 -and $on2 -and $same } else { -not $on1 -and -not $on2 }) "joined: $joined; the host played on '$on1', the other pilot on '$on2'"
+        $joined = if ($without) { Ac4-WaitLog 'regulation number \d+ asked for: refused' 45 } else { Ac4-WaitFocus @('1B8A') 45 }; Room-Done
+        if ($without) {
+            . $on 2; $out = Ac4-WaitLog 'regulations: the host.s regulation .* leaving the lobby' 20; $told = Ac4-WaitLog 'regulations: told the player: This match uses a regulation your game does not have' 20
+            Result 'a pilot who does not have the host''s regulation is taken out of the lobby, and told why' ($out -and $told) "out: $([bool]$out), told: $([bool]$told), highlight on $(Ac4-Focus)"
+            Start-Sleep -Milliseconds 800; Nav-Keys 'space'; $menu = Ac4-WaitFocus @('1B58', '1B59', '1B6C', '1B6D', '1B76', '1B77', '1B78', '1B79', '1B7A') 15
+            Result 'OK leaves them in the menus' $menu "highlight on $(Ac4-Focus)"
+            . $on 1; $alone = Ac4-WaitLog "\[ac4\] lobby: members '$(Pilot 1)'\s*$" 10; $last = "$(Lines-Of 1 'lobby: members' | Select-Object -Last 1)"
+            Result 'the host is still in the lobby, alone, on the regulation they have' ($last -match "members '$(Pilot 1)'\s*$" -and (Regulation 1) -eq "$($own[1]) of 7") "$last; $(Regulation 1)"
+            $on1 = Played-On 1; $on2 = Played-On 2
+            Result 'no match was played' (-not $on1 -and -not $on2) "the host played on '$on1', the other pilot on '$on2'"
             throw 'over'
         }
         Result "the pilot on controller $First hosts and the one on controller $Second joins$(if ($Kind -eq 'online') { ', each filling in the form with that controller' })" $joined "copy 2: highlight on $(Ac4-Focus)"
@@ -222,7 +230,7 @@ try {
         $names = @(foreach ($c in $copies) { $n = $c.N; . $on $n; Ac4-WaitLog "\[ac4\] lobby: members .*'$(Pilot $copies[2 - $n].Players[0])'" 10 })
         Result 'each lobby names the other pilot, as in the save of their controller' ($names -notcontains $false) "$(@($copies | ForEach-Object { Lines-Of $_.N 'lobby: members' | Select-Object -Last 1 }) -join ' / ')"
         # --- the fight, tools\pad_duel.ps1: they turn to each other, go near and fire, one with both weapons
-        Start-Sleep -Seconds 1; Ac4-LobbyRules @(1, 2) $on
+        Start-Sleep -Seconds 1; Ac4-LobbyRules @(1, 2) $on -Regulation:($Kind -eq 'regulation')
         $behind = @(foreach ($n in 1, 2) { (Get-Item -LiteralPath (Log-Of $n)).Length })
         foreach ($n in 2, 1) { . $on $n; Go '1B8A' }
         if (-not (Ac4-WaitFocus @('1B9F') 15)) { throw "copy 1: START did not come up after READY on both (highlight on $(Ac4-Focus))" }
@@ -235,7 +243,7 @@ try {
         Result 'they fight the match to its end, with one winner' (-not $bad.Count) ($bad -join '; ')
         if ($Kind -eq 'regulation') {
             $on1 = Played-On 1; $on2 = Played-On 2
-            Result 'both fought on the host''s regulation' ($on1 -eq "$($own[1]) of 7" -and $on2 -eq $on1) "the host played on '$on1', the other pilot on '$on2'"
+            Result 'both fought on the regulation the host set' ($on1 -eq 'ver130x of 7' -and $on2 -eq $on1) "the host played on '$on1', the other pilot on '$on2'"
             # (the other pilot leaves: past the results with A, out of the lobby with B, and YES to the question)
             . $on 2; $end = (Get-Date).AddSeconds(90)
             while ((Regulation 2) -ne "$($own[2]) of 7" -and (Ac4-Focus) -notin '1B6C', '1B6D', '1B76', '1B77', '1B58' -and (Get-Date) -lt $end) {

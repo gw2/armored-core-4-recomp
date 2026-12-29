@@ -739,33 +739,33 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
         )
     }
     # The image editor's canvas, all with the pad, read from the editor's own layer ("state: image layer <n>, at <what>: piece <p> colour <c> place
-    # <x> <y> size <w> <h> turn <t> mirror <m>", at 0 the list, 1 a layer's menu, 2 the pieces, 3 the canvas). The list's first row is layer 15.
+    # <x> <y> size <w> <h> turn <t> mirror <m>", at 0 the list, 1 a layer's menu, 2 the pieces, 3 the canvas). It opens on the lowest layer, 0 (16 in the list).
     @{
         Name = 'ACSIS PAINT: the image editor''s canvas'
         BackYes = $true
         Enter = 'press 1119,424 3500; press 181,272 3500; press 200,388 2500; pad:space,wait:2.5; press 430,314 3500'
         LeaveTo = 'BC2'
         Cases = @(
-            @{ Name = 'A on an empty layer brings up its menu'; Steps = 'pad:space,wait:1.5'; LogRx = 'image layer 15, at 1: piece 0 '; Buttons = @('2EFE') }
-            @{ Name = 'SELECT opens the pieces'; Steps = 'padto:2EFE; pad:space,wait:1.5'; LogRx = 'image layer 15, at 2: ' }
-            @{ Name = 'A takes a piece to the canvas, in the middle, as large as it comes'; Steps = 'pad:d,wait:0.4,space,wait:1.5'; LogRx = 'image layer 15, at 3: piece [1-9]\d* colour 0 place 0 0 size 32 32 turn 0 mirror 0' }
+            @{ Name = 'A on an empty layer brings up its menu'; Steps = 'pad:space,wait:1.5'; LogRx = 'image layer 0, at 1: piece 0 '; Buttons = @('2EFE') }
+            @{ Name = 'SELECT opens the pieces'; Steps = 'padto:2EFE; pad:space,wait:1.5'; LogRx = 'image layer 0, at 2: ' }
+            @{ Name = 'A takes a piece to the canvas, in the middle, as large as it comes'; Steps = 'pad:d,wait:0.4,space,wait:1.5'; LogRx = 'image layer 0, at 3: piece [1-9]\d* colour 0 place 0 0 size 32 32 turn 0 mirror 0' }
             @{ Name = 'the left stick moves it right'; Steps = 'padhold:32767 0 0 0 0 0,600'; LogRx = 'at 3: .* place [1-9]\d* 0 ' }
-            @{ Name = 'and left, past the middle'; Steps = 'padhold:-32768 0 0 0 0 0,1400'; LogRx = 'at 3: .* place -\d+ 0 ' }
+            @{ Name = 'and left, past the middle'; Steps = 'padhold:-32768 0 0 0 0 0,3000'; LogRx = 'at 3: .* place -\d+ 0 ' }
             @{ Name = 'and up'; Steps = 'padhold:0 32767 0 0 0 0,600'; LogRx = 'at 3: .* place -?\d+ -\d+ ' }
-            @{ Name = 'and down, past the middle'; Steps = 'padhold:0 -32768 0 0 0 0,1400'; LogRx = 'at 3: .* place -?\d+ [1-9]\d* ' }
-            @{ Name = 'it stops at the edge'; Steps = 'padhold:32767 0 0 0 0 0,6000'; LogRx = 'at 3: .* place 255 '; NoLogRx = 'place (25[6-9]|2[6-9]\d|[3-9]\d\d) ' }
+            @{ Name = 'and down, past the middle'; Steps = 'padhold:0 -32768 0 0 0 0,5000'; LogRx = 'at 3: .* place -?\d+ [1-9]\d* ' }
+            @{ Name = 'it stops at the edge'; Steps = 'padhold:32767 0 0 0 0 0,9500'; LogRx = 'at 3: .* place 255 '; NoLogRx = 'place (25[6-9]|2[6-9]\d|[3-9]\d\d) ' }
             @{ Name = 'the D-pad makes it wider and narrower'; Steps = 'pad:d,d,d,a'; LogRx = @('size 35 32 ', 'size 34 32 ') }
             @{ Name = 'and higher and lower'; Steps = 'pad:w,w,w,s'; LogRx = @('size 34 35 ', 'size 34 34 ') }
-            @{ Name = 'RT and LT turn it'; Steps = 'padhold:0 0 0 0 0 255,500; padhold:0 0 0 0 255 0,1200'; LogRx = @('turn [1-9]\d* ', 'turn -\d+ ') }
+            @{ Name = 'the right stick turns it both ways'; Steps = 'padhold:0 0 32767 0 0 0,700; padhold:0 0 -32768 0 0 0,1600'; LogRx = @('turn [1-9]\d* ', 'turn -\d+ ') }
             @{ Name = 'X mirrors it across and Y down, each again as it was'; Steps = 'pad:l,wait:0.4,k,wait:0.4,l,wait:0.4,k,wait:0.4'; LogRx = '(?s)mirror 1\b.*mirror 3\b.*mirror 2\b.*mirror 0\b' }
-            @{ Name = 'RB and LB change its colour'; Steps = 'pad:e,wait:0.4,e,wait:0.4,q,wait:0.4'; LogRx = '(?s)colour 1 .*colour 2 .*colour 1 ' }
-            @{ Name = 'A keeps it on the layer'; Steps = 'pad:space,wait:1.5'; LogRx = @('image layer 15, at 0: piece [1-9]', 'image layers(?: 0){15} [1-9]\d*') }
-            @{ Name = 'EDIT brings it up again as it was left'; Steps = 'pad:space,wait:1.5; padto:2EFF; pad:space,wait:1.5'; LogRx = 'image layer 15, at 3: piece [1-9]\d* colour 1 place 255 [1-9]\d* size 34 34 ' }
-            @{ Name = 'B drops what is changed now'; Steps = 'pad:d,d,wait:0.5,backspace,wait:1.5,space,wait:1.5; padto:2EFF; pad:space,wait:1.5'; LogRx = '(?s)size 36 34 .*at 0: .*at 3: [^\r\n]*size 34 34 ' }
-            @{ Name = 'LEVEL DOWN and LEVEL UP move it to the layer below and back'; Steps = 'pad:backspace,wait:1.5,space,wait:1.5; padto:2F01; pad:space,wait:1.5,space,wait:1.5; padto:2F00; pad:space,wait:1.5'; LogRx = '(?s)image layers(?: 0){14} [1-9]\d* 0\b.*image layers(?: 0){15} [1-9]' }
-            @{ Name = 'REMOVE asks, and NO keeps it'; Steps = 'pad:space,wait:1.5; padto:2F02; pad:space,wait:1.5'; Buttons = @('6', '7') }
+            @{ Name = 'RT and LT change its colour'; Steps = 'padhold:0 0 0 0 0 255,200; padhold:0 0 0 0 0 255,200; padhold:0 0 0 0 255 0,200'; LogRx = '(?s)colour 1 .*colour 2 .*colour 1 ' }
+            @{ Name = 'A keeps it on the layer'; Steps = 'pad:space,wait:1.5'; LogRx = @('image layer 0, at 0: piece [1-9]', 'image layers [1-9]\d*(?: 0){15}') }
+            @{ Name = 'EDIT brings it up again as it was left'; Steps = 'pad:space,wait:1.5; padto:2EFF; pad:space,wait:1.5'; LogRx = 'image layer 0, at 3: piece [1-9]\d* colour 1 place 255 [1-9]\d* size 34 34 ' }
+            @{ Name = 'B drops what is changed now'; Steps = 'pad:d,d,wait:0.5,backspace,wait:1.5; padto:2EFF; pad:space,wait:1.5'; LogRx = '(?s)size 36 34 .*at 1: .*at 3: [^\r\n]*size 34 34 ' }
+            @{ Name = 'LEVEL UP and LEVEL DOWN move it to the layer above and back'; Steps = 'pad:backspace,wait:1.5; padto:2F00; pad:space,wait:1.5; padto:2F01; pad:space,wait:1.5'; LogRx = '(?s)image layers 0 [1-9]\d*(?: 0){14}.*image layers [1-9]\d*(?: 0){15}' }
+            @{ Name = 'REMOVE asks, and NO keeps it'; Steps = 'padto:2F02; pad:space,wait:1.5'; Buttons = @('6', '7') }
             @{ Name = 'NO: the layer has its piece'; Steps = 'press 731,382 1800'; NoLogRx = 'image layers'; ButtonsNot = @('6', '7') }
-            @{ Name = 'REMOVE and YES empties the layer'; Steps = 'pad:space,wait:1.5; padto:2F02; pad:space,wait:1.5; press 546,382 2000'; LogRx = 'image layers(?: 0){16}'; ButtonsNot = @('6', '7') }
+            @{ Name = 'REMOVE and YES empties the layer'; Steps = 'padto:2F02; pad:space,wait:1.5; press 546,382 2000'; LogRx = 'image layers(?: 0){16}'; ButtonsNot = @('6', '7') }
             @{ Name = 'B leaves the editor for the popup'; Steps = 'wait 100'; BackTo = '2EEA' }
         )
     }
@@ -917,7 +917,7 @@ $boardCame = '(?s)the ranking: \d+ rows from \S*acmp\.duckdns\.org.*(the reader 
             @{ Name = 'mouse: every key of the second letter row'; Steps = "$emptyName; $(MouseType 2 'asdfghjkl-')"; AllowMiss = $true; LogRx = "text 'asdfghjkl-'" }
             @{ Name = 'mouse: every key of the third letter row'; Steps = "$emptyName; $(MouseType 3 "zxcvbnm,.'")"; AllowMiss = $true; LogRx = "text 'zxcvbnm,\.''" }
             @{ Name = 'B closes the keyboard, and the new name typed before is still there'; Steps = 'pad:backspace,wait:1.5; padto:1398; pad:space,wait:1.5; pad:backspace,wait:1.5'; LogRx = "(?s)overlay: closed \(cancelled\).*overlay: keyboard, key \S+, text 'test-1'.*overlay: closed \(cancelled\)" }
-            @{ Name = 'CANCEL goes back to the schematics'; Steps = 'padto:139C; pad:space,wait:2'; ButtonsNot = @('1398') }
+            @{ Name = 'CANCEL goes back to the schematics'; Steps = 'padto:139B; pad:d,wait:0.4,space,wait:2'; ButtonsNot = @('1398') }
         )
     }
     @{

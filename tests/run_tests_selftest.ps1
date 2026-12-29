@@ -37,7 +37,7 @@ Check 'the build files have no fixed path at all' ($bats.Count -ge 4 -and -not $
 
 # --- the switches (the same names as For Answer's) ---
 $all = @(Run-List @())
-Check 'with no switch every test is listed (51: cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, slots-3and4, slots-2and1, slots-online, slots-name, regulation, regulation-old, slots-lan, slots-lan-3, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 51) ($all -join ' | ')
+Check 'with no switch every test is listed (52: cheats, watch, testinput, skipintro-off and security-relay too, as For Answer''s, startup, display, fps, match-list, controller, board, own-board, default-server, team-3, team-4, online-3, online-4, online-4of8, slots-3and4, slots-2and1, slots-online, slots-name, regulation, regulation-old, regulation-lan, slots-lan, slots-lan-3, quick, draw, trade, ranked, ranked-address, ranked-points, ranked-4 and server-hostile)' ($all.Count -eq 52) ($all -join ' | ')
 Check '-All is the same as no switch' (@(Run-List @('-All')).Count -eq 51)
 foreach ($pair in @(@('-SelfTest', 'selftest'), @('-OwnPad', 'ownpad'), @('-Menus', 'menus'), @('-TestInput', 'testinput'),
                     @('-Lan', 'lan'), @('-Fuzz', 'fuzz'), @('-Tunnel', 'tunnel'), @('-Https', 'https'), @('-Startup', 'startup'), @('-Display', 'display'), @('-Fps', 'fps'), @('-MatchList', 'match-list'), @('-Controller', 'controller'), @('-Board', 'board'), @('-OwnBoard', 'own-board'), @('-DefaultServer', 'default-server'), @('-Draw', 'draw'), @('-Trade', 'trade'), @('-CleanBuild', 'cleanbuild'))) {
@@ -51,7 +51,7 @@ Check '-TeamMatch plays SYSTEM LINK with three copies and with four, and ONLINE 
 $l = @(Run-List @('-Slots'))
 Check '-Slots plays SPLIT-SCREEN on controllers 3 and 4 and on 2 and 1, ONLINE, SYSTEM LINK twice, and types with controller 2' ($l.Count -eq 6 -and $l[0] -match '^slots-3and4\s.*-First 3 -Second 4' -and $l[1] -match '^slots-2and1\s.*-First 2 -Second 1' -and $l[2] -match '^slots-online\s.*-Kind online -Server acmp\.duckdns\.org' -and $l[3] -match '^slots-name\s.*-Kind name' -and $l[4] -match '^slots-lan\s.*-Kind lan -First 4 -Second 2' -and $l[5] -match '^slots-lan-3\s.*-Kind lan -First 3 -Second 1') ($l -join ' | ')
 $l = @(Run-List @('-Regulation'))
-Check '-Regulation plays a match of two saves with different regulations, and one with a pilot who has only the first, through acmp.duckdns.org' ($l.Count -eq 2 -and $l[0] -match '^regulation\s.*-Kind regulation -Server acmp\.duckdns\.org' -and $l[1] -match '^regulation-old\s.*-Kind regulation-old -Server acmp\.duckdns\.org') ($l -join ' | ')
+Check '-Regulation plays a match on the regulation the host sets, and keeps a pilot out who has only the first, through acmp.duckdns.org and by SYSTEM LINK' ($l.Count -eq 3 -and $l[0] -match '^regulation\s.*-Kind regulation -Server acmp\.duckdns\.org' -and $l[1] -match '^regulation-old\s.*-Kind regulation-old -Server acmp\.duckdns\.org' -and $l[2] -match '^regulation-lan\s.*-Kind regulation-lan') ($l -join ' | ')
 $l = @(Run-List @('-Online'))
 Check '-Online plays two copies by CUSTOM MATCH and by QUICK MATCH' ($l.Count -eq 2 -and $l[0] -match '^online\s' -and $l[1] -match '^quick\s.*-Quick') ($l -join ' | ')
 $l = @(Run-List @('-SkipIntro'))
@@ -472,7 +472,7 @@ if ($wasPair) { $env:TEST_PAIR = $wasPair } else { Remove-Item Env:TEST_PAIR -Er
 $named = @(Select-String "$root\tests\*.ps1", "$root\tools\mp2.ps1", "$root\tools\same_save_test.ps1" -Pattern 'ac4\\run\.log|ac4_prof_[ab]\\[ab]\.log|mp2_pids\.txt|ac4_net_ip=127\.0\.0\.\$n' | Where-Object { $_.Line -notmatch '^\s*#' -and $_.Filename -notin 'run_tests_selftest.ps1', 'test_folders_test.ps1', 'ac4_team_match_test.ps1' } | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
 Check 'no match test names a log, a file of process ids or an address itself: they come from pair.ps1 (but for the tests nothing runs beside)' (-not $named.Count) ($named -join ', ')
 $rtKeys = Get-Content $rt -Raw; $keyOf = @{}; foreach ($m in [regex]::Matches($rtKeys, "@\{ Name = '([\w-]+)'; Key = '([\w-]+)'")) { $keyOf[$m.Groups[1].Value] = $m.Groups[2].Value }
-$wantKeys = @{ 'ac4-lan' = 'lan samesave-lan slots-lan slots-lan-3'; 'ac4-ranked' = 'ranked ranked-address ranked-points'; 'ac4-heero' = 'draw samesave-online' }
+$wantKeys = @{ 'ac4-lan' = 'lan regulation-lan samesave-lan slots-lan slots-lan-3'; 'ac4-ranked' = 'ranked ranked-address ranked-points'; 'ac4-heero' = 'draw samesave-online' }
 $badKeys = @(foreach ($w in $wantKeys.Keys) { $got = @($keyOf.Keys | Where-Object { $keyOf[$_] -eq $w } | Sort-Object) -join ' '; if ($got -ne $wantKeys[$w]) { "${w}: $got" } })
 Check 'two matches that need the same thing are kept apart: the test LAN, the ranked queue, the Heero pilots' (-not $badKeys.Count -and $rtKeys.Contains('@(''~ac4-match'', "ac4-test-$name"')) ($badKeys -join ', ')
 

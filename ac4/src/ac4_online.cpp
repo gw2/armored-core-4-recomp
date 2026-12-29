@@ -1361,6 +1361,13 @@ static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::
   else if (enemy && looked) REXLOG_INFO("[ac4] state: enemy drawn 0, {:.0f} m, {:.0f}", nearest, degrees);
 }
 
+// A lobby's message to the player, by the number of its text, for the tests.
+REX_EXTERN(__imp__sub_8232A9C8);
+REX_HOOK_RAW(sub_8232A9C8) {
+  if (REXCVAR_GET(ac4_log_state)) REXLOG_INFO("[ac4] state: lobby message {:X}", ctx.r4.u32);
+  __imp__sub_8232A9C8(ctx, base);
+}
+
 std::string Ac4RegulationInUse(const uint8_t* base);  // (ac4_hooks.cpp)
 REX_EXTERN(__imp__sub_824BED28);
 REX_HOOK_RAW(sub_824BED28) {
@@ -2168,6 +2175,53 @@ REX_HOOK_RAW(sub_82325128) {
   }
 }
 
+// A match is played on the regulation its host sets, which the lobby tells by its place in the file. Who does not have it kept their own, and fought
+// with other part stats than the rest: they leave the lobby instead, the game's own way (as B and YES), and are told why. Every way into a match
+// comes through this lobby (ONLINE's list, QUICK MATCH, RANKED MATCH and SYSTEM LINK), and a host who changes the regulation there is seen too.
+int32_t Ac4RegulationMissing();  // (ac4_hooks.cpp)
+REX_EXTERN(sub_82327F48);        // the match-select scene: leave the match (scene)
+static void KeepToTheRegulation(PPCContext& ctx, uint8_t* base, uint32_t scene) {
+  static int64_t since = 0, left_at = 0;
+  static bool left = false, tell = false;
+  const uint32_t page = Load32(base, scene + kPageWord);
+  if (Ac4InGameplay()) return;
+  if (page != kLobbyPage && page != kReadyPage) {
+    since = 0;
+    left = false;
+    if (!tell || Ac4KeyboardActive() || Ac4MouseMenuPromptUp(base)) return;
+    // (once the menu they are back on is up: the page is there before its buttons)
+    const uint32_t top = Ac4TopDialog(base);
+    bool menu = false;
+    for (const uint32_t id : {0x1B78u, kSystemLinkButtonId, 0x1B6Cu, 0x1B76u}) menu = menu || (top && FindButton(base, top, id));
+    if (!menu && Milliseconds() - left_at < 15000) return;
+    Ac4ListScreen screen;
+    screen.title = "REGULATION NEEDED";
+    screen.refresh = false;
+    screen.nothing = "This match uses a regulation your game does not have, so you did not join.\nThe game downloads the regulations when it starts: start it again while connected to the internet.";
+    const std::string said = screen.nothing;
+    if (!Ac4ListRequest(std::move(screen), [](int) {})) return;
+    tell = false;
+    REXLOG_INFO("[ac4] regulations: told the player: {}", said);
+    return;
+  }
+  if (left) return;
+  const int32_t missing = Ac4RegulationMissing();
+  if (missing < 0) {
+    since = 0;
+    return;
+  }
+  const int64_t now = Milliseconds();
+  if (!since) since = now;
+  if (now - since < 500) return;  // (the number may be the last lobby's until this one has told its own)
+  left = tell = true;
+  left_at = now;
+  REXLOG_INFO("[ac4] regulations: the host's regulation (number {}) is not in this game's file: leaving the lobby", missing);
+  const Ac4KeepRegisters keep(ctx);
+  ctx.r3.u64 = scene;
+  ctx.lr = 0;
+  sub_82327F48(ctx, base);
+}
+
 REX_EXTERN(sub_82327EC8);  // the match-select scene: end the network (scene)
 // Called from the pad read on the game thread: carries out what a press asked for once the screen is ready.
 void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
@@ -2175,6 +2229,7 @@ void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
   const uint32_t scene = g_scene.load();
   if (!scene) return;
   ListTheRoom(ctx, base, scene);
+  KeepToTheRegulation(ctx, base, scene);
   SayNotice(base, scene);
   SayTheMembers(ctx, base, scene);
   ListTheTrade(ctx, base);
