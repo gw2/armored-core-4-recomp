@@ -129,7 +129,8 @@ REX_EXTERN(__imp__sub_824A4D68);  // press the control with an id on a dialog (w
 
 REX_EXTERN(__imp__sub_82325128);  // the lobby: its texts and which buttons are lit (page UI, Xbox Live, match settings, place settings)
 REX_EXTERN(sub_824A6FE0);  // a control of a dialog by its name (dialog, name)
-REX_EXTERN(sub_824A7B60);  // a control's look (control, 0 shown / 5 hidden)
+REX_EXTERN(sub_824A7B60);  // a control is drawn or not (control, 0 = not)
+REX_EXTERN(__imp__sub_82325710);  // the match-select scene's pages: bring one up (page UI, page, hosting, ranked)
 REX_EXTERN(sub_82324428);  // the match-select scene: go to another scene (scene, 2 = TRADE)
 REX_EXTERN(sub_824CB138);  // a trade's connection: 1 while there is no partner (connection)
 REX_EXTERN(sub_823DC118);  // how many schematics are saved (the schematics' store)
@@ -1264,11 +1265,54 @@ void ReportGameResult(PPCContext& ctx, uint8_t* base, uint32_t scene, uint32_t r
 // flying is for this copy's own pilot (slot 0), degrees to the right of straight ahead. An AC's matrix (virtual method +56) has its axes at +0 (left),
 // +16 (up) and +32 (backward) and its place at +48. The match's judge is at +0xC0, with each slot's team (1 or 2) in the bytes at +0xDC (it decides
 // a team match by them: sub_82358F70): a partner is no enemy, and shots hit partners too, so it says where they are.
+// Whether the enemy is on the screen, for the same tests: sub_824708C0(model, renderer, matrix) is the game's own decision, for each model and each
+// picture it makes, whether the model is drawn (1) or not. The picture being made is told by a number (1: what the player sees; others: shadows and
+// the like), and the camera is at the renderer's +0x400, its view-projection at +0x140. An AC is drawn as many models, all near its place, so the
+// models drawn within 15 m of the enemy's place are its own: "state: enemy drawn <models> at <x> <y>, <metres> m, <degrees>" (the place on a picture
+// of 1280 x 720; 0 models: it is in front of the camera and not drawn), or "state: enemy outside the picture, <metres> m, <degrees>": the camera turns
+// ahead of the AC, so an enemy near by can be beside the picture although the AC faces it.
+struct EnemySeen {
+  std::mutex mutex;  // (the models are drawn on another thread than the match runs on)
+  bool known = false;
+  float place[3] = {};
+  uint32_t models = 0;
+  bool in_picture = false;
+  float x = 0.0f, y = 0.0f;
+};
+static EnemySeen g_enemy_seen;
+REX_EXTERN(__imp__sub_824708C0);
+REX_HOOK_RAW(sub_824708C0) {
+  const uint32_t renderer = ctx.r4.u32, matrix = ctx.r5.u32;
+  __imp__sub_824708C0(ctx, base);
+  if (!REXCVAR_GET(ac4_log_state) || ctx.r3.u32 != 1) return;
+  if (Milliseconds() - g_battle_at.load() > 1000) return;
+  const uint32_t picture = Load32(base, 0x82B0CC64u + 4 * Load32(base, 0x82B0CC70u));
+  if (picture < 0x40000000u || Load32(base, picture + 0x1018) != 1) return;
+  auto number = [&](uint32_t at) { return std::bit_cast<float>(Load32(base, at)); };
+  std::lock_guard<std::mutex> lock(g_enemy_seen.mutex);
+  if (!g_enemy_seen.known) return;
+  const float* const e = g_enemy_seen.place;
+  const uint32_t view = renderer + 0x400 + 0x140;
+  auto clip = [&](uint32_t i) { return e[0] * number(view + 4 * i) + e[1] * number(view + 16 + 4 * i) + e[2] * number(view + 32 + 4 * i) + number(view + 48 + 4 * i); };
+  const float w = clip(3);
+  if (!(w > 0.0f) || std::abs(clip(0)) > w || std::abs(clip(1)) > w) return;
+  g_enemy_seen.in_picture = true;
+  g_enemy_seen.x = 640.0f + 640.0f * clip(0) / w;
+  g_enemy_seen.y = 360.0f - 360.0f * clip(1) / w;
+  const float dx = number(matrix + 0x30) - e[0], dy = number(matrix + 0x34) - e[1], dz = number(matrix + 0x38) - e[2];
+  if (dx * dx + dy * dy + dz * dz < 15.0f * 15.0f) ++g_enemy_seen.models;
+}
+
 static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::vector<int32_t>& left) {
   static std::chrono::steady_clock::time_point s_told{};
   const auto now = std::chrono::steady_clock::now();
-  if (left[0] <= 0 || now - s_told < std::chrono::milliseconds(200)) return;
-  s_told = now;
+  const bool tell = now - s_told >= std::chrono::milliseconds(200);
+  if (left[0] <= 0) {
+    std::lock_guard<std::mutex> lock(g_enemy_seen.mutex);
+    g_enemy_seen.known = false;
+    return;
+  }
+  if (tell) s_told = now;
   constexpr uint32_t kTeams = 0xC0 + 0xDC;
   auto matrix_of = [&](uint32_t slot) -> std::array<float, 16> {
     std::array<float, 16> m{};
@@ -1282,6 +1326,7 @@ static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::
     return m;
   };
   const auto me = matrix_of(0);
+  std::array<float, 16> foe{};
   uint32_t enemy = 0;
   float nearest = 0.0f, degrees = 0.0f;
   std::string partners;
@@ -1298,12 +1343,35 @@ static void LogSight(PPCContext& ctx, uint8_t* base, uint32_t scene, const std::
     enemy = i;
     nearest = away;
     degrees = right;
+    foe = them;
   }
+  // (the enemy's place is kept up with every frame: an AC flies 20 m and more in the time between two lines)
+  uint32_t models = 0;
+  float x = 0.0f, y = 0.0f;
+  bool looked = false, in_picture = false;
+  {
+    std::lock_guard<std::mutex> lock(g_enemy_seen.mutex);
+    looked = g_enemy_seen.known;
+    g_enemy_seen.known = enemy != 0;
+    for (int i = 0; i < 3; ++i) g_enemy_seen.place[i] = foe[12 + i];
+    if (tell) models = std::exchange(g_enemy_seen.models, 0u), in_picture = std::exchange(g_enemy_seen.in_picture, false), x = g_enemy_seen.x, y = g_enemy_seen.y;
+  }
+  if (!tell) return;
   // (and where this pilot is, and how much higher the enemy: an AC braced by its own heavy weapon does not move)
-  if (enemy) REXLOG_INFO("[ac4] state: own place {:.1f} {:.1f} {:.1f}, the enemy {:.1f} higher", me[12], me[13], me[14], matrix_of(enemy)[13] - me[13]);
+  if (enemy) REXLOG_INFO("[ac4] state: own place {:.1f} {:.1f} {:.1f}, the enemy {:.1f} higher", me[12], me[13], me[14], foe[13] - me[13]);
   if (enemy) REXLOG_INFO("[ac4] state: sight {:.0f} {:.0f} {}{}", nearest, degrees, enemy, partners);
+  if (enemy && looked && in_picture) REXLOG_INFO("[ac4] state: enemy drawn {} at {:.0f} {:.0f}, {:.0f} m, {:.0f}", models, x, y, nearest, degrees);
+  else if (enemy && looked) REXLOG_INFO("[ac4] state: enemy outside the picture, {:.0f} m, {:.0f}", nearest, degrees);
 }
 
+// A lobby's message to the player, by the number of its text, for the tests.
+REX_EXTERN(__imp__sub_8232A9C8);
+REX_HOOK_RAW(sub_8232A9C8) {
+  if (REXCVAR_GET(ac4_log_state)) REXLOG_INFO("[ac4] state: lobby message {:X}", ctx.r4.u32);
+  __imp__sub_8232A9C8(ctx, base);
+}
+
+std::string Ac4RegulationInUse(const uint8_t* base);  // (ac4_hooks.cpp)
 REX_EXTERN(__imp__sub_824BED28);
 REX_HOOK_RAW(sub_824BED28) {
   const uint32_t scene = ctx.r3.u32;
@@ -1311,7 +1379,10 @@ REX_HOOK_RAW(sub_824BED28) {
   const uint32_t players = Load32(base, scene + 0x10000 + 62380);
   if (players < 2 || players > 8) return;
   if (const int64_t now = Milliseconds(); true) {  // (what a host tells the server: ListOnServer. A pause this long is the way from one match to the next)
-    if (now - g_battle_at.load() > 5000) ++g_battle;
+    if (now - g_battle_at.load() > 5000) {
+      ++g_battle;
+      if (REXCVAR_GET(ac4_log_state)) REXLOG_INFO("[ac4] state: the match is played on regulation {}", Ac4RegulationInUse(base));
+    }
     g_battle_pilots = players;
     g_battle_at = now;
   }
@@ -1433,6 +1504,7 @@ constexpr uint32_t kCreatePage = 6, kPageRules = 0x30D48;  // (CREATE MATCH: the
 constexpr uint32_t kMembers = 0x21698;  // the lobby's member list, eight places (sub_824C5268 counts who is in it)
 constexpr uint32_t kRankedId = 0x1B6C, kTradeId = 0x1B6E, kLeaderboardsId = 0x1B6F;      // the Xbox Live menu (PLAYER MATCH is 0x1B6D)
 constexpr uint32_t kQuickId = 0x1B7A, kCustomId = 0x1B76, kCreateId = 0x1B77;           // PLAYER MATCH
+constexpr uint32_t kRulesId = 0x1B81;  // CREATE MATCH: its RULES row
 constexpr uint32_t kEnterMatchId = 0x1B78, kCreateMatchId = 0x1B79;                      // SYSTEM LINK (watched: its own dialog, focus on these)
 
 // A button press on a dialog (dialog, id): true when ONLINE took it. (The mouse calls this too: it presses buttons without the hook.)
@@ -1804,6 +1876,47 @@ static void TakePilotName(const uint8_t* base, uint32_t scene) {
   g_pilot = name;
 }
 
+// The title of the two SYSTEM LINK screens (pages 3 and 6), which ONLINE's searches and rooms go through: SYSTEM LINK, or with ONLINE the
+// title of the menu the player came from. The titles are on both screens (ac4_menu_patch.cpp, AddOnlineTitles) and one is shown.
+constexpr uint32_t kPageUi = 0x20;  // (the page UI is a part of the match-select scene)
+static void ShowMatchTitle(PPCContext& ctx, uint8_t* base, uint32_t ui, uint32_t coming_up) {  // (coming_up: the page that is about to)
+  struct Title { uint32_t name; const char* says; };  // (the names as the game's own code has them; "piece%d" takes a number)
+  constexpr Title kTitles[] = {{0x8202B898, "SYSTEM LINK"}, {0x8202B7C0, "PLAYER MATCH"}, {0x8202B7CC, "RANKED MATCH"}, {0x8202B708, "TRADE"}};
+  constexpr struct { uint32_t page, at; } kScreens[] = {{3, 0x434}, {6, 0x440}};
+  constexpr uint32_t kStrip = 8, kFlags = 0x14, kDrawn = 0x40;
+  const size_t want = !g_active.load() ? 0 : g_trade.load() ? 3 : g_ranked.load() ? 2 : 1;
+  const Ac4KeepRegisters keep(ctx);
+  for (const auto& screen : kScreens) {
+    const uint32_t dialog = Load32(base, ui + screen.at);
+    if (!dialog) continue;
+    uint32_t objects[std::size(kTitles)] = {};
+    for (size_t i = 0; i < std::size(kTitles); ++i) {
+      ctx.r3.u64 = dialog; ctx.r4.u64 = kTitles[i].name; ctx.r5.u64 = kStrip;
+      sub_824A6FE0(ctx, base);
+      objects[i] = ctx.r3.u32;
+    }
+    if (!objects[want]) continue;  // (the game's own layout: it has the one title)
+    bool changed = false;
+    for (size_t i = 0; i < std::size(kTitles); ++i) {
+      if (!objects[i] || ((base[objects[i] + kFlags] & kDrawn) != 0) == (i == want)) continue;
+      ctx.r3.u64 = objects[i]; ctx.r4.u64 = i == want;
+      sub_824A7B60(ctx, base);
+      changed = true;
+    }
+    if ((!changed && screen.page != coming_up) || !REXCVAR_GET(ac4_log_state)) continue;
+    std::string says;  // (for the tests: what is drawn, read back)
+    for (size_t i = 0; i < std::size(kTitles); ++i)
+      if (objects[i] && (base[objects[i] + kFlags] & kDrawn)) says += (says.empty() ? "" : " + ") + std::string(kTitles[i].says);
+    REXLOG_INFO("[ac4] state: title of page {} '{}'", screen.page, says);
+  }
+}
+
+// (before a page comes up, so that no other title is seen first)
+REX_HOOK_RAW(sub_82325710) {
+  ShowMatchTitle(ctx, base, ctx.r3.u32, ctx.r4.u32);
+  __imp__sub_82325710(ctx, base);
+}
+
 REX_HOOK_RAW(sub_82329D48) {
   g_native_board = false;
   g_scene = ctx.r3.u32;
@@ -2107,6 +2220,53 @@ REX_HOOK_RAW(sub_82325128) {
   }
 }
 
+// A match is played on the regulation its host sets, which the lobby tells by its place in the file. Who does not have it kept their own, and fought
+// with other part stats than the rest: they leave the lobby instead, the game's own way (as B and YES), and are told why. Every way into a match
+// comes through this lobby (ONLINE's list, QUICK MATCH, RANKED MATCH and SYSTEM LINK), and a host who changes the regulation there is seen too.
+int32_t Ac4RegulationMissing();  // (ac4_hooks.cpp)
+REX_EXTERN(sub_82327F48);        // the match-select scene: leave the match (scene)
+static void KeepToTheRegulation(PPCContext& ctx, uint8_t* base, uint32_t scene) {
+  static int64_t since = 0, left_at = 0;
+  static bool left = false, tell = false;
+  const uint32_t page = Load32(base, scene + kPageWord);
+  if (Ac4InGameplay()) return;
+  if (page != kLobbyPage && page != kReadyPage) {
+    since = 0;
+    left = false;
+    if (!tell || Ac4KeyboardActive() || Ac4MouseMenuPromptUp(base)) return;
+    // (once the menu they are back on is up: the page is there before its buttons)
+    const uint32_t top = Ac4TopDialog(base);
+    bool menu = false;
+    for (const uint32_t id : {0x1B78u, kSystemLinkButtonId, 0x1B6Cu, 0x1B76u}) menu = menu || (top && FindButton(base, top, id));
+    if (!menu && Milliseconds() - left_at < 15000) return;
+    Ac4ListScreen screen;
+    screen.title = "REGULATION NEEDED";
+    screen.refresh = false;
+    screen.nothing = "This match uses a regulation your game does not have, so you did not join.\nThe game downloads the regulations when it starts: start it again while connected to the internet.";
+    const std::string said = screen.nothing;
+    if (!Ac4ListRequest(std::move(screen), [](int) {})) return;
+    tell = false;
+    REXLOG_INFO("[ac4] regulations: told the player: {}", said);
+    return;
+  }
+  if (left) return;
+  const int32_t missing = Ac4RegulationMissing();
+  if (missing < 0) {
+    since = 0;
+    return;
+  }
+  const int64_t now = Milliseconds();
+  if (!since) since = now;
+  if (now - since < 500) return;  // (the number may be the last lobby's until this one has told its own)
+  left = tell = true;
+  left_at = now;
+  REXLOG_INFO("[ac4] regulations: the host's regulation (number {}) is not in this game's file: leaving the lobby", missing);
+  const Ac4KeepRegisters keep(ctx);
+  ctx.r3.u64 = scene;
+  ctx.lr = 0;
+  sub_82327F48(ctx, base);
+}
+
 REX_EXTERN(sub_82327EC8);  // the match-select scene: end the network (scene)
 // Called from the pad read on the game thread: carries out what a press asked for once the screen is ready.
 void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
@@ -2114,6 +2274,7 @@ void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
   const uint32_t scene = g_scene.load();
   if (!scene) return;
   ListTheRoom(ctx, base, scene);
+  KeepToTheRegulation(ctx, base, scene);
   SayNotice(base, scene);
   SayTheMembers(ctx, base, scene);
   ListTheTrade(ctx, base);
@@ -2125,6 +2286,12 @@ void Ac4OnlineTick(PPCContext& ctx, uint8_t* base) {
   }
   static bool debug_done = false;
   const uint32_t top = Ac4TopDialog(base);
+  // ONLINE can end while its screen is up, when a search finds nothing: what the screen does next is SYSTEM LINK, and its title says so.
+  static bool titled = false;
+  if (const bool active = g_active.load(); active != titled && (page == 3 || page == 6) && top && (FindButton(base, top, kEnterMatchId) || FindButton(base, top, kRulesId))) {
+    titled = active;
+    ShowMatchTitle(ctx, base, scene + kPageUi, page);
+  }
   if (!debug_done && REXCVAR_GET(ac4_debug_page) >= 0 && top && FindButton(base, top, kSystemLinkButtonId)) {
     debug_done = true;
     REXLOG_INFO("[ac4] online: asking the scene {:08X} for page {}", scene, REXCVAR_GET(ac4_debug_page));

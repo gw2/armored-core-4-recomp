@@ -12,6 +12,40 @@ scripts. Wrong or unproven ones were corrected in place; those lines say "Correc
 - Not confirmed: the "Watched" lines about menus and missions in older versions. Screenshots from most of those days are kept, but they
   were not compared with each line. Read these lines as what was written at the time, not as proof.
 
+## Not released yet (branch online-title)
+
+- The title at the top no longer says SYSTEM LINK while ONLINE looks for a match or hosts one. The two screens ONLINE shares with SYSTEM LINK (ENTER
+  MATCH / CREATE MATCH, and CREATE MATCH with its RULES) now have the title of the menu the player came from: PLAYER MATCH, RANKED MATCH or
+  TRADE. SYSTEM LINK keeps its own. The titles are the game's own pictures (match.xpr, texture 1); the menu patch puts them on both screens
+  beside the old one (`AddOnlineTitles`), and the one that is true is shown, as the game does on its own screens.
+- Tests: the ONLINE, SYSTEM LINK, RANKED MATCH and TRADE matches fail when one of these screens has a wrong title, by the game's log; a menu group for
+  the titles of both; `startup` checks the pictures in the game's data. All passed, the matches through acmp.duckdns.org.
+- The full menu suite passed with the work of the branches below in it: 1,054 of 1,054 cases, with controller, mouse and keyboard (2026-12-29).
+
+## Not released yet (branch small-test-gaps)
+
+- ONLINE: the on-screen keyboard for a server's address has a ":" key, between 123 and SPACE, so a controller alone can type an address with a port
+  (192.168.1.20:8444). Names have no such key. Tested in the game with the pad and the mouse (`menus: Title menu and MULTIPLAYER`).
+- Fixed, ONLINE and SYSTEM LINK: a pilot whose game does not have the host's regulation (its download failed or is off) could join, and fought on
+  another regulation than the rest, with other part stats. They now leave the lobby at once and are told that their game needs the download.
+  Tested with a pilot who has only 1.00, ONLINE through acmp.duckdns.org and by SYSTEM LINK (`regulation-old`, `regulation-lan`). QUICK MATCH and
+  RANKED MATCH come through the same lobby; they were not played with such a pilot.
+- Tests, passed in the game: every match test also checks that the other AC is on the screen when it is faced, by the game's own
+  decision to draw it; both pilots fight on the regulation the host sets in the lobby (`-Regulation`); an AC's name typed on the on-screen keyboard with controller 2
+  (`slots-name`); every key of the on-screen keyboards; the image editor's canvas; a click on a part's picture in ACSIS fits it. The checks
+  without the game pass (269).
+
+## Not released yet (branch roadmap-current)
+
+- Tests: PLAYING.md is checked against the game (`-Documents`, `playing`): every setting, key, mouse button, menu name and file in it has to be
+  in the port's source or in the game's own menu texts. `version`: VERSION, this file and the roadmap say the same version.
+- Tests: the server guide is done as it says, with an empty server of its own on one PC (`-ServerGuide`): without Docker (`server-guide`), with it
+  (`server-docker`), and with the game connecting to it (`server-game`).
+- Tests: a rematch in the same lobby (`-Rematch`): two matches in one lobby, each counted by the server.
+- Tests: in a test match the weaker pilot stops firing once every pilot has lost AP, no longer at half its AP: `rematch` ended in a draw, both ACs shot
+  down in the same moment from 69 % and 54 % of their AP.
+- Roadmap: eight entries that say what was decided or found out, with nothing to test, are plain notes without a box.
+
 ## Not released yet (branch time-left)
 
 - Tests: the time left in the status window is right again. The times of earlier runs are one list for all branches, beside the shared test queue, so

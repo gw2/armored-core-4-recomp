@@ -258,7 +258,8 @@ void BuildKeysNum() {
   g_keys_num.push_back({"OK", Key::kOk, 0, kLeft0 + 260.0f, y, 120.0f, 46.0f, 4});
 }
 
-// The full keyboard of an address request: the same keys with a 123 key (back to the numpad) in place of part of SPACE.
+// The full keyboard of an address request: the same keys with a 123 key (back to the numpad) and a ":" (the port behind an address) in
+// place of part of SPACE. Names have no ":" key.
 std::vector<Key> g_keys_ip;
 void BuildKeysIp() {
   if (!g_keys_ip.empty()) return;
@@ -266,13 +267,14 @@ void BuildKeysIp() {
   for (const Key& k : g_keys) if (k.row < 4) g_keys_ip.push_back(k);
   const float y = 292.0f + 4 * 58.0f + 6.0f;
   float x = 244.0f;
-  auto add = [&](const char* label, Key::Kind kind, float w) {
-    g_keys_ip.push_back({label, kind, 0, x, y, w, 46.0f, 4});
+  auto add = [&](const char* label, Key::Kind kind, float w, char ch = 0) {
+    g_keys_ip.push_back({label, kind, ch, x, y, w, 46.0f, 4});
     x += w + 8.0f;
   };
   add("SHIFT", Key::kShift, 140.0f);
   add("123", Key::kMode, 100.0f);
-  add("SPACE", Key::kSpace, 152.0f);
+  add(":", Key::kChar, 72.0f, ':');
+  add("SPACE", Key::kSpace, 72.0f);
   add("DELETE", Key::kDelete, 140.0f);
   add("CANCEL", Key::kCancel, 110.0f);
   add("OK", Key::kOk, 110.0f);

@@ -10,7 +10,7 @@
 #   powershell -File tools\run_tests.ps1 -Ranked        (this file is run by it, once for each kind)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([ValidateSet('duel', 'four', 'address', 'points')][string]$Kind = 'duel', [string]$Pair = '', [string]$Server = 'acmp.duckdns.org', [switch]$Count, [int]$Worker = 0, [int]$CopyPid = 0)
-$Declared = @{ duel = 14; four = 12; address = 11; points = 12 }[$Kind]
+$Declared = @{ duel = 15; four = 13; address = 12; points = 13 }[$Kind]
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
@@ -179,6 +179,8 @@ try {
         Result 'LEADERBOARDS asks which, and 1 VS 1 shows the server''s rows' ($two -match '^LEADERBOARDS, row 0' -and $rows -and [int]$rows.Groups[1].Value -eq $listed_rows) "'$two'; $($rows.Value), the server has $listed_rows"
         Start-Sleep -Seconds 2; Nav-Shot 'ranked\board' | Out-Null
     }
+    $titles = @($all | ForEach-Object { Ac4-JudgeTitles (Log-Of $_) "copy $_" 'RANKED MATCH' })
+    Result 'the screens on the way say RANKED MATCH, not SYSTEM LINK' (-not $titles.Count) ($titles -join '; ')
     Result 'no copy closed or crashed' (@($all | Where-Object { Get-Process -Id $id[$_] -ErrorAction SilentlyContinue }).Count -eq $Players -and -not @($all | Where-Object { Select-String -LiteralPath (Log-Of $_) -Pattern '\[ac4\] crash:' -Quiet }).Count)
 } catch { "stopped: $_"; foreach ($n in $all) { if ($id[$n]) { On-Copy $n; Nav-Shot "ranked\${Kind}_stuck$n" | Out-Null } } } finally {
     foreach ($n in $all) { if ($id[$n]) { Stop-Process -Id $id[$n] -Force -ErrorAction SilentlyContinue }; Copy-Item (Log-Of $n) "$work\${Kind}_copy$n.log" -ErrorAction SilentlyContinue }

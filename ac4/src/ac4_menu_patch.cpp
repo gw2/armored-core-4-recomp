@@ -58,7 +58,7 @@ using Bytes = std::vector<uint8_t>;
 
 constexpr char kBundleFolder[] = "bind/us/lang/us/menu";
 // Bump when the patch changes, so an older patched copy in the cache is rebuilt.
-constexpr char kStamp[] = "ac4-system-menu-patch 30";
+constexpr char kStamp[] = "ac4-system-menu-patch 31";
 
 uint32_t Be32(const Bytes& b, size_t off) {
   return (uint32_t(b[off]) << 24) | (uint32_t(b[off + 1]) << 16) | (uint32_t(b[off + 2]) << 8) |
@@ -1493,6 +1493,37 @@ void PutColorBlock(Bytes& x, const XprTexture& t, uint32_t bx, uint32_t by, cons
   for (int i = 0; i < 8; i += 2) { x[o + i] = b[i + 1]; x[o + i + 1] = b[i]; }
 }
 
+// ONLINE reaches its matches through the two SYSTEM LINK screens (ENTER MATCH / CREATE MATCH, and CREATE MATCH's RULES), whose title is the
+// strip "SYSTEM LINK" of the atlas. Each gets the titles of the menus ONLINE comes from as well, cut from the same atlas at the same place on the
+// screen; ac4_online.cpp shows the one that is true, as the game does with RANKED MATCH and PLAYER MATCH on its own screens.
+bool AddOnlineTitles(Layout& layout) {
+  struct Title { const char16_t* name; uint16_t top, width; };  // (the strip in the atlas, 58 high; the names are the ones the game's code has)
+  constexpr Title kTitles[] = {{u"PlayerMatch", 240, 495}, {u"RankMatch", 180, 444}, {u"Trade", 300, 316}};
+  constexpr uint16_t kStripTop = 420, kStripWidth = 446, kStripHeight = 58;
+  for (const char16_t* name : {u"SystemLinkMatch", u"SessionSystemLink"}) {
+    Object* dialog = layout.Dialog(name);
+    if (!dialog || dialog->objects.empty()) return false;
+    const Object strip = dialog->objects[0];
+    if (layout.String(strip.name) != u"piece8" || strip.shape.size() != 28 || Be16(strip.shape, 0) != 0 || Be16(strip.shape, 4) != kStripWidth ||
+        Be16(strip.shape, 8) != 0 || Be16(strip.shape, 10) != kStripTop || Be16(strip.shape, 12) != kStripWidth || Be16(strip.shape, 16) != 1) {
+      return false;
+    }
+    size_t at = 1;
+    for (const Title& t : kTitles) {
+      Object o = strip;
+      o.name = layout.AddString(t.name);
+      Put16(o.shape, 4, t.width);
+      Put16(o.shape, 10, t.top);
+      Put16(o.shape, 12, t.width);
+      Put16(o.shape, 14, uint16_t(t.top + kStripHeight));
+      // (they fade in as the strip does; without an entry they would just be there)
+      for (const char16_t* scenario : {u"Start_", u"Next_"}) layout.CloneScenarioObject(std::u16string(scenario) + name, u"piece8", o.name);
+      dialog->objects.insert(dialog->objects.begin() + at++, std::move(o));
+    }
+  }
+  return true;
+}
+
 bool PatchTitleBanner(std::vector<BundleFile>& files) {
   BundleFile* xpr = nullptr;
   for (BundleFile& f : files) {
@@ -1708,8 +1739,9 @@ bool Ac4InstallSystemMenuPatch(const std::filesystem::path& game_root,
   // SAVE GAME, LOAD GAME and DELETE GAME lose their CHANGE STORAGE hint. If
   // this one fails the game simply keeps its own copy.
   InstallBundle(game_root, title_cache, "menusystem", BlankStorageHint);
-  // The MULTIPLAYER screens: the title strip "Xbox Live" reads ONLINE (the button is called that).
-  InstallBundle(game_root, title_cache, "match", [](Layout&) { return true; }, PatchTitleBanner);
+  // The MULTIPLAYER screens: the title strip "Xbox Live" reads ONLINE (the button is called that), and the SYSTEM LINK screens ONLINE goes
+  // through have its titles too.
+  InstallBundle(game_root, title_cache, "match", AddOnlineTitles, PatchTitleBanner);
   return system_menu;
 }
 

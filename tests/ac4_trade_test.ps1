@@ -7,7 +7,7 @@
 #   powershell -File tools\run_tests.ps1 -Trade        (this file is run by it)
 #   ... -Count   prints how many results it gives, and runs nothing
 param([string]$Server = 'acmp.duckdns.org', [switch]$Count, [int]$Worker = 0, [int]$CopyPid = 0)
-$Declared = 17
+$Declared = 18
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\ac4\out\build\win-amd64-relwithdebinfo\ac4.exe"
@@ -39,6 +39,7 @@ if ($Worker) {   # --- one copy's way to the ONLINE menu, both at the same time
 $script:results = 0; $script:fails = 0
 function Result([string]$name, [bool]$ok, [string]$why = '') { $script:results++; if ($ok) { "PASS  $name" } else { $script:fails++; "FAIL  $name$(if ($why) { " : $why" })" } }
 . "$root\tools\ac4_pad.ps1"
+. "$root\tools\ac4_match_check.ps1"
 . "$root\tools\pair.ps1"; $team = @{ 1 = (Pair-Teams)[0]; 2 = (Pair-Teams)[1] }   # (which of the two matches that can be up at once this is: its addresses, and its two of the kept pilots Team1 to 4)
 $dirs = @{}; foreach ($n in 1, 2) { $dirs[$n] = Test-Build (Split-Path $exe) -Copy $n }   # (tests run each copy from a fixed folder: tools\test_build.ps1)
 $all = 1, 2; $id = @{}
@@ -170,6 +171,8 @@ try {
     Trade-Schematics 1
     $lobby = '1B8A', '1B8D', '1B90', '1B91', '1B94'; $back = $true
     foreach ($n in $all) { Use-Copy $n $id[$n]; $end = (Get-Date).AddSeconds(20); while ((Ac4-Focus) -notin $lobby -and (Get-Date) -lt $end) { if ((Ac4-Focus) -in '1', '6') { Nav-Keys 'space' }; Start-Sleep -Seconds 1; "  copy ${n}: highlight on $(Ac4-Focus)" }; Nav-Shot "trade\9_back$n" | Out-Null; if ((Ac4-Focus) -notin $lobby) { $back = $false } }
+    $titles = @($all | ForEach-Object { Ac4-JudgeTitles (Log-Of $_) "copy $_" 'TRADE', 'PLAYER MATCH' })
+    Result 'the screens on the way say TRADE, and PLAYER MATCH for the match, not SYSTEM LINK' (-not $titles.Count) ($titles -join '; ')
     $crash = @($all | Where-Object { -not (Get-Process -Id $id[$_] -ErrorAction SilentlyContinue) -or (Select-String -LiteralPath (Log-Of $_) -Pattern '\[ac4\] crash:' -Quiet) })
     Result 'after it both are back in the lobby, and neither copy closed or crashed' ($back -and -not $crash.Count)
 } catch { "stopped: $_"; foreach ($n in $all) { if ($id[$n]) { Use-Copy $n $id[$n]; Nav-Shot "trade\stuck$n" | Out-Null } } } finally {
