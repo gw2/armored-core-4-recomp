@@ -6,7 +6,7 @@
 #   ... -Count   prints how many checks it makes, and runs none (tools\run_tests.ps1 counts every test's total before a run)
 # $Declared is that number: a run that makes another number of checks says so and fails, so it is kept right.
 param([switch]$Count)
-$Declared = 266
+$Declared = 265
 if ($Count) { $Declared; exit 0 }
 $root = Split-Path $PSScriptRoot -Parent
 $fails = 0; $checks = 0
@@ -113,8 +113,7 @@ Check 'the enemy ahead and far away: on towards them, with boost' (Holds '^0 327
 Check 'in range the weaker pilot fires both weapons while a pilot of the match has lost no AP' ((Holds ' RightShoulder,LeftShoulder pulse$' '100 0 2') -and (Holds ' RightShoulder,LeftShoulder pulse$' '100 0 2' 'match AP 900 880 850')) "holds '$held'"
 Check 'with a partner in between it fires nothing and steps aside on its way in' (Holds '^-32767 32767 0 0 255 0$' '100 0 2 partner 50 3') "holds '$held'"
 Check 'braced, with the enemy to one side: it walks, without boost and without fire' (Holds '^-?32767 0 [1-9]\d+ 0 0 0$' '100 20 2') "holds '$held'"
-Check 'and the machine gun alone once all have' (Holds ' 0 RightShoulder pulse$' '100 0 2' 'match AP 890 880 850') "holds '$held'"
-Check 'below half its AP the weaker one fires no more: no two pilots shot down at once' (Holds '^0 (0|32767) 0 0 0 0$' '100 0 2' 'match AP 440 500 500') "holds '$held'"
+Check 'and nothing more once all have: no two pilots shot down at once' (Holds '^0 (0|32767) 0 0 0 0$' '100 0 2' 'match AP 890 880 850') "holds '$held'"
 Check 'with no enemy to see it holds nothing' (Holds '^0 0 0 0 0 0$' '') "holds '$held'"
 [IO.File]::AppendAllText("$fd\a.log", "x match over: slot 0 of 3`r`n"); $ended = $pl.WaitForExit(8000)
 Check 'and it ends when the match is over' ($ended -and "$(Get-Content "$fd\1.hold")".Trim() -eq '0 0 0 0 0 0')

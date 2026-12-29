@@ -333,7 +333,7 @@ ONLINE:
 - [x] 0.5.15: a draw seen in the game: two copies, 3 MIN, both pilots alive, DRAW on both result screens, reported as a draw. Test: `draw` (through the NAS)
 - [x] Watch a draw COUNTED on the server, both copies joined through the server; the pilot page shows it. Test: `draw` (counted), `board` (a pilot's draws on the game's own LEADERBOARDS)
 - [x] Team matches are reported by every copy and counted once, on the leaderboard for more than two pilots. Test: `ranked-4` (not the number of kills)
-- [ ] A rematch in the same lobby is reported too (built with the anti-cheat; its test, `rematch`, is written and has not run yet)
+- [x] A rematch in the same lobby is reported too. Test: `rematch`
 - [ ] The game's own result screen (vsresult) fed by the server's data
 - [x] 0.5.16: the game's own LEADERBOARDS screen shows the server's ranking (now the default; `--ac4_native_board=false` gives the ImGui list with the pilot page): the game's RankingBoard opens through its container scene, and the Xbox Live statistics calls are taken over: the board's queued requests are run by our tick (the request NODE's update, not the request), the stats enumerators by rank / by player (sub_8258B160 / sub_8258B1C0) and XamEnumerate (sub_829B2C78) answer from /v1/leaderboard in the XUSER_STATS_READ_RESULTS layout, the reader is told each request finished (message 0x20 to sub_824CAFB8), and the first page is asked for with sub_824C8910. Watched: PilotB 1052, Raven 1024, Stinger 1000, Nightfall 976, PilotA 948 in the game's font. Test: `menus: pad: LEADERBOARDS`
 - [x] Native board (the default LEADERBOARDS): the pad's up and down, scrolling past the eight rows shown, B back to MULTIPLAYER; the mouse wheel scrolls it and the pointer chooses; A, Enter or a click opens the pilot's page with the server's numbers, B, Esc or BACK closes it. Test: `board`, `menus: pad: LEADERBOARDS` (through the NAS)
@@ -344,7 +344,7 @@ ONLINE:
 - [x] Stand in for the Live services the lobby depends on (profile sign-in, "latest regulations" gate). Test: `online`
 - [x] The two-copy test script (`tools/mp2.ps1`): CUSTOM MATCH through a server takes the match from the list. Test: `online`
 - [ ] Windows Firewall has two Block rules on the AC4 test build, which will likely stop another PC from joining a match: settle this before the test with two PCs
-- [ ] A guide for whoever runs a server, for the choice between DuckDNS, the public IP address and a self-signed certificate (server/README.md). Its steps work, without Docker and with it (`server-guide`, `server-docker`); the game connecting to such a server, `server-game`, has not run yet
+- [x] A guide for whoever runs a server, for the choice between DuckDNS, the public IP address and a self-signed certificate (server/README.md). Tests: `server-guide` (without Docker), `server-docker`, `server-game` (the game connects), with a self-signed certificate; the project's own server runs with DuckDNS, and the public IP address kind is not covered
 
 SPLIT-SCREEN:
 

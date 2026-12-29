@@ -7,8 +7,7 @@
 # and then fired ahead without turning: most shots went past.)
 #
 #   pad_duel.ps1 -Pad 1 -Log <this copy's log> -PadsDir <dir> [-Strong] [-Quiet] [-Wait 80000 -WaitLog <the other copy's log>] [-Behind <bytes>] [-Seconds 330]
-#     -Strong  fires both weapons all along. Without it: the machine gun, and the heavy weapon too only until every pilot has lost AP. (Primal Armor takes
-#              nearly all of the machine gun's hits. Two who fire everything all along would destroy each other at once, a draw.)
+#     -Strong  fires both weapons all along. Without it: only until every pilot has lost AP. (Two who fire all along destroy each other at once, a draw.)
 #     -Quiet   never fires     -Wait  fires only once so much damage was shot at others' ACs, by the log -WaitLog (another copy's, from now on)
 #     -Near, -Far   metres: it goes on until nearer than Near, and again when farther than Far; it fires from Far on
 #     -Behind  how long the log was, in bytes, before this match (another one in the same log)
@@ -132,7 +131,10 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
     $shoot = Duel-Aimed $deg $dist $Far
     if ($shoot -and -not $inRange) { $inRange = $now; Say "in range $([int]($now - $begun).TotalSeconds) s after the start: $dist m, $deg degrees" }
     if ([bool]$step -ne $blocked) { $blocked = [bool]$step; Say $(if ($blocked) { "a partner is in the line of fire: $(@($partners | ForEach-Object { "$($_[0]) m, $($_[1]) degrees" }) -join '; ')" } else { 'the line is free' }) }
-    $shoot = $shoot -and -not $walk -and -not $step -and -not $Quiet -and $waited -ge $Wait
+    # (the weaker one stops once every pilot has lost AP: two of the same ACs shoot each other down in the same moment, a draw. Until 2026-12-29 it went on to half
+    # its AP; but once Primal Armor is gone two volleys, half a second, take most of an AC's: from 69 % to nothing while both fired)
+    $all = $full -and $hurt.Count -ge $full.Count
+    $shoot = $shoot -and -not $walk -and -not $step -and -not $Quiet -and $waited -ge $Wait -and ($Strong -or -not $all)
     if ($shoot) {
         # (the shots do nothing: a wall or a hill is between)
         # (what bursts on it takes a little AP all the same: a hit is a fiftieth of an AC's, in one go or in a few seconds)
@@ -144,9 +146,7 @@ for ($end = (Get-Date).AddSeconds($Seconds); (Get-Date) -lt $end -and -not $over
         if (($now - $last).TotalSeconds -gt 4 -and ($now - $swapAt).TotalSeconds -gt $(if ($shotAt -and $shotAt -gt $swapAt) { 8 } else { 20 })) { Say 'no shot for 4 s: the other weapons'; $swapAt = $now; $hitAt = $now.AddSeconds(1.5); Hold 0 0 $turn 0 0 'A,X'; Start-Sleep -Milliseconds 350; Hold 0 0 $turn 0 0; Start-Sleep -Milliseconds 1200; $firing = $null; continue }
         if (($now - $hitAt).TotalSeconds -gt $(if ($missed) { 4 } else { 6 }) -and ($Strong -or $missed -or ($now - $hitAt).TotalSeconds -gt 14)) { $missed++; $roundFrom = $here; $aside = $now.AddSeconds([math]::Min(6, 2 * $missed)); Say "fire without a hit at $dist m, the $missed. time: round it"; $hitAt = $now; continue }   # (further each time. The weaker one waits longer: two who go round together keep it between them)
     } else { $hitAt = $null; $firing = $null }
-    $all = $full -and $hurt.Count -ge $full.Count
-    # (the weaker one stops at half its AP: two who are both nearly down shoot each other down in the same moment, a draw, 2026-12-27)
-    $fire = if (-not $shoot -or (-not $Strong -and $all -and $ap[0] -lt $full[0] / 2)) { '' } elseif ($Strong -or -not $all) { 'RightShoulder,LeftShoulder pulse' } else { 'RightShoulder pulse' }
+    $fire = if ($shoot) { 'RightShoulder,LeftShoulder pulse' } else { '' }
     # (on the way in: boost, let go two seconds of five for the energy, and a quick boost now and then on a long way)
     $far_off = $go -gt 0 -and $dist -gt $Near + 40
     $quick = $far_off -and $dist -gt 350 -and [math]::Abs($deg) -le 15 -and ($now - $quickAt).TotalSeconds -ge 2; if ($quick) { $quickAt = $now }
